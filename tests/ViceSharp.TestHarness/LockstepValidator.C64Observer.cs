@@ -11,6 +11,38 @@ namespace ViceSharp.TestHarness;
 public sealed partial class LockstepValidator
 {
     /// <summary>
+    /// 2026-11-24, Phase E Step 1, TEST-VICE-001 ac-04. Compare managed
+    /// observations with a line-oriented x64sc stderr capture. Diagnostic
+    /// records outside the VICE_OBS stream consume no comparison slots.
+    /// </summary>
+    /// <exception cref="InvalidDataException">An observer record cannot be decoded.</exception>
+    internal static C64ObserverDifference? CompareC64ObserverTrace(
+        IEnumerable<C64ObserverRecord> managed, IEnumerable<string> nativeLogLines, int requiredLength)
+    {
+        ArgumentNullException.ThrowIfNull(nativeLogLines);
+        return CompareC64ObserverRecords(managed, ReadC64ObserverTrace(nativeLogLines), requiredLength);
+    }
+
+    private static IEnumerable<C64ObserverRecord> ReadC64ObserverTrace(IEnumerable<string> nativeLogLines)
+    {
+        long lineNumber = 0;
+        long observation = 0;
+        foreach (var line in nativeLogLines)
+        {
+            lineNumber++;
+            if (!line.StartsWith("VICE_OBS,", StringComparison.Ordinal) && line != "VICE_OBS")
+                continue;
+
+            var (record, error) = DecodeC64ObserverLine(line + "\n");
+            if (record is null)
+                throw new InvalidDataException($"Native observation {observation} at log line {lineNumber}: {error}.");
+
+            observation++;
+            yield return record.Value;
+        }
+    }
+
+    /// <summary>
     /// 2026-11-24, Phase E Step 1, TEST-VICE-001 ac-04. Project actual
     /// x64sc wire fields into the comparison contract. Preserve the
     /// missing data byte on idle PHI2 records.

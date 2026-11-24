@@ -60,6 +60,79 @@ public sealed class C64NativeObservationContractTests
     public void Native_wire_projects_only_observed_fields(string name) =>
         AssertCase(Case(name), LockstepValidator.DecodeC64ObserverLine);
 
+    private sealed record TraceFixture(string[] Lines, C64ObserverDifference? Difference, string? InvalidRecord);
+
+    private static readonly C64ObserverRecord[] ResetObservations =
+    [
+        new(0, ClockPhase.Phi1, false, true, C64ObserverAccess.Idle, 0, 0, 0, false, 7),
+        new(1, ClockPhase.Phi2, true, true, C64ObserverAccess.Read, 0xFFFC, 0xE2, 0, false, 7)
+    ];
+
+    private const string FirstPhi1 = "VICE_OBS,1,0,PHI1,0,1,idle,0,0,0,0,7";
+    private const string FirstPhi2 = "VICE_OBS,1,1,PHI2,1,1,read,65532,226,0,0,7";
+
+    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Exercise the recorded reset boundary and native log controls.</summary>
+    public static TheoryData<string> TraceCases => new() { "reset-log", "short", "extra", "wrong-address", "malformed" };
+
+    private static TraceFixture TraceCase(string name) => name switch
+    {
+        "reset-log" => new(["VICE_BUS,extra,read,65533,252", "VICE_BUS,extra,read,64738,162",
+            FirstPhi1, FirstPhi2, "VICE_GATE,7"], null, null),
+        "short" => new([FirstPhi1, "VICE_GATE,7"], new(1, "Observation", ResetObservations[1], null), null),
+        "extra" => new([FirstPhi1, FirstPhi2, "VICE_GATE,7", "VICE_OBS,1,2,PHI1,0,1,idle,0,0,0,0,8"],
+            new(2, "Observation", null,
+                new C64ObserverRecord(2, ClockPhase.Phi1, false, true, C64ObserverAccess.Idle, 0, 0, 0, false, 8)), null),
+        "wrong-address" => new([FirstPhi1, "VICE_OBS,1,1,PHI2,1,1,read,65533,226,0,0,7"],
+            new(1, "Address", (ushort)0xFFFC, (ushort)0xFFFD), null),
+        "malformed" => new(["VICE_BUS,extra,read,65533,252", FirstPhi1, "VICE_OBS,1,1,PHI2,1,1,read,65532,226,0,0,"],
+            null, "Native observation 1 at log line 3: Missing:Clock."),
+        _ => throw new ArgumentOutOfRangeException(nameof(name))
+    };
+
+    /// <summary>
+    /// 2026-11-24, TEST-VICE-001 ac-04. Independently prove that the reset
+    /// trace assertion rejects a wrong difference and a wrong malformed row.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(TraceCases))]
+    public void Native_trace_assertions_reject_incorrect_results(string name)
+    {
+        var fixture = TraceCase(name);
+        if (fixture.InvalidRecord is { } invalidRecord)
+        {
+            AssertTrace(fixture, (_, _) => throw new InvalidDataException(invalidRecord));
+            Assert.ThrowsAny<XunitException>(() =>
+                AssertTrace(fixture, (_, _) => throw new InvalidDataException("Unknown")));
+            return;
+        }
+
+        AssertTrace(fixture, (_, _) => fixture.Difference);
+        var wrong = fixture.Difference is { } difference
+            ? difference with { HalfCycle = difference.HalfCycle + 1 }
+            : new(1, "Observation", null, null);
+        Assert.ThrowsAny<XunitException>(() => AssertTrace(fixture, (_, _) => wrong));
+    }
+
+    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Bind the identical trace fixtures to the streaming comparator.</summary>
+    [Theory]
+    [MemberData(nameof(TraceCases))]
+    public void Native_trace_comparison_uses_observer_rows_in_order(string name) =>
+        AssertTrace(TraceCase(name), (managed, native) => LockstepValidator.CompareC64ObserverTrace(managed, native, 2));
+
+    private static void AssertTrace(TraceFixture fixture,
+        Func<IEnumerable<C64ObserverRecord>, IEnumerable<string>, C64ObserverDifference?> compare)
+    {
+        if (fixture.InvalidRecord is { } message)
+        {
+            var fault = Assert.Throws<InvalidDataException>(() => compare(ResetObservations, fixture.Lines));
+            Assert.Equal(message, fault.Message);
+        }
+        else
+        {
+            Assert.Equal(fixture.Difference, compare(ResetObservations, fixture.Lines));
+        }
+    }
+
     private static void AssertCase(Fixture input, Func<string, (C64ObserverRecord? Record, string? Error)> decode)
     {
         var (record, error) = decode(input.Line);
