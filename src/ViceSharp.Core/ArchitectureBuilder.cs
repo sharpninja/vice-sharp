@@ -85,7 +85,12 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         return pubSub;
     }
 
-    private IMachine BuildC64Machine(IArchitectureDescriptor descriptor)
+    /// <summary>
+    /// Builds the C64 using the machine bus. An optional CPU bus decorator
+    /// observes executed transfers while all other devices keep the machine bus.
+    /// 2026-11-24, FR-VICE-001 ac-04, TEST-VICE-001 ac-04 and TR-CYCLE-001 ac-04.
+    /// </summary>
+    internal IMachine BuildC64Machine(IArchitectureDescriptor descriptor, Func<IBus, IBus>? decorateCpuBus = null)
     {
         if (_romProvider is null)
             throw new InvalidOperationException($"{descriptor.MachineName} requires an IRomProvider.");
@@ -97,7 +102,7 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         var deviceRegistry = new DeviceRegistry();
         var irqLine = new InterruptLine(InterruptType.Irq);
         var nmiLine = new InterruptLine(InterruptType.Nmi);
-        var cpu = new Mos6502(bus);
+        var cpu = new Mos6502(decorateCpuBus is null ? bus : decorateCpuBus(bus));
         var clock = new SystemClock(descriptor.MasterClockHz, cpu, irqLine, nmiLine);
         var profile = (descriptor as IProfiledArchitectureDescriptor)?.MachineProfile;
         var systemCore = profile is null ? null : new SystemCore(profile.SystemCore);
