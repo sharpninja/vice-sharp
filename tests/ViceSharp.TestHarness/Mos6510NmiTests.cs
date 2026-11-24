@@ -175,11 +175,9 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// 2026-11-24, FR-CPU-003 and TEST-CPU-001 ac-11. Pin the
-    /// RTI boundary using the real bus order defined by the immutable
-    /// x64sc RTI macro: stack peek, pull P, pull PCL, pull PCH, and
-    /// fetch the resumed opcode. Prove that the comparison rejects
-    /// dropped or reordered stack reads and a wrong resume fetch.
+    /// 2026-11-24, FR-CPU-003 and TEST-CPU-001 ac-11.
+    /// Use case: Check the pinned x64sc RTI sequence from stack peek through resumed opcode fetch.
+    /// Acceptance: The comparison rejects dropped or reordered stack reads and a wrong resume fetch.
     /// </summary>
     [Fact]
     public void NmiRtiBusAssertions_AcceptViceReadOrderAndRejectWrongReads()

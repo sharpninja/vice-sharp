@@ -13,7 +13,11 @@ public sealed class C64CpuBusCaptureTests
     private sealed record ProbeResult(byte Read, byte Peek, bool ReadFailureRetained, bool WriteFailureRetained,
         string[] BackingCalls, string[] Transfers);
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Prove the forwarding and observation assertions with independent controls.</summary>
+    /// <summary>
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Verify the CPU capture assertions with independent bus responses.
+    /// Acceptance: Reject extra reads, invented observations and swallowed failures.
+    /// </summary>
     [Fact]
     public void Cpu_bus_capture_assertions_reject_invented_transfers()
     {
@@ -36,7 +40,11 @@ public sealed class C64CpuBusCaptureTests
         Assert.ThrowsAny<XunitException>(() => AssertCapture(observed with { WriteFailureRetained = false }));
     }
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Bind the same assertions to the CPU bus decorator.</summary>
+    /// <summary>
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Bind the same assertions to the actual CPU bus decorator.
+    /// Acceptance: Only completed CPU reads and writes appear in the captured transfers.
+    /// </summary>
     [Fact]
     public void Cpu_bus_capture_forwards_only_real_cpu_transfers()
     {

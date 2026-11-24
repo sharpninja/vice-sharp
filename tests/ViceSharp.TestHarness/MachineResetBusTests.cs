@@ -16,7 +16,11 @@ public sealed class MachineResetBusTests
 {
     private sealed record ResetResult(long Clock, ushort ProgramCounter, string[] Events);
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Verify that the reset assertions reject wrong order, values and multiplicity.</summary>
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Verify reset-bus assertions with independent responses.
+    /// Acceptance: Reject wrong reset-event order, dropped reads and duplicate reads.
+    /// </summary>
     [Fact]
     public void Reset_assertions_reject_duplicate_or_early_vector_reads()
     {
@@ -40,7 +44,11 @@ public sealed class MachineResetBusTests
         }));
     }
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Use the actual machine and clock reset paths with a readable bus.</summary>
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Exercise the actual machine and clock resets with a readable bus.
+    /// Acceptance: The CPU reads the two reset-vector bytes once, after device initialization.
+    /// </summary>
     [Fact]
     public void Machine_reset_reads_the_vector_once_after_device_initialization()
     {

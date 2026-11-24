@@ -33,8 +33,9 @@ public sealed class C64ObserverComparisonContractTests
     };
 
     /// <summary>
-    /// 2026-11-24, TEST-VICE-001 ac-04. Reject wrong result fields,
-    /// values, half-cycles and a false assertion of equality.
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Exercise the comparison assertions with independent result fixtures.
+    /// Acceptance: Reject wrong fields, values, half-cycles and a false equality result.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
@@ -58,8 +59,9 @@ public sealed class C64ObserverComparisonContractTests
     }
 
     /// <summary>
-    /// 2026-11-24, TEST-VICE-001 ac-04. Bind the same mock-proven field and
-    /// window assertions to the real x64sc record comparator.
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Bind the same field and window assertions to the x64sc record comparator.
+    /// Acceptance: The comparator identifies the first field or window difference.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]

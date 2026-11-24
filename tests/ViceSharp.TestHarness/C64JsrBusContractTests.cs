@@ -76,8 +76,9 @@ public sealed class C64JsrBusContractTests
         """;
 
     /// <summary>
-    /// 2026-11-24, TR-CYCLE-001 ac-02/ac-04. Reject a matching final stack
-    /// and target if any access, phase, or arbitration clock differs.
+    /// 2026-11-24, TR-CYCLE-001 ac-02/ac-04.
+    /// Use case: Execute JSR before DMA and while a badline holds its high operand.
+    /// Acceptance: The access, phase and arbitration clocks match the pinned observations.
     /// </summary>
     [Theory]
     [InlineData(false)]

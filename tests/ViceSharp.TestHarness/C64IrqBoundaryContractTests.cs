@@ -22,8 +22,9 @@ public sealed class C64IrqBoundaryContractTests
     }
 
     /// <summary>
-    /// 2026-11-24, TEST-CPU-001 ac-12. The assertion accepts both
-    /// independent VICE traces and rejects incorrect IRQ, bus, and A witnesses.
+    /// 2026-11-24, FR-CPU-003 and TEST-CPU-001 ac-12.
+    /// Use case: Compare the early and late IRQ around an immediate LDA.
+    /// Acceptance: Accept both pinned witnesses and reject incorrect IRQ, bus, and accumulator observations.
     /// </summary>
     [Theory]
     [InlineData(1)]

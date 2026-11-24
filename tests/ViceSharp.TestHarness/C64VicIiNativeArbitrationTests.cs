@@ -34,7 +34,11 @@ public sealed class C64VicIiNativeArbitrationTests
         VICE_OBS,1,2123,PHI2,1,1,read,33025,0,0,0,1068
         """;
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Reject changes to read-hold and AEC at either BA edge.</summary>
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-02/ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Observe CPU read holds at the BA edges of a badline and isolated sprite DMA.
+    /// Acceptance: Check BA, AEC, and the read-hold boundaries against pinned VICE.
+    /// </summary>
     [Theory]
     [InlineData(false, 3224, 3267)]
     [InlineData(true, 1062, 1067)]
@@ -58,7 +62,11 @@ public sealed class C64VicIiNativeArbitrationTests
         }
     }
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Preserve the observed dummy read and both completed lead-window writes.</summary>
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Observe an interrupt entry during the BA-low lead window.
+    /// Acceptance: The dummy read and both stack writes complete with AEC high before VIC-II takes the bus.
+    /// </summary>
     [Fact]
     public void Stack_write_witness_keeps_real_writes_in_the_lead_window()
     {

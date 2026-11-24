@@ -33,8 +33,9 @@ public sealed class C64NativeObservationContractTests
     };
 
     /// <summary>
-    /// 2026-11-24, TEST-VICE-001 ac-04. Prove exact fields and failures
-    /// independently of the decoder under test.
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Verify the native wire assertions with independent decoder responses.
+    /// Acceptance: Reject an invented field, missing error or wrong error.
     /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
@@ -54,7 +55,11 @@ public sealed class C64NativeObservationContractTests
         }
     }
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Bind the same cases to the native stream projection.</summary>
+    /// <summary>
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Bind the same cases to the actual native stream projection.
+    /// Acceptance: The projection returns exactly the observed fields or the expected decoding error.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Cases))]
     public void Native_wire_projects_only_observed_fields(string name) =>
@@ -90,8 +95,9 @@ public sealed class C64NativeObservationContractTests
     };
 
     /// <summary>
-    /// 2026-11-24, TEST-VICE-001 ac-04. Independently prove that the reset
-    /// trace assertion rejects a wrong difference and a wrong malformed row.
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Verify reset trace assertions with independent comparison responses.
+    /// Acceptance: Reject a wrong first difference and a wrong malformed-row report.
     /// </summary>
     [Theory]
     [MemberData(nameof(TraceCases))]
@@ -113,7 +119,11 @@ public sealed class C64NativeObservationContractTests
         Assert.ThrowsAny<XunitException>(() => AssertTrace(fixture, (_, _) => wrong));
     }
 
-    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Bind the identical trace fixtures to the streaming comparator.</summary>
+    /// <summary>
+    /// 2026-11-24, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Bind identical trace fixtures to the streaming comparator.
+    /// Acceptance: Compare observed rows in order and report the first difference or missing field.
+    /// </summary>
     [Theory]
     [MemberData(nameof(TraceCases))]
     public void Native_trace_comparison_uses_observer_rows_in_order(string name) =>
