@@ -1,17 +1,18 @@
 using System.Text.Json;
-using static ViceSharp.NativeClockProbe.Tests.ObservationLineFixtures;
+using ViceSharp.Tests.Shared;
+using Xunit.Sdk;
 
 namespace ViceSharp.NativeClockProbe.Tests;
 
 /// <summary>
 /// PLAN-OBSERVER-001 S4c: validates whole VICE_OBS traces (the stderr of a gated observer run) with the real
-/// step 1 decoder. Every VICE_OBS line must decode; the only tolerated error is Missing:Data on a PHI2 idle
-/// record, which is the emitter's fail-closed report for a cycle without a CPU access (a stolen cycle or VICE's
-/// own non-cycle reset reads) and is counted, never hidden. Half-cycle indices must be consecutive from 0
+/// observation decoder. A PHI2 idle record with no CPU access can have an absent data byte.
+/// These records are counted and all their other fields are validated. Half-cycle indices must be consecutive from 0
 /// alternating PHI1, PHI2, and PHI1 must always be idle. With VICESHARP_OBS_TRACE_FILES (semicolon-separated gated
 /// traces, the runner's route) or VICESHARP_OBS_TRACE_DIR set, every named or *.stderr
 /// file there is validated and a summary JSON is written beside it; without it, an embedded sample keeps the
 /// case executable (never skipped). FR-VICE-001 AC4, TR-VICE-ORACLE-001 AC3/AC5, TEST-VICE-001 AC4.
+/// 2026-11-24, TEST-VICE-001 ac-04. Validate later fields even when a PHI2 idle data byte is absent.
 /// </summary>
 public sealed class ObservationTraceValidationTests
 {
@@ -20,7 +21,6 @@ public sealed class ObservationTraceValidationTests
 
     internal static TraceSummary Validate(string file, IEnumerable<string> rawLines)
     {
-        var decoder = new ObservationLineDecoder();
         long obs = 0, records = 0, phi1 = 0, phi2 = 0, idleMissing = 0, other = 0, seqFaults = 0, stolen = 0, maxHalf = -1;
         string? firstOther = null, firstSeq = null;
         long expectedHalf = 0;
@@ -29,11 +29,17 @@ public sealed class ObservationTraceValidationTests
             if (!raw.StartsWith("VICE_OBS,", StringComparison.Ordinal)) continue;
             obs++;
             var line = raw.TrimEnd('\r') + "\n";
-            var decode = decoder.Decode(line);
+            var decode = ObservationLineCodec.Decode(line, allowMissingIdlePhi2Data: true);
             if (decode.Record is { } r)
             {
-                records++;
-                if (r.Phase == "PHI1") phi1++; else phi2++;
+                if (r.Data is null)
+                    idleMissing++;
+                else
+                {
+                    records++;
+                    if (r.Phase == "PHI1") phi1++; else phi2++;
+                }
+
                 if (r.StolenCycle) stolen++;
                 if (r.HalfCycle > maxHalf) maxHalf = r.HalfCycle;
                 var expectedPhase = expectedHalf % 2 == 0 ? "PHI1" : "PHI2";
@@ -46,24 +52,8 @@ public sealed class ObservationTraceValidationTests
             }
             else
             {
-                var columns = line.TrimEnd('\n').Split(',');
-                var idlePhi2 = decode.Error == "Missing:Data" && columns.Length == 12 && columns[3] == "PHI2" && columns[6] == "idle";
-                if (idlePhi2)
-                {
-                    idleMissing++;
-                    if (columns[10] == "1") stolen++;
-                    if (long.TryParse(columns[2], out var half))
-                    {
-                        if (half != expectedHalf || expectedHalf % 2 != 1) { seqFaults++; firstSeq ??= raw; }
-                        expectedHalf = half + 1;
-                        if (half > maxHalf) maxHalf = half;
-                    }
-                }
-                else
-                {
-                    other++;
-                    firstOther ??= decode.Error + " | " + raw;
-                }
+                other++;
+                firstOther ??= decode.Error + " | " + raw;
             }
         }
         return new(file, obs, records, phi1, phi2, idleMissing, other, firstOther, seqFaults, firstSeq, stolen, maxHalf);
@@ -101,6 +91,61 @@ public sealed class ObservationTraceValidationTests
         var missingClock = Validate("c", Sample.Replace("write,53280,7,2,0,22", "write,53280,7,2,0,").Split('\n'));
         Assert.Equal(1, missingClock.OtherErrors);
         Assert.StartsWith("Missing:Clock", missingClock.FirstOtherError);
+    }
+
+    /// <summary>
+    /// 2026-11-24, TEST-VICE-001 ac-04. An absent idle PHI2 byte must not
+    /// bypass validation of the interrupt mask, stolen bit, or native clock.
+    /// </summary>
+    public static TheoryData<string, string> IdleRowControls => new()
+    {
+        { "VICE_OBS,1,3,PHI2,1,0,idle,0,,0,1,21", "" },
+        { "VICE_OBS,1,3,PHI2,1,0,idle,0,,128,1,21", "Malformed:InterruptMask" },
+        { "VICE_OBS,1,3,PHI2,1,0,idle,0,,0,2,21", "Malformed:StolenCycle" },
+        { "VICE_OBS,1,3,PHI2,1,0,idle,0,,0,1,", "Missing:Clock" }
+    };
+
+    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Prove the idle-row assertion against independent summaries.</summary>
+    [Theory]
+    [MemberData(nameof(IdleRowControls))]
+    public void Idle_row_assertions_reject_bypassed_fields(string row, string expectedError)
+    {
+        var correct = expectedError.Length == 0
+            ? new IdleRowResult(1, 0, null)
+            : new IdleRowResult(0, 1, expectedError + " | " + row);
+        AssertIdleRow(expectedError, row, correct);
+        Assert.ThrowsAny<XunitException>(() => AssertIdleRow(expectedError, row,
+            correct with { OtherErrors = correct.OtherErrors + 1 }));
+        Assert.ThrowsAny<XunitException>(() => AssertIdleRow(expectedError, row,
+            correct with { FirstOtherError = "wrong field" }));
+    }
+
+    /// <summary>2026-11-24, TEST-VICE-001 ac-04. Bind the same idle-row controls to the trace decoder.</summary>
+    [Theory]
+    [MemberData(nameof(IdleRowControls))]
+    public void Idle_row_validation_checks_fields_after_missing_data(string row, string expectedError)
+    {
+        var trace = Sample.Replace("VICE_OBS,1,3,PHI2,1,0,idle,0,,0,1,21", row, StringComparison.Ordinal);
+        var result = Validate("idle-control", trace.Split('\n'));
+        AssertIdleRow(expectedError, row, new(result.IdlePhi2MissingData, result.OtherErrors, result.FirstOtherError));
+    }
+
+    private sealed record IdleRowResult(long IdleMissingData, long OtherErrors, string? FirstOtherError);
+
+    private static void AssertIdleRow(string expectedError, string row, IdleRowResult result)
+    {
+        if (expectedError.Length == 0)
+        {
+            Assert.Equal(1, result.IdleMissingData);
+            Assert.Equal(0, result.OtherErrors);
+            Assert.Null(result.FirstOtherError);
+        }
+        else
+        {
+            Assert.Equal(0, result.IdleMissingData);
+            Assert.Equal(1, result.OtherErrors);
+            Assert.Equal(expectedError + " | " + row, result.FirstOtherError);
+        }
     }
 
     public static IEnumerable<object?[]> TraceFiles
