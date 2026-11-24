@@ -1,4 +1,5 @@
 using ViceSharp.Abstractions;
+using ViceSharp.Tests.Shared;
 
 namespace ViceSharp.TestHarness;
 
@@ -9,6 +10,30 @@ namespace ViceSharp.TestHarness;
 /// </summary>
 public sealed partial class LockstepValidator
 {
+    /// <summary>
+    /// 2026-11-24, Phase E Step 1, TEST-VICE-001 ac-04. Project actual
+    /// x64sc wire fields into the comparison contract. Preserve the
+    /// missing data byte on idle PHI2 records.
+    /// </summary>
+    internal static (C64ObserverRecord? Record, string? Error) DecodeC64ObserverLine(string line)
+    {
+        var (row, error) = ObservationLineCodec.Decode(line, allowMissingIdlePhi2Data: true);
+        if (row is null)
+            return (null, error);
+
+        var phase = row.Phase == "PHI1" ? ClockPhase.Phi1 : ClockPhase.Phi2;
+        var access = row.Access switch
+        {
+            "idle" => C64ObserverAccess.Idle,
+            "read" => C64ObserverAccess.Read,
+            "write" => C64ObserverAccess.Write,
+            "dummy" => C64ObserverAccess.Dummy,
+            _ => throw new InvalidDataException("The shared decoder returned an invalid CPU bus access.")
+        };
+        return (new(row.HalfCycle, phase, row.Aec, row.Ba, access, row.Address, row.Data,
+            row.InterruptMask, row.StolenCycle, row.Clock), null);
+    }
+
     /// <summary>
     /// 2026-11-24, TEST-VICE-001 ac-04. Compare both streams in capture order.
     /// Report the first missing, extra, invalid or different observation.

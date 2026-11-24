@@ -4,6 +4,8 @@
     <IsPublishable>false</IsPublishable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 2026-11-24, Phase E Step 1: share native observation framing with the C64 test harness. -->
+    <Compile Include="../Shared/ObservationLineCodec.cs" Link="ObservationLineCodec.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />

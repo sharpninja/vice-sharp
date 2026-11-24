@@ -12,6 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 2026-11-24, Phase E Step 1: share native observation framing with the native-clock probe. -->
+    <Compile Include="../Shared/ObservationLineCodec.cs" Link="ObservationLineCodec.cs" />
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>TestHarnessSourceDirectory</_Parameter1>
       <_Parameter2>$(MSBuildThisFileDirectory)</_Parameter2>
