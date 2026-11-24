@@ -116,12 +116,15 @@ public sealed class Mos6510NmiTests
     /// instruction boundaries to the source-derived x64sc checkpoints.
     /// Acceptance: The handler starts at PC $0800 and S $FC. After RTI,
     /// the interrupted program resumes at PC $0400 and S $FF.
+    /// 2026-11-24, TEST-CPU-001 ac-11: verify the VICE RTI stack reads and
+    /// resumed opcode fetch on the bus to identify the resume boundary.
     /// </summary>
     [Fact]
     public void Nmi_RtiReturnsCpuToPreNmiState()
     {
         // Arrange
-        var bus = new MockBus();
+        var reads = new List<ushort>();
+        var bus = new MockBus(reads.Add);
         var cpu = new Mos6502(bus);
         cpu.S = 0xFF;
         const ushort originalPc = 0x0400;
@@ -130,16 +133,24 @@ public sealed class Mos6510NmiTests
         bus.SetMemory(0xFFFA, 0x00);
         bus.SetMemory(0xFFFB, 0x08);
         bus.SetMemory(0x0800, 0x40); // RTI as the entire NMI handler
+        bus.SetMemory(originalPc, 0xEA);
 
-        // Act - dispatch NMI then step until RTI completes
+        // Capture NMI entry, then observe the start of the handler.
         cpu.Nmi();
         var entry = (Pc: (int)cpu.PC, Stack: (int)cpu.S);
+        reads.Clear();
+        cpu.Tick();
+        Assert.NotEmpty(reads);
+        Assert.Equal((ushort)0x0800, reads[0]);
+        cpu.Tick();
 
-        // RTI is a 6-cycle instruction. Tick until back at an
-        // instruction boundary with PC restored.
-        StepUntilPcReaches(cpu, originalPc, maxTicks: 64);
+        // After the two fetch clocks, VICE peeks the stack and pulls P,
+        // PCL, and PCH. The following clock fetches at the restored PC.
+        reads.Clear();
+        for (var clock = 0; clock < 5; clock++)
+            cpu.Tick();
 
-        // Assert
+        AssertNmiRtiBusReads(reads);
         AssertNmiRtiCheckpoints(entry, (cpu.PC, cpu.S));
     }
 
@@ -161,6 +172,33 @@ public sealed class Mos6510NmiTests
         Assert.ThrowsAny<XunitException>(() => AssertNmiRtiCheckpoints((0x0800, 0xFD), resumed));
         Assert.ThrowsAny<XunitException>(() => AssertNmiRtiCheckpoints(entry, (0x0401, 0xFF)));
         Assert.ThrowsAny<XunitException>(() => AssertNmiRtiCheckpoints(entry, (0x0400, 0xFE)));
+    }
+
+    /// <summary>
+    /// 2026-11-24, FR-CPU-003 and TEST-CPU-001 ac-11. Pin the
+    /// RTI boundary using the real bus order defined by the immutable
+    /// x64sc RTI macro: stack peek, pull P, pull PCL, pull PCH, and
+    /// fetch the resumed opcode. Prove that the comparison rejects
+    /// dropped or reordered stack reads and a wrong resume fetch.
+    /// </summary>
+    [Fact]
+    public void NmiRtiBusAssertions_AcceptViceReadOrderAndRejectWrongReads()
+    {
+        AssertNmiRtiBusReads([0x01FC, 0x01FD, 0x01FE, 0x01FF, 0x0400]);
+        Assert.ThrowsAny<XunitException>(() => AssertNmiRtiBusReads([0x01FD, 0x01FE, 0x01FF, 0x0400]));
+        Assert.ThrowsAny<XunitException>(() => AssertNmiRtiBusReads([0x01FC, 0x01FD, 0x01FF, 0x01FE, 0x0400]));
+        Assert.ThrowsAny<XunitException>(() => AssertNmiRtiBusReads([0x01FC, 0x01FD, 0x01FE, 0x01FF, 0x0401]));
+        Assert.ThrowsAny<XunitException>(() => AssertNmiRtiBusReads([0x01FC, 0x01FD, 0x01FE, 0x01FF]));
+    }
+
+    /// <summary>
+    /// 2026-11-24, TEST-CPU-001 ac-11. Asserts the x64sc RTI stack sequence
+    /// and first resumed opcode fetch without sampling a host scheduler flag.
+    /// </summary>
+    private static void AssertNmiRtiBusReads(IReadOnlyList<ushort> reads)
+    {
+        ushort[] expected = [0x01FC, 0x01FD, 0x01FE, 0x01FF, 0x0400];
+        Assert.Equal(expected, reads);
     }
 
     private static void AssertNmiRtiCheckpoints((int Pc, int Stack) entry, (int Pc, int Stack) resumed)
@@ -261,28 +299,20 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// Tick the CPU directly until <paramref name="targetPc"/> is reached at an
-    /// instruction boundary, or fail the test on tick exhaustion.
+    /// 2026-11-24, TEST-CPU-001 ac-11. Supplies RAM and optionally records
+    /// actual CPU reads for the RTI checkpoint test.
     /// </summary>
-    private static void StepUntilPcReaches(Mos6502 cpu, ushort targetPc, int maxTicks)
-    {
-        for (var i = 0; i < maxTicks; i++)
-        {
-            cpu.Tick();
-            if (cpu.PC == targetPc && cpu.IsInstructionBoundary)
-                return;
-        }
-
-        Assert.Fail($"CPU did not reach PC=${targetPc:X4} within {maxTicks} ticks (PC=${cpu.PC:X4}).");
-    }
-
-    private sealed class MockBus : IBus
+    private sealed class MockBus(Action<ushort>? observeRead = null) : IBus
     {
         private readonly byte[] _memory = new byte[65536];
 
         public void SetMemory(int address, byte value) => _memory[address & 0xFFFF] = value;
 
-        public byte Read(ushort address) => _memory[address];
+        public byte Read(ushort address)
+        {
+            observeRead?.Invoke(address);
+            return _memory[address];
+        }
 
         public void Write(ushort address, byte value) => _memory[address] = value;
 
