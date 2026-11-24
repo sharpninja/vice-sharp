@@ -1,0 +1,85 @@
+{
+  "viceCommit": "cc67418cba58e71d8e70fd353e9de47199ad2075",
+  "oracle": "x64sc",
+  "testProgs": {
+    "repository": "https://github.com/libsidplayfp/VICE-testprogs.git",
+    "commit": "e7aa2aab2e5ac4208fcd53acd4bb237902149e4f",
+    "upstreamSvnRevision": 46309,
+    "testList": "testbench/x64sc-testlist.txt",
+    "testListSha256": "35FBCC0868B97AC43571C21C89FABA51ABA9FB7C61B370981B727AD2F954ED59",
+    "hookSource": "testbench/x64sc-hooks.sh"
+  },
+  "baseMachine": "c64c",
+  "seed": 1,
+  "lorenz": {
+    "requirement": "TR-CYCLE-001 AC5",
+    "programDirectory": "general/Lorenz-2.15/src",
+    "sourceRowPrefix": "../general/Lorenz-2.15/src/,",
+    "sourceRowCount": 314,
+    "distinctProgramCount": 303,
+    "result": "debug-cart-exit-code",
+    "preserveSourceOrderAndOptions": true
+  },
+  "cycleExactWorkloads": [
+    {
+      "id": "decimal-adc",
+      "requirement": "TR-CYCLE-001 AC6",
+      "program": "CPU/64doc/dadc.prg",
+      "sha256": "7DE61AD6AFDF6C005D7532E4E89336EDE3D4E17A61746DC383A9649561290CBD",
+      "sourceLine": 385,
+      "limitCycles": 29000000,
+      "options": [],
+      "result": "exitcode"
+    },
+    {
+      "id": "decimal-sbc",
+      "requirement": "TR-CYCLE-001 AC6",
+      "program": "CPU/64doc/dsbc.prg",
+      "sha256": "155612010D26776AD8971A159ABEF7466A61817E89070A9A832350FCFBC15B5D",
+      "sourceLine": 390,
+      "limitCycles": 26000000,
+      "options": [],
+      "result": "exitcode"
+    },
+    {
+      "id": "branch-irq-new-cia",
+      "requirement": "TR-CYCLE-001 AC6",
+      "program": "interrupts/branchquirk/branchquirk-new.prg",
+      "sha256": "5C0A86482D8C2B5546B44DDEDE288BE1EED55FEDF9C850B598FD14FEE7CBC9FD",
+      "sourceLine": 515,
+      "limitCycles": 15000000,
+      "options": ["cia-new"],
+      "result": "exitcode"
+    },
+    {
+      "id": "branch-irq-old-cia",
+      "requirement": "TR-CYCLE-001 AC6",
+      "program": "interrupts/branchquirk/branchquirk-old.prg",
+      "sha256": "95FC094BBE53DD95850358C14F779EAA902AE0CC89EB6B58828822D00213DAC7",
+      "sourceLine": 516,
+      "limitCycles": 15000000,
+      "options": ["cia-old"],
+      "result": "exitcode"
+    },
+    {
+      "id": "sprite-fetch-pal-6569",
+      "requirement": "TR-CYCLE-001 AC6",
+      "program": "VICII/spritefetchbug/test-136-2a.prg",
+      "sha256": "FEBB9F08689675C0299A0851F446380BB25FE962E0C1F5CF5BA2FC455A9C5B74",
+      "sourceLine": 1112,
+      "limitCycles": 10000000,
+      "options": ["vicii-pal", "vicii-old"],
+      "result": "screenshot"
+    },
+    {
+      "id": "sprite-fetch-pal-8565",
+      "requirement": "TR-CYCLE-001 AC6",
+      "program": "VICII/spritefetchbug/test-136-2a.prg",
+      "sha256": "FEBB9F08689675C0299A0851F446380BB25FE962E0C1F5CF5BA2FC455A9C5B74",
+      "sourceLine": 1113,
+      "limitCycles": 10000000,
+      "options": ["vicii-pal", "vicii-new"],
+      "result": "screenshot"
+    }
+  ]
+}
