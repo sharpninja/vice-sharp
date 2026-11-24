@@ -435,11 +435,22 @@ public sealed partial class SystemClock : IClock
         RebuildDispatchArrays();
     }
 
-    public void Reset()
+    /// <inheritdoc />
+    public void Reset() => Reset(deferredDevice: null);
+
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Reset the clock and its devices, leaving the specified device for
+    /// the machine to reset after memory and mapping are initialized.
+    /// </summary>
+    internal void Reset(IClockedDevice? deferredDevice)
     {
         _cycle = 0;
         foreach (var device in _devices)
-            device.Reset();
+        {
+            if (!ReferenceEquals(device, deferredDevice))
+                device.Reset();
+        }
 
         // Reset slow-device counters so divisor counting restarts from zero,
         // matching original behavior where _cycle % divisor used _cycle=0.

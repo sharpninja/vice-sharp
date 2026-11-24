@@ -645,7 +645,7 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
 internal sealed class Machine : IMachine
 {
     private readonly IBus _bus;
-    private readonly IClock _clock;
+    private readonly SystemClock _clock;
     private readonly IDeviceRegistry _devices;
     private readonly IArchitectureDescriptor _architecture;
     private readonly Mos6502 _cpu;
@@ -655,7 +655,7 @@ internal sealed class Machine : IMachine
     public Machine(
         IArchitectureDescriptor architecture,
         IBus bus,
-        IClock clock,
+        SystemClock clock,
         IDeviceRegistry deviceRegistry,
         Mos6502 cpu,
         IPubSub? pubSub = null)
@@ -703,9 +703,13 @@ internal sealed class Machine : IMachine
         };
     }
 
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Initialize the devices before the CPU reads its reset vector once.
+    /// </summary>
     public void Reset()
     {
-        _clock.Reset();
+        _clock.Reset(deferredDevice: _cpu);
         foreach (var device in _devices.All.Where(device => device is not IClockedDevice))
         {
             device.Reset();
