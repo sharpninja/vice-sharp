@@ -1,0 +1,84 @@
+using ViceSharp.Abstractions;
+
+namespace ViceSharp.TestHarness;
+
+/// <summary>
+/// 2026-11-24, Phase E Step 1, FR-VICE-001 ac-04, TR-VICE-ORACLE-001
+/// ac-03/ac-05 and TEST-VICE-001 ac-04. Compare the observation fields
+/// emitted by pinned x64sc over a fully specified capture window.
+/// </summary>
+public sealed partial class LockstepValidator
+{
+    /// <summary>
+    /// 2026-11-24, TEST-VICE-001 ac-04. Compare both streams in capture order.
+    /// Report the first missing, extra, invalid or different observation.
+    /// Only an idle PHI2 record may omit its data byte.
+    /// </summary>
+    internal static C64ObserverDifference? CompareC64ObserverRecords(
+        IEnumerable<C64ObserverRecord> managed, IEnumerable<C64ObserverRecord> native, int requiredLength)
+    {
+        ArgumentNullException.ThrowIfNull(managed);
+        ArgumentNullException.ThrowIfNull(native);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(requiredLength);
+
+        using var managedRows = managed.GetEnumerator();
+        using var nativeRows = native.GetEnumerator();
+        for (var halfCycle = 0; halfCycle < requiredLength; halfCycle++)
+        {
+            var hasManaged = managedRows.MoveNext();
+            var hasNative = nativeRows.MoveNext();
+            if (!hasManaged || !hasNative)
+            {
+                return new(halfCycle, "Observation", hasManaged ? managedRows.Current : null,
+                    hasNative ? nativeRows.Current : null);
+            }
+
+            var difference = CompareC64ObserverRecord(halfCycle, managedRows.Current, nativeRows.Current);
+            if (difference is not null)
+                return difference;
+        }
+
+        var extraManaged = managedRows.MoveNext();
+        var extraNative = nativeRows.MoveNext();
+        return extraManaged || extraNative
+            ? new(requiredLength, "Observation", extraManaged ? managedRows.Current : null,
+                extraNative ? nativeRows.Current : null)
+            : null;
+    }
+
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04. Compare
+    /// fields in VICE_OBS wire order and distinguish idle data from missing
+    /// evidence on a real access.
+    /// </summary>
+    private static C64ObserverDifference? CompareC64ObserverRecord(
+        int halfCycle, C64ObserverRecord managed, C64ObserverRecord native)
+    {
+        if (managed.HalfCycle != halfCycle || native.HalfCycle != halfCycle)
+            return new(halfCycle, nameof(managed.HalfCycle), managed.HalfCycle, native.HalfCycle);
+
+        var expectedPhase = halfCycle % 2 == 0 ? ClockPhase.Phi1 : ClockPhase.Phi2;
+        if (managed.Phase != expectedPhase || native.Phase != expectedPhase)
+            return new(halfCycle, nameof(managed.Phase), managed.Phase, native.Phase);
+        if (managed.Aec != native.Aec)
+            return new(halfCycle, nameof(managed.Aec), managed.Aec, native.Aec);
+        if (managed.Ba != native.Ba)
+            return new(halfCycle, nameof(managed.Ba), managed.Ba, native.Ba);
+        if (managed.Access != native.Access)
+            return new(halfCycle, nameof(managed.Access), managed.Access, native.Access);
+        if (managed.Address != native.Address)
+            return new(halfCycle, nameof(managed.Address), managed.Address, native.Address);
+
+        var dataRequired = expectedPhase == ClockPhase.Phi1 || managed.Access != C64ObserverAccess.Idle;
+        if (managed.Data != native.Data || (dataRequired && managed.Data is null))
+            return new(halfCycle, nameof(managed.Data), managed.Data, native.Data);
+        if (managed.InterruptMask != native.InterruptMask)
+            return new(halfCycle, nameof(managed.InterruptMask), managed.InterruptMask, native.InterruptMask);
+        if (managed.Stolen != native.Stolen)
+            return new(halfCycle, nameof(managed.Stolen), managed.Stolen, native.Stolen);
+        if (managed.Clock != native.Clock)
+            return new(halfCycle, nameof(managed.Clock), managed.Clock, native.Clock);
+
+        return null;
+    }
+}
