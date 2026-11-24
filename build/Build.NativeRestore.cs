@@ -27,6 +27,10 @@ partial class Build
     [Parameter("NativeRestoreRegressionTest: VSTest filter for the current Phase D managed regression group.")]
     readonly string PhaseDRegressionFilter = null!;
 
+    /// <summary>2026-11-24, Phase E A2. Run the selected observer cases through the focused Nuke target.</summary>
+    [Parameter("NativeRestoreRegressionTest: select the NativeClockProbe test project.")]
+    readonly bool NativeClockProbeRegression;
+
     [Parameter("NativeSnapshotFixtureContractTest: run only the independent manifest preservation mock and its negative controls.")]
     readonly bool NativeSnapshotFixtureMocksOnly;
 
@@ -276,8 +280,10 @@ partial class Build
         .Executes(() =>
         {
             var results = ResolvedTestResultsDirectory;
-            var trx = results / "ViceSharp.TestHarness.trx";
-            var project = RootDirectory / "tests" / "ViceSharp.TestHarness" / "ViceSharp.TestHarness.csproj";
+            var projectName = NativeClockProbeRegression ? "ViceSharp.NativeClockProbe.Tests" : "ViceSharp.TestHarness";
+            var trxFileName = projectName + ".trx";
+            var trx = results / trxFileName;
+            var project = RootDirectory / "tests" / projectName / (projectName + ".csproj");
             Directory.CreateDirectory(results);
             var log = PrepareNativeLoadLog();
             var romRoot = ResolveLocalRomRoot();
@@ -285,7 +291,7 @@ partial class Build
             {
                 DotNetTest(s => s.SetProjectFile(project).SetConfiguration(Configuration)
                     .SetNoRestore(true).SetNoBuild(true).SetFilter($"({PhaseDRegressionFilter})&{OrdinaryTestFilter}")
-                    .SetResultsDirectory(results).SetLoggers("trx;LogFileName=ViceSharp.TestHarness.trx")
+                    .SetResultsDirectory(results).SetLoggers($"trx;LogFileName={trxFileName}")
                     .SetProcessEnvironmentVariable("VICESHARP_NATIVE_LOAD_LOG", log)
                     .When(_ => romRoot is not null, x => x.SetProcessEnvironmentVariable("VICESHARP_ROM_PATH", romRoot)));
                 var (passing, reason) = TrxOutcomes.Evaluate(TrxOutcomes.Summarize([trx]));

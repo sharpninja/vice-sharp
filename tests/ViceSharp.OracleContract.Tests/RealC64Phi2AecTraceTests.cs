@@ -6,11 +6,13 @@ namespace ViceSharp.OracleContract.Tests;
 /// REAL-C64-PHI2-AEC-001 (PLAN-NATIVERESTORE-001 D5, F10; PLAN-VICE-IMMUTABLE-001 deferred real gate): trace-level
 /// reference evidence from the oracle side over retained x64sc VICE_OBS traces (the committed resume windows of the
 /// D5 receipt and any committed equivalence head sample). Asserts that every CPU read, write and dummy access occurs
-/// on PHI2 with AEC high, and that the recorded AEC equals the approved A2 derivation (OBSERVATION-RECORD-SLICE.md:
+/// on PHI2 with AEC high, and that the recorded AEC equals the historical A2 derivation (OBSERVATION-RECORD-SLICE.md:
 /// low on every PHI1; low on PHI2 once BA has been low for three consecutive cycles including the current one)
 /// wherever three cycles of BA history exist in the trace. A negative control trace proves the assertion rejects a
 /// PHI1 access, an AEC-low access and a derivation mismatch. TR-CYCLE-001 AC4 itself concerns the managed core and
 /// stays pending with PLAN-VICEORACLE-001 task 5 until Phase E; this test does not claim it.
+/// 2026-11-24, Phase E A2: these committed Phase D captures predate the pinned
+/// VIC-II prefetch amendment. Verify their recorded formula as historical evidence.
 /// </summary>
 public sealed class RealC64Phi2AecTraceTests
 {
