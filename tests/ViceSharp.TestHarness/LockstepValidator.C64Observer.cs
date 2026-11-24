@@ -70,6 +70,8 @@ public sealed partial class LockstepValidator
     /// 2026-11-24, TEST-VICE-001 ac-04. Compare both streams in capture order.
     /// Report the first missing, extra, invalid or different observation.
     /// Only an idle PHI2 record may omit its data byte.
+    /// 2026-11-24, TEST-VICE-001 ac-04. Require one absolute clock per
+    /// PHI1/PHI2 pair and consecutive clocks between pairs.
     /// </summary>
     internal static C64ObserverDifference? CompareC64ObserverRecords(
         IEnumerable<C64ObserverRecord> managed, IEnumerable<C64ObserverRecord> native, int requiredLength)
@@ -80,6 +82,7 @@ public sealed partial class LockstepValidator
 
         using var managedRows = managed.GetEnumerator();
         using var nativeRows = native.GetEnumerator();
+        ulong firstClock = 0;
         for (var halfCycle = 0; halfCycle < requiredLength; halfCycle++)
         {
             var hasManaged = managedRows.MoveNext();
@@ -90,7 +93,11 @@ public sealed partial class LockstepValidator
                     hasNative ? nativeRows.Current : null);
             }
 
-            var difference = CompareC64ObserverRecord(halfCycle, managedRows.Current, nativeRows.Current);
+            if (halfCycle == 0)
+                firstClock = nativeRows.Current.Clock;
+
+            var expectedClock = unchecked(firstClock + (ulong)(halfCycle / 2));
+            var difference = CompareC64ObserverRecord(halfCycle, managedRows.Current, nativeRows.Current, expectedClock);
             if (difference is not null)
                 return difference;
         }
@@ -107,9 +114,11 @@ public sealed partial class LockstepValidator
     /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04. Compare
     /// fields in VICE_OBS wire order and distinguish idle data from missing
     /// evidence on a real access.
+    /// 2026-11-24, TEST-VICE-001 ac-04. Check the observed clocks against
+    /// the expected gate for this half-cycle even if the streams agree.
     /// </summary>
     private static C64ObserverDifference? CompareC64ObserverRecord(
-        int halfCycle, C64ObserverRecord managed, C64ObserverRecord native)
+        int halfCycle, C64ObserverRecord managed, C64ObserverRecord native, ulong expectedClock)
     {
         if (managed.HalfCycle != halfCycle || native.HalfCycle != halfCycle)
             return new(halfCycle, nameof(managed.HalfCycle), managed.HalfCycle, native.HalfCycle);
@@ -133,7 +142,7 @@ public sealed partial class LockstepValidator
             return new(halfCycle, nameof(managed.InterruptMask), managed.InterruptMask, native.InterruptMask);
         if (managed.Stolen != native.Stolen)
             return new(halfCycle, nameof(managed.Stolen), managed.Stolen, native.Stolen);
-        if (managed.Clock != native.Clock)
+        if (managed.Clock != native.Clock || native.Clock != expectedClock)
             return new(halfCycle, nameof(managed.Clock), managed.Clock, native.Clock);
 
         return null;

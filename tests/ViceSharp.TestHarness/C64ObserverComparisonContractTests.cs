@@ -29,7 +29,8 @@ public sealed class C64ObserverComparisonContractTests
         "equal", "half-cycle", "phase", "aec", "ba", "access", "address", "data",
         "interrupt-mask", "stolen", "clock", "missing-managed", "missing-native",
         "both-short", "no-rows", "extra-managed", "extra-native", "shared-gap",
-        "shared-wrong-phase", "missing-required-data", "first-difference"
+        "shared-wrong-phase", "missing-required-data", "first-difference",
+        "shared-split-clock", "shared-skipped-clock", "shared-repeated-clock", "restored-clock-origin"
     };
 
     /// <summary>
@@ -103,10 +104,27 @@ public sealed class C64ObserverComparisonContractTests
                 new(1, "Data", null, null)),
             "first-difference" => new([Phi1, Phi2 with { Data = 227 }, LowPhi1 with { Ba = true }, IdlePhi2], native, 4,
                 new(1, "Data", (byte)227, (byte)226)),
+            "shared-split-clock" => SharedClock([Phi1, Phi2 with { Clock = 8 }], 1, 8),
+            "shared-skipped-clock" => SharedClock([Phi1, Phi2, LowPhi1 with { Clock = 9 }, IdlePhi2 with { Clock = 9 }], 2, 9),
+            "shared-repeated-clock" => SharedClock([Phi1, Phi2, LowPhi1 with { Clock = 7 }, IdlePhi2 with { Clock = 7 }], 2, 7),
+            "restored-clock-origin" => RestoredWindow(),
             _ => throw new ArgumentOutOfRangeException(nameof(name))
         };
 
         Case Changed(C64ObserverRecord record, string field, object? managed, object? reference) =>
             new([Phi1, record, LowPhi1, IdlePhi2], native, 4, new(1, field, managed, reference));
+
+        static Case SharedClock(C64ObserverRecord[] rows, int index, ulong clock) =>
+            new([.. rows], rows, rows.Length, new(index, nameof(Phi1.Clock), clock, clock));
+
+        static Case RestoredWindow()
+        {
+            C64ObserverRecord[] rows =
+            [
+                Phi1 with { Clock = 109163947 }, Phi2 with { Clock = 109163947 },
+                LowPhi1 with { Clock = 109163948 }, IdlePhi2 with { Clock = 109163948 }
+            ];
+            return new([.. rows], rows, rows.Length, null);
+        }
     }
 }
