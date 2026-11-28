@@ -23,6 +23,20 @@
     "FD0D53B8480E86163AC98998976C72CC58D5DD8EB824ED7B829774E74213B420",
     "FF6D1416B91A71F5240A5BB8ADC9FDC1B955374C48322CA47B3E436334F168FB"
   ],
+  "mediaInputAllowlist": [
+    {
+      "path": "tests/ViceSharp.TestHarness/Fixtures/D64/frostpoint.d64",
+      "sha256": "33D8CD0D3E1C7D7D75F73B1265D2A7FC12EEC50F85E63983EC0BE9BEA4ADCECD"
+    },
+    {
+      "path": "artifacts/native-snapshot-fixtures/phase-e-media-inputs/reu1764-seed.reu",
+      "sha256": "3F3DE0E4609BE9F22AEA36BFFA9AFB2D3601482DB4032BDD53BA9F126326BD9A"
+    },
+    {
+      "path": "artifacts/native-snapshot-fixtures/phase-e-media-inputs/datasette-active.tap",
+      "sha256": "D1184BF2EB3A6AE236315EF172DB2E709EC5F77562917FF1239076A19CEB626A"
+    }
+  ],
   "fixtures": [
     {
       "path": "tests/ViceSharp.TestHarness/Fixtures/Vsf/ready-c64sc-truedrive.vsf",
