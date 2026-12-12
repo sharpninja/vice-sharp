@@ -84,6 +84,9 @@ public sealed class CaptureServiceHost : ICaptureService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new ListCapturesResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
+
             var captures = new List<CaptureSessionDto>(session.CaptureSessions.Values);
             return ValueTask.FromResult(new ListCapturesResponse(RpcStatus.Ok(), captures));
         }
@@ -171,6 +174,9 @@ public sealed class CaptureServiceHost : ICaptureService
             var microphoneInput = ResolveMicrophoneInput(request);
             lock (session.SyncRoot)
             {
+                if (session.IsFaultDetached)
+                    return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+
                 if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip videoChip)
                     return new StartCaptureResponse(RpcStatus.Unavailable("The session has no video chip."), null);
                 width = videoChip.FrameWidth;
@@ -197,7 +203,7 @@ public sealed class CaptureServiceHost : ICaptureService
                     SidSampleRate, SidChannels, microphoneInput);
                 try
                 {
-                    recorder.Start();
+                    recorder.StartForRegistration();
                 }
                 catch
                 {
@@ -213,16 +219,40 @@ public sealed class CaptureServiceHost : ICaptureService
                     RpcStatus.InvalidArgument($"Could not start ffmpeg video capture: {ex.Message}"), null);
             }
 
-            return RegisterVideo(session, request, captureId, recorder, includeAudio ? recorder : null);
+            return RegisterFfmpegVideo(session, request, captureId, recorder, includeAudio);
         }
 
         return new StartCaptureResponse(
             RpcStatus.InvalidArgument($"Unsupported video format '{request.Format}'. Use bmpseq, mp4, mkv, avi, or gif."), null);
     }
 
-    // Registers the (already-started) sink as the session's video capture. On a
-    // concurrent-start conflict BeginVideoCapture throws; the rejected sink is
-    // disposed OFF the session lock and FailedPrecondition is returned.
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume binds audio accept to its originating capture.</summary>
+    internal static StartCaptureResponse RegisterFfmpegVideo(
+        EmulatorRuntimeSession session, StartCaptureRequest request, string captureId,
+        FfmpegVideoRecorder recorder, bool includeAudio, AppExceptionBoundary? reporter = null)
+    {
+        var response = RegisterVideo(session, request, captureId, recorder, includeAudio ? recorder : null);
+        if (response.Capture is not null && includeAudio)
+        {
+            recorder.SuperviseAudioAccept(reporter ?? AppExceptionBoundary.Process, () =>
+            {
+                lock (session.SyncRoot)
+                {
+                    session.DetachVideoCapture(captureId);
+                    if (session.CaptureSessions.TryGetValue(captureId, out var capture))
+                        session.CaptureSessions[captureId] = capture with { IsActive = false };
+                }
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Registers an already-started sink. Disposes rejected sinks outside the session lock.
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects a sink
+    /// when the session detached during allocation.
+    /// </summary>
     private static StartCaptureResponse RegisterVideo(
         EmulatorRuntimeSession session, StartCaptureRequest request, string captureId,
         IVideoCaptureSink sink, IAudioRecorder? audioTrack)
@@ -231,8 +261,11 @@ public sealed class CaptureServiceHost : ICaptureService
         {
             lock (session.SyncRoot)
             {
-                session.BeginVideoCapture(captureId, sink, audioTrack);
-                return RegisterCapture(session, request, captureId);
+                if (!session.IsFaultDetached)
+                {
+                    session.BeginVideoCapture(captureId, sink, audioTrack);
+                    return RegisterCapture(session, request, captureId);
+                }
             }
         }
         catch (InvalidOperationException ex)
@@ -240,8 +273,16 @@ public sealed class CaptureServiceHost : ICaptureService
             sink.Dispose();
             return new StartCaptureResponse(RpcStatus.FailedPrecondition(ex.Message), null);
         }
+
+        sink.Dispose();
+        return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
     }
 
+    /// <summary>
+    /// Creates and transfers an audio recorder to a live session.
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume releases the
+    /// unowned recorder if detachment wins the registration race.
+    /// </summary>
     private static StartCaptureResponse StartAudioCapture(
         EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId)
     {
@@ -285,8 +326,11 @@ public sealed class CaptureServiceHost : ICaptureService
             }
             lock (session.SyncRoot)
             {
-                session.BeginAudioCapture(captureId, recorder, stream);
-                return RegisterCapture(session, request, captureId);
+                if (!session.IsFaultDetached)
+                {
+                    session.BeginAudioCapture(captureId, recorder, stream);
+                    return RegisterCapture(session, request, captureId);
+                }
             }
         }
         catch (InvalidOperationException ex)
@@ -304,6 +348,10 @@ public sealed class CaptureServiceHost : ICaptureService
             stream?.Dispose();
             return new StartCaptureResponse(RpcStatus.InvalidArgument($"Could not start capture: {ex.Message}"), null);
         }
+
+        recorder.Dispose();
+        stream.Dispose();
+        return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
     }
 
     // BMP-sequence frame selection from the capture options ("frames" = "all" |
@@ -395,6 +443,9 @@ public sealed class CaptureServiceHost : ICaptureService
     {
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+
             return RegisterCapture(session, request, captureId);
         }
     }
@@ -419,8 +470,12 @@ public sealed class CaptureServiceHost : ICaptureService
 
         CaptureSessionDto stopped;
         bool wasActive;
+        IVideoCaptureSink? video = null;
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new StopCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             if (!session.CaptureSessions.TryGetValue(request.CaptureId, out var capture))
                 return ValueTask.FromResult(new StopCaptureResponse(RpcStatus.NotFound($"Capture '{request.CaptureId}' was not found."), null));
 
@@ -429,6 +484,8 @@ public sealed class CaptureServiceHost : ICaptureService
             wasActive = capture.IsActive;
             stopped = capture with { IsActive = false };
             session.CaptureSessions[request.CaptureId] = stopped;
+            if (wasActive && stopped.Kind == CaptureKind.Video)
+                video = session.DetachVideoCapture(request.CaptureId);
         }
 
         // Finalise the underlying recorder OUTSIDE session.SyncRoot - the writer
@@ -440,7 +497,7 @@ public sealed class CaptureServiceHost : ICaptureService
             switch (stopped.Kind)
             {
                 case CaptureKind.Video:
-                    session.EndVideoCapture();
+                    video?.Dispose();
                     break;
                 case CaptureKind.Audio:
                     session.EndAudioCapture();
@@ -484,6 +541,9 @@ public sealed class CaptureServiceHost : ICaptureService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return new CaptureFrameResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+
             var videoChip = session.Machine.Devices.GetByRole(DeviceRole.VideoChip) as IVideoChip;
             if (videoChip is null)
                 return new CaptureFrameResponse(RpcStatus.Unavailable("The session has no video chip."), null);

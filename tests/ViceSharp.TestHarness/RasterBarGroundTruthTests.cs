@@ -8,7 +8,7 @@ using Xunit;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// FR/TR/TEST: FR-VICII-RASTER-001 / TR-LOCKSTEP-VSF-001 / TEST-RASTERBAR-GT-001.
+/// TR: TR-LOCKSTEP-VSF-001.
 ///
 /// Ground-truth raster-bar schedule capture for the "Pieces of Light" demo segment.
 /// Resumes a user-staged x64sc .vsf (the PROUDLY-PRESENT screen, where the $1229
@@ -45,7 +45,7 @@ public sealed class RasterBarGroundTruthTests
     public RasterBarGroundTruthTests(ITestOutputHelper output) => _output = output;
 
     /// <summary>
-    /// FR: FR-VICII-RASTER-001, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RASTERBAR-GT-001.
+    /// TR: TR-LOCKSTEP-VSF-001.
     /// Use case: capture the authoritative raster-bar schedule - resume the user-staged
     /// Pieces-of-Light .vsf in the embedded VICE shim and record, for every STA $D020 /
     /// STA $D021 the CPU reaches (rising-edge opcode detection at the PC, so writes from

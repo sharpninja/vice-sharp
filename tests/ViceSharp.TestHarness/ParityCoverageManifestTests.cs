@@ -5,7 +5,7 @@ using Xunit;
 using YamlDotNet.Serialization;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001. Coverage manifest for the
+/// PLAN-VICEPARITY-001 P0-8. Coverage manifest for the
 /// VICE-parity requirements (artifacts/vice-parity-requirements/
 /// requirements.yaml: 38 FRs, 466 ACs, each with a unique test id). Proves
 /// that every authored [ParityAc] test binds to a real AC with the right tag,
@@ -164,7 +164,7 @@ public sealed class ParityCoverageManifestTests
     }
 
     /// <summary>
-    /// FR: FR-SID-ENV (representative), TR: TR-PARITY-GATE-001, TEST: TEST-PARITY-MANIFEST-01.
+    /// FR: FR-SID-ENV (representative), TEST: TEST-PARITY-MANIFEST-01.
     /// Use case: the manifest is only trustworthy if the requirements artifact
     /// itself is intact and its test ids are globally unique.
     /// Acceptance: requirements.yaml parses to exactly 38 requirements and 466
@@ -209,7 +209,7 @@ public sealed class ParityCoverageManifestTests
     }
 
     /// <summary>
-    /// FR: FR-SID-ENV (representative), TR: TR-PARITY-GATE-001, TEST: TEST-PARITY-MANIFEST-02.
+    /// FR: FR-SID-ENV (representative), TEST: TEST-PARITY-MANIFEST-02.
     /// Use case: every authored parity test must bind to a real AC so coverage
     /// counts mean what they claim.
     /// Acceptance: no two [ParityAc] methods share a test id; every authored
@@ -249,7 +249,7 @@ public sealed class ParityCoverageManifestTests
     }
 
     /// <summary>
-    /// FR: FR-SID-ENV (representative), TR: TR-PARITY-GATE-001, TEST: TEST-PARITY-MANIFEST-03.
+    /// FR: FR-SID-ENV (representative), TEST: TEST-PARITY-MANIFEST-03.
     /// Use case: parity coverage must only grow; a slice that drops authored
     /// ACs would silently shrink the gate.
     /// Acceptance: the number of distinct authored [ParityAc] test ids is at
@@ -274,7 +274,7 @@ public sealed class ParityCoverageManifestTests
     }
 
     /// <summary>
-    /// FR: FR-SID-ENV (representative), TR: TR-PARITY-GATE-001, TEST: TEST-PARITY-MANIFEST-04.
+    /// FR: FR-SID-ENV (representative), TEST: TEST-PARITY-MANIFEST-04.
     /// Use case: the CI quarantine depends on the exact traits the attribute
     /// emits; the blocking Test filter excludes Category=ParityPending while
     /// ParityTest selects all Category=Parity tests.

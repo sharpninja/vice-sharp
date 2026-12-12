@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text;
+using ViceSharp.Abstractions;
 using ViceSharp.Avalonia.Host;
 using ViceSharp.Protocol;
 
@@ -14,6 +15,7 @@ namespace ViceSharp.Avalonia.ViewModels;
 public sealed class TickHistoryViewModel : ObservableObject
 {
     private readonly IHostProtocolClient _host;
+    private readonly AppExceptionBoundary _exceptionReporter;
     private bool _isPaused;
     private bool _isDebugVisible;
     private string _statusText = "Pause the emulator, then refresh to inspect recent ticks.";
@@ -26,11 +28,23 @@ public sealed class TickHistoryViewModel : ObservableObject
     private string _searchStatus = string.Empty;
     private int _matchLineIndex = -1;
 
-    public TickHistoryViewModel(IHostProtocolClient host)
+    /// <summary>Creates the history panel with the process exception reporter.</summary>
+    public TickHistoryViewModel(IHostProtocolClient host) : this(host, AppExceptionBoundary.Process)
+    {
+    }
+
+    /// <summary>2026-11-27: binds the history task owner for TEST-APP-EXCEPTION-001/registration-and-task-owner.</summary>
+    internal TickHistoryViewModel(IHostProtocolClient host, AppExceptionBoundary exceptionReporter)
     {
         ArgumentNullException.ThrowIfNull(host);
         _host = host;
+        _exceptionReporter = exceptionReporter;
     }
+
+    /// <summary>2026-11-27: observe detached history actions and show their failure at the owning panel.</summary>
+    internal Task RunOwnedHistoryAsync(string boundary, Func<Task> operation) =>
+        _exceptionReporter.ObserveStoppedAsync(boundary, operation,
+            fault => StatusText = $"Host operation failed: {fault.Message}");
 
     /// <summary>Captured ticks, newest first.</summary>
     public ObservableCollection<TickRowViewModel> Ticks { get; } = new();

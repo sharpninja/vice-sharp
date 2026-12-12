@@ -25,7 +25,7 @@ using Xunit;
 public sealed class SettingsServiceHostTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls ListProfiles with a session id the host
     /// runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -48,7 +48,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls GetSettings with a session id the host
     /// runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -70,7 +70,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls UpdateSettings with a session id the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -94,7 +94,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls ValidateResources with a session id the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -116,7 +116,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls ListProfiles against a freshly
     /// registered session and expects the catalog of machine profiles
     /// known to the host (at minimum the minimal-host profile).
@@ -144,7 +144,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls GetSettings against a freshly
     /// registered session to retrieve the current limiter, display,
     /// input, audio, and resource configuration.
@@ -173,7 +173,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls UpdateSettings with a valid limiter
     /// change (no restart) and then GetSettings, expecting the new
     /// limiter rate to round-trip.
@@ -246,7 +246,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls UpdateSettings with an out-of-range
     /// limiter rate that violates the host validation policy
     /// (0 &lt; rate &lt;= 1000).
@@ -302,7 +302,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls UpdateSettings with a profile id that
     /// is unknown to the host (neither the minimal-host descriptor nor
     /// any C64 machine profile).
@@ -328,7 +328,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client calls ValidateResources against a valid
     /// session with a deliberately invalid display renderer to confirm
     /// the host enumerates per-resource validation results.
@@ -358,7 +358,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client cancels a ListProfiles RPC before the host
     /// has a chance to service it; the host must observe the
     /// cancellation rather than walking the profile catalog.
@@ -385,7 +385,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client cancels a GetSettings RPC before the host
     /// has a chance to service it.
     /// Acceptance: Invoking GetSettingsAsync with an already-cancelled
@@ -411,7 +411,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client cancels an UpdateSettings RPC before the host
     /// has a chance to service it; the host must observe the
     /// cancellation rather than mutating session settings or running
@@ -441,7 +441,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: A client cancels a ValidateResources RPC before the
     /// host has a chance to service it.
     /// Acceptance: Invoking ValidateResourcesAsync with an
@@ -467,7 +467,7 @@ public sealed class SettingsServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Settings RPC).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 Settings RPC).
     /// Use case: the GUI "Apply + Restart" action sends UpdateSettings with
     /// RestartSession=true while the emulator is running. The host rebuilds
     /// the session from a fresh machine and must carry the prior run state

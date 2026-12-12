@@ -168,7 +168,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: A freshly constructed attach panel must expose a
     /// deterministic default state so the UI binds against known
@@ -204,7 +204,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: The view-model must reject a null host client at
     /// construction so the UI fails fast rather than crashing later
@@ -219,7 +219,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: Toggling the dock side via DockLeft/DockRight is a
     /// pure view-model state change and MUST raise a PropertyChanged
@@ -245,7 +245,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: The sidebar tab selection (Peripherals/Settings/
     /// Monitor) is a UI-only navigation concern and must drive
@@ -276,7 +276,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: Limiter rate is a bounded percentage; values outside
     /// the [LimiterMinimumPercent, LimiterMaximumPercent] range must be
@@ -305,7 +305,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: Changing a settings field whose change requires a
     /// session restart must surface the RequiresRestart flag so the UI
@@ -329,7 +329,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001.
+    /// FR: FR-UI-001, TR: TR-MVVM-001.
     /// Use case: Avalonia ComboBox can briefly push null while its ItemsSource is
     /// being replaced from host settings; the view-model must keep a valid profile
     /// so startup/debug refresh cannot fault while recomputing settings state.
@@ -493,7 +493,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: A freshly constructed attach slot exposes the
     /// canonical identifiers (Slot, Title, MediaKind, FilePatterns)
@@ -523,7 +523,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: When the host reports a successful attachment the
     /// slot view-model must reflect the attached state, capture the
@@ -562,7 +562,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: A staged attachment (AppliedToRuntime=false) must be
     /// distinguished from an applied attachment so the UI can mark it
@@ -589,7 +589,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: MarkEmpty must reset the slot to its empty state and
     /// MarkError must surface the host's failure message so the UI
@@ -631,7 +631,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: AddRecentFile must build a most-recent-first MRU list
     /// without duplicates and capped at six entries so the UI can show
@@ -670,7 +670,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: The slot's IsReadOnly property is user-controlled
     /// (the only public setter on the slot view-model) so the UI can
@@ -695,7 +695,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 + Warp Mode addition).
     /// Use case: The UI must be able to toggle the limiter on/off to
     /// enter "Warp" (uncapped) mode for profiling or fast-forward.
@@ -723,7 +723,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 + Warp Mode addition).
     /// Use case: When the limiter is disabled this represents Warp
     /// (uncapped) mode, which is the intended fast path for
@@ -747,7 +747,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 + Warp Mode addition).
     /// Use case: The UI exposes "Warp Mode" as the inverse of the limiter.
     /// Toggling Warp Mode must correctly enable/disable the limiter so that

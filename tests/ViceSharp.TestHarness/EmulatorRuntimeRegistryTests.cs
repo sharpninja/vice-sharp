@@ -25,7 +25,7 @@ using Xunit;
 public sealed class EmulatorRuntimeRegistryTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller adds a session, then asks the registry to
     /// resolve it.
     /// Acceptance: TryGet returns true and yields the exact same
@@ -44,7 +44,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller asks the registry to resolve a session id
     /// that was never added.
     /// Acceptance: TryGet returns false and emits a null session,
@@ -63,7 +63,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller passes a null, empty, or whitespace session
     /// id to TryGet (bug in upstream code).
     /// Acceptance: TryGet short-circuits and returns false with a null
@@ -85,7 +85,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller resolves a session by an id that differs
     /// from the stored id only by letter case (the factory mints lower
     /// case ids; callers may upper-case it).
@@ -106,7 +106,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: Defensive caller passes a null session to Add (bug).
     /// Acceptance: Add throws <see cref="ArgumentNullException"/>
     /// immediately, surfacing the misuse rather than registering a
@@ -121,7 +121,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller adds two sessions sharing the same id (bug
     /// in id minting or accidental re-Create with a constant id).
     /// Acceptance: Add throws <see cref="ArgumentException"/> on the
@@ -145,7 +145,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller intentionally replaces an existing session
     /// (e.g. on reset-and-rebuild flow where the session id is
     /// preserved but the underlying machine is swapped).
@@ -167,7 +167,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller invokes Replace for an id that has not been
     /// added yet (effectively upsert).
     /// Acceptance: Replace inserts the session and TryGet resolves it,
@@ -187,7 +187,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller passes a null session to Replace (bug).
     /// Acceptance: Replace throws <see cref="ArgumentNullException"/>
     /// immediately, mirroring Add's guard.
@@ -201,7 +201,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller closes a session via Remove and then asks
     /// the registry to resolve it again.
     /// Acceptance: Remove returns true on the first call, subsequent
@@ -223,7 +223,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller invokes Remove for an unknown session id.
     /// Acceptance: Remove returns false and the registry remains
     /// unchanged (no side effect on other sessions).
@@ -243,7 +243,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller passes a null, empty, or whitespace id to
     /// Remove.
     /// Acceptance: Remove returns false without consulting or mutating
@@ -263,7 +263,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: Many host threads concurrently Add, TryGet, and
     /// Remove sessions (worst case under heavy multi-client gRPC
     /// load). The registry is documented thread-safe via an internal

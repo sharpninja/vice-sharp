@@ -8,7 +8,7 @@ using ViceSharp.Avalonia.Persistence;
 using Xunit;
 
 /// <summary>
-/// FR/TR: FR-UIPERSIST-001 / TEST-UIPERSIST-001.
+/// FR/TEST: FR-SETTINGS-TXN-001 / TEST-SETTINGS-TXN-001.
 /// Use case: the two "save on exit" toggles persist UI settings and transient
 /// session state (attached disks + keyboard map) to vice-sharp.ini and restore
 /// them on the next launch. The toggles gate BOTH save and load: a disabled

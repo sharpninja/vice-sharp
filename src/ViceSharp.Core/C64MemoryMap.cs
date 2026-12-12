@@ -654,33 +654,54 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     }
 
     public bool SetKeyState(string key, bool pressed)
+        => SetKeyState(key, pressed, commit: null);
+
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume commits the resolved keyboard change.</summary>
+    public bool SetKeyState(string key, bool pressed, CommitMachineInput? commit)
     {
         if (!_keyboardEnabled)
             return false;
 
-        bool changed;
-        lock (_inputSync)
+        var changed = false;
+        while (true)
         {
-            if (!_keyboardMap.TryResolve(key, out var keyCodes))
-                return false;
+            IKeyboardInputMap map;
+            lock (_inputSync)
+                map = _keyboardMap;
 
-            // VICE keyboard_alarm_handler records EVENT_KEYBOARD_MATRIX
-            // after every host key edge. A second report of the same host
-            // key at the same level is not another edge. A release is still
-            // an edge when another host key keeps the shared matrix bit down
-            // (LeftShift and F2 both own column key 0x0F).
-            var held = _keyboardHostKeys.Contains(key);
-            if (held == pressed)
-                return true;
+            // Resolving a host key must not hold the lock shared with CIA matrix reads.
+            var mapped = map.TryResolve(key, out var keyCodes);
+            lock (_inputSync)
+            {
+                if (!ReferenceEquals(map, _keyboardMap))
+                    continue;
+                if (!mapped)
+                    return false;
 
-            if (pressed)
-                RememberHostKey(key, keyCodes);
-            else
-                ForgetHostKey(key);
+                // VICE records each host key edge, even when another host key
+                // still holds the same matrix bit down. Identical levels are no-ops.
+                bool Apply()
+                {
+                    if (_keyboardHostKeys.Contains(key) == pressed)
+                        return true;
 
-            changed = true;
-            foreach (var keyCode in keyCodes)
-                ApplyMatrixKeyState(keyCode, pressed);
+                    if (pressed)
+                        RememberHostKey(key, keyCodes);
+                    else
+                        ForgetHostKey(key);
+
+                    changed = true;
+                    foreach (var keyCode in keyCodes)
+                        ApplyMatrixKeyState(keyCode, pressed);
+
+                    return true;
+                }
+
+                if (!(commit is null ? Apply() : commit(Apply)))
+                    return false;
+
+                break;
+            }
         }
 
         if (changed)
@@ -691,6 +712,10 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
     /// <inheritdoc />
     public bool SetRestoreState(bool pressed)
+        => SetRestoreState(pressed, commit: null);
+
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume guards the RESTORE line transition.</summary>
+    public bool SetRestoreState(bool pressed, CommitMachineInput? commit)
     {
         if (!_keyboardEnabled)
             return false;
@@ -700,11 +725,18 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         // through SetKeyState / the keymap. VICE records EVENT_KEYBOARD_RESTORE
         // for that edge (keyboard.c restore_alarm_triggered) and replays it with
         // machine_set_restore_key.
-        bool changed;
+        var changed = false;
         lock (_inputSync)
         {
-            changed = _keyboard.IsRestorePressed != pressed;
-            _keyboard.SetRestore(pressed);
+            bool Apply()
+            {
+                changed = _keyboard.IsRestorePressed != pressed;
+                _keyboard.SetRestore(pressed);
+                return true;
+            }
+
+            if (!(commit is null ? Apply() : commit(Apply)))
+                return false;
         }
 
         if (changed)
@@ -837,6 +869,10 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     }
 
     public bool SetJoystickState(int controlPort, byte directionMask, bool fireButton)
+        => SetJoystickState(controlPort, directionMask, fireButton, commit: null);
+
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume guards the joystick latch change.</summary>
+    public bool SetJoystickState(int controlPort, byte directionMask, bool fireButton, CommitMachineInput? commit)
     {
         var port = controlPort switch
         {
@@ -852,8 +888,18 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         if (fireButton)
             pressed |= C64JoystickPort.JoystickButtons.Fire;
 
-        lock (_inputSync)
+        bool Apply()
+        {
             port.State = pressed;
+            return true;
+        }
+
+        lock (_inputSync)
+        {
+            if (!(commit is null ? Apply() : commit(Apply)))
+                return false;
+        }
+
         _joystickRecorder?.Invoke(controlPort, directionMask, fireButton);
         return true;
     }

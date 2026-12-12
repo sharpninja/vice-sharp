@@ -54,7 +54,7 @@ Many C64 programs rely on exact cycle timing for visual effects (raster bars, FL
 
 ### Related FRs
 
-- FR-CPU-002 (Cycle-accurate execution timing)
+- FR-MOS6510-TIMING-001 (Cycle-accurate execution timing)
 - FR-VIC-006 (Badline handling and DMA stealing)
 - FR-VIC-010 (Sprite multiplexing DMA timing)
 

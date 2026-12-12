@@ -445,7 +445,7 @@ public sealed class CaptureServiceHostTests
     }
 
     /// <summary>
-    /// FR-MED-002 / TR-MEDIA-VIDEO-001 (continuous video capture, BMP sequence).
+    /// FR-MED-002 / TR-MED-VIDEO-001 (continuous video capture, BMP sequence).
     /// Use case: a client starts a video capture, the emulation worker tees each
     /// committed frame to the capture, and the client stops it.
     /// Acceptance: StartCapture(Video) returns Ok and arms the session; each
@@ -519,7 +519,7 @@ public sealed class CaptureServiceHostTests
     }
 
     /// <summary>
-    /// FR-MED-003 / TR-MEDIA-SOUND-001 (WAV sound recording).
+    /// FR-MED-003 / TR-MED-SOUND-001 (WAV sound recording).
     /// Use case: a session with a live audio path starts a WAV recording, the SID
     /// submits samples through the tap, and the client stops the recording.
     /// Acceptance: StartCapture(Audio, wav) returns Ok and arms the session;
@@ -597,7 +597,7 @@ public sealed class CaptureServiceHostTests
     }
 
     /// <summary>
-    /// FR-MED-002 / TR-MEDIA-VIDEO-001 (capability discovery - video).
+    /// FR-MED-002 / TR-MED-VIDEO-001 (capability discovery - video).
     /// Use case: a client inspects which video formats the host can drive before
     /// offering them in a recording dialog.
     /// Acceptance: GetCaptureCapabilities advertises the numbered-BMP sequence
@@ -619,7 +619,7 @@ public sealed class CaptureServiceHostTests
     }
 
     /// <summary>
-    /// FR-MED-004 / TR-MEDIA-VIDEO-FFMPEG-001.
+    /// FR-MED-004 / TR-MED-FFMPEG-001.
     /// Use case: microphone narration is a muxed ffmpeg feature, not a frame-sequence feature.
     /// Acceptance: StartCapture(Video, bmpseq, captureMicrophone: true) is rejected early.
     /// </summary>
@@ -694,7 +694,7 @@ public sealed class CaptureServiceHostTests
     }
 
     /// <summary>
-    /// FR-MED-004 / TR-MEDIA-VIDEO-FFMPEG-001 (capability discovery - muxed video).
+    /// FR-MED-004 / TR-MED-FFMPEG-001 (capability discovery - muxed video).
     /// Use case: when ffmpeg is installed, the host should advertise the muxed
     /// containers (mp4/mkv/avi) it can drive, each flagged RequiresFfmpeg.
     /// Acceptance: GetCaptureCapabilities includes an mp4 video format whose

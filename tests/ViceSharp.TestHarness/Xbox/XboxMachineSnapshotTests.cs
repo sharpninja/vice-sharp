@@ -24,7 +24,7 @@ using Xunit;
 /// VSF lockstep rig proved cycle-exact (TR-LOCKSTEP-VSF-001).
 /// </summary>
 /// <remarks>
-/// FR: FR-XBOXUI-008 (menu snapshot save/load), FR-SNAP-001. TR: TR-LOCKSTEP-VSF-001.
+/// FR: FR-XBOXUI-008 (menu snapshot save/load), FR-SNP-001. TR: TR-LOCKSTEP-VSF-001.
 /// Use case: the player saves mid-game from the shell menu and later loads: the game
 /// resumes exactly where it was, IRQ-driven pacing intact.
 /// Acceptance:

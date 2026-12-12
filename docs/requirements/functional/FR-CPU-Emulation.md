@@ -10,9 +10,9 @@
 
 ---
 
-## FR-CPU-001: Full 6502/6510 Instruction Set
+## FR-MOS6510-ISA-001: Full 6502/6510 Instruction Set
 
-**ID:** FR-CPU-001
+**ID:** FR-MOS6510-ISA-001
 **Title:** Full 6502/6510 Instruction Set Including Undocumented Opcodes
 **Priority:** P0 -- Critical
 **Iteration:** 0
@@ -40,9 +40,9 @@ The CPU emulation shall implement the complete MOS 6502/6510 instruction set, in
 
 ---
 
-## FR-CPU-002: Cycle-Accurate Execution Timing
+## FR-MOS6510-TIMING-001: Cycle-Accurate Execution Timing
 
-**ID:** FR-CPU-002
+**ID:** FR-MOS6510-TIMING-001
 **Title:** Cycle-Accurate Execution Timing
 **Priority:** P0 -- Critical
 **Iteration:** 0
@@ -71,9 +71,9 @@ Each instruction shall consume the exact number of clock cycles as the real MOS 
 
 ---
 
-## FR-CPU-003: Interrupt Handling (IRQ, NMI, BRK)
+## FR-MOS6510-INTERRUPT-001: Interrupt Handling (IRQ, NMI, BRK)
 
-**ID:** FR-CPU-003
+**ID:** FR-MOS6510-INTERRUPT-001
 **Title:** Interrupt Handling with Correct Timing
 **Priority:** P0 -- Critical
 **Iteration:** 0
@@ -103,9 +103,9 @@ The CPU shall correctly handle hardware interrupts (IRQ, NMI) and the software B
 
 ---
 
-## FR-CPU-004: 6510 I/O Port ($0000/$0001)
+## FR-MOS6510-PORT-001: 6510 I/O Port ($0000/$0001)
 
-**ID:** FR-CPU-004
+**ID:** FR-MOS6510-PORT-001
 **Title:** 6510 I/O Port at Addresses $0000/$0001
 **Priority:** P0 -- Critical
 **Iteration:** 0

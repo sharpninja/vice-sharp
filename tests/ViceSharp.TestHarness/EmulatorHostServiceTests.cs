@@ -114,7 +114,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client constructs <see cref="EmulatorHostService"/>
     /// without supplying a runtime registry (DI misconfiguration).
     /// Acceptance: Constructor throws <see cref="ArgumentNullException"/>
@@ -128,7 +128,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client constructs <see cref="EmulatorHostService"/>
     /// without supplying a runtime factory.
     /// Acceptance: Constructor throws <see cref="ArgumentNullException"/>
@@ -142,7 +142,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client requests a new session against the minimal
     /// architecture.
     /// Acceptance: RPC returns Ok with a non-empty session id, a
@@ -165,7 +165,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client requests a session for an architecture id
     /// that the host's factory does not recognise.
     /// Acceptance: RPC returns InvalidArgument (not Ok), an empty
@@ -187,7 +187,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client queries status for an unknown session id.
     /// Acceptance: RPC returns the standard missing-session NotFound
     /// status (carrying the unknown id) and a null status payload.
@@ -207,7 +207,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client queries status for a freshly created session.
     /// Acceptance: RPC returns Ok with a non-null status payload that
     /// reports RunState.Stopped (the initial state of a session that
@@ -229,7 +229,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client transitions a valid session through Start ->
     /// Pause -> Resume.
     /// Acceptance: Each call returns Ok and the reported RunState
@@ -256,7 +256,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes any run-state RPC against an unknown
     /// session id.
     /// Acceptance: Every run-state RPC (Start / Pause / Resume) returns
@@ -286,7 +286,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes a reset RPC against an unknown
     /// session id (cold and warm variants share the same dispatch).
     /// Acceptance: Both ColdResetAsync and WarmResetAsync return the
@@ -314,7 +314,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes ColdReset / WarmReset against a
     /// valid session id and expects the machine to reboot and keep
     /// running, exactly as a real C64 reset reboots into a running
@@ -347,7 +347,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes StepCycle / StepFrame with a
     /// non-positive count (zero or negative).
     /// Acceptance: The host returns InvalidArgument (not Ok or
@@ -371,7 +371,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes StepCycle for a session id that the
     /// host does not know about.
     /// Acceptance: The host returns the standard missing-session
@@ -393,7 +393,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes StepCycle for a valid session id
     /// with a positive cycle count.
     /// Acceptance: The host returns Ok with a non-null status payload
@@ -414,7 +414,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes RewindCycle for an unknown session.
     /// Acceptance: Missing-session resolution wins over the
     /// NotImplemented response that a valid session would receive, so
@@ -436,7 +436,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes RewindCycle / RewindFrame for a
     /// valid session.
     /// Acceptance: The host returns the well-known NotImplemented
@@ -468,7 +468,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes SetLimiterRate with an
     /// out-of-bounds rate (negative, above the ceiling, or NaN).
     /// Acceptance: The host returns InvalidArgument with a null
@@ -493,7 +493,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes SetLimiterRate against a valid
     /// session with a positive rate inside the legal range.
     /// Acceptance: The host returns Ok with a non-null status payload
@@ -544,7 +544,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes CloseSession against an unknown
     /// session id.
     /// Acceptance: The host returns the standard missing-session
@@ -566,7 +566,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes CloseSession against a valid
     /// session id, then immediately retries GetStatus against the
     /// same id.
@@ -593,7 +593,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client cancels each major RPC entry point before
     /// the host has a chance to service it (pre-cancelled token).
     /// Acceptance: Each RPC observes the token and throws

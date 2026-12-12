@@ -8,6 +8,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Fixtures/ViceSharp.AppException.Probe/ViceSharp.AppException.Probe.csproj" />
+    <ProjectReference Include="../../src/ViceSharp.Console/ViceSharp.Console.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="_ConsoleFixtureTarget" />
     <ProjectReference Include="../../src/ViceSharp.Host.InProcess/ViceSharp.Host.InProcess.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Monitor/ViceSharp.Monitor.csproj" />
     <ProjectReference Include="../../src/ViceSharp.RomFetch/ViceSharp.RomFetch.csproj" />
@@ -16,10 +19,20 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Fixtures/AppExceptionAssertions.cs" Link="AppExceptionAssertions.cs" />
     <Compile Include="../ViceSharp.TestHarness/Audio/WindowsAudioSessionMute.cs" Link="Audio/WindowsAudioSessionMute.cs" />
     <Compile Include="../ViceSharp.TestHarness/WinMmAudioThroughputDiagTests.cs" Link="WinMmAudioThroughputDiagTests.cs" />
     <Compile Include="../ViceSharp.TestHarness/LiveHandlerTraceTests.cs" Link="LiveHandlerTraceTests.cs" />
     <None Include="../../vice-snapshot-20260630171307.vsf"
           Link="Fixtures/Vsf/vice-snapshot-20260630171307.vsf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="StageConsoleProcessFixture" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_ConsoleFixtureFiles Include="%(_ConsoleFixtureTarget.RootDir)%(_ConsoleFixtureTarget.Directory)**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ConsoleFixtureFiles)"
+          DestinationFiles="@(_ConsoleFixtureFiles->'$(OutDir)fixtures/console/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

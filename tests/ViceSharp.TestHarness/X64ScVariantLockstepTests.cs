@@ -212,7 +212,7 @@ public sealed class X64ScVariantLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-001, FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-VIC-001, FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: For each no-cartridge x64sc variant, the lockstep
     /// validator runs an entire profile-defined PAL/NTSC frame and
     /// asserts cycle-by-cycle parity with native VICE.
@@ -344,7 +344,7 @@ public sealed class X64ScVariantLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-001, FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-VIC-001, FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Extend frame-level lockstep coverage across two
     /// consecutive frames to expose any drift accumulated during the
     /// vertical blank/wrap transitions.
@@ -367,7 +367,7 @@ public sealed class X64ScVariantLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-001, FR: FR-CPU-002, TR: TR-CYCLE-001, BACKFILL-LOCKSTEP-001.
+    /// FR: FR-VIC-001, FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, BACKFILL-LOCKSTEP-001.
     /// Use case: Extend frame-level lockstep coverage across ten consecutive
     /// PAL frames to expose drift that only accumulates over many vertical
     /// blank wraps and CIA timer cycles. This is the Phase 1 slice 7A depth
@@ -453,7 +453,7 @@ public sealed class X64ScVariantLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-001, FR: FR-VIC-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, FR: FR-VIC-002, TR: TR-CYCLE-001.
     /// Use case: For each basic-capable variant, both managed and native
     /// machines should display the "READY." prompt at the same frame and
     /// the same screen offset after boot.
@@ -506,7 +506,7 @@ public sealed class X64ScVariantLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-DRV-001, FR: FR-CPU-001, FR: FR-VIC-002, TR: TR-CYCLE-001.
+    /// FR: FR-DRV-001, FR: FR-MOS6510-ISA-001, FR: FR-VIC-002, TR: TR-CYCLE-001.
     /// Use case: Same BASIC READY prompt parity check as the standalone
     /// variant, but with a deterministic D64 attached to drive 8 to
     /// surface any drive emulation drift visible on the screen.
@@ -1168,7 +1168,7 @@ public sealed class X64ScVariantLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-001, FR: FR-VIC-001, FR: FR-CIA-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, FR: FR-VIC-001, FR: FR-CIA-001, TR: TR-CYCLE-001.
     /// Use case: Run a full frame of activity, then reset both machines
     /// and verify all chip-level state (VIC, CIA1, CIA2 if connected,
     /// SID) and CPU state return to a single, native-matching baseline.

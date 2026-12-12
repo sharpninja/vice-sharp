@@ -1,0 +1,626 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Sockets;
+using System.Reflection;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using ViceSharp.Avalonia.Host;
+using ViceSharp.Host.Diagnostics;
+using Xunit;
+using Xunit.Sdk;
+
+namespace ViceSharp.Host.IntegrationTests;
+
+/// <summary>
+/// Exercises the real CLR notifications outside the primary test process.
+/// 2026-11-26: TEST-APP-EXCEPTION-001 terminal-and-unobserved and registration-and-task-owner,
+/// and TEST-APP-EXCEPTION-003 log-before-disposal and duplicate-incident.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
+{
+    private const string WorkerMarker = "vicesharp-test-fatal-worker";
+    private const string TaskMarker = "vicesharp-test-unobserved-task";
+    private const string ContinuedMarker = "vicesharp-test-child-continued";
+    private const string HelperCloseFault = "vicesharp-test-helper-close-callback";
+    private const string HelperClosed = "vicesharp-test-helper-close-completed";
+    private const string HelperShutdownReport = "[Error 101] Application fault at helper-shutdown. Disposition: operation-stopped";
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-002/fault-isolation qualifies the
+    /// host handoff assertions before binding them to a published loopback host.
+    /// </summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("never-published")]
+    [InlineData("still-listening")]
+    [InlineData("attach-file-left")]
+    [InlineData("wrong-fault")]
+    public void Post_publication_rollback_assertions_reject_unreleased_host(string scenario)
+    {
+        var primary = new InvalidOperationException("client construction failed");
+        var observed = scenario is "wrong-fault" ? new TimeoutException() : (Exception)primary;
+        var published = scenario is not "never-published";
+        var released = scenario is not "still-listening";
+        var attachRemoved = scenario is not "attach-file-left";
+
+        if (scenario is "correct")
+            AssertPublishedHostRollback(primary, observed, published, released, attachRemoved);
+        else
+            Assert.ThrowsAny<XunitException>(() =>
+                AssertPublishedHostRollback(primary, observed, published, released, attachRemoved));
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-002/fault-isolation requires the same
+    /// initiating exception and verifies listener and discovery ownership release.
+    /// </summary>
+    private static void AssertPublishedHostRollback(
+        Exception primary, Exception? observed, bool published, bool listenerReleased, bool attachRemoved)
+    {
+        Assert.True(published);
+        Assert.True(listenerReleased);
+        Assert.True(attachRemoved);
+        Assert.Same(primary, observed);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-002/fault-isolation binds a desktop
+    /// connection failure after real host publication and verifies release before fallback.
+    /// </summary>
+    [Fact]
+    public async Task Desktop_binding_failure_releases_published_listener_and_discovery_file()
+    {
+        var primary = new InvalidOperationException("client construction failed");
+        var path = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException",
+            Guid.NewGuid().ToString("N"), "debug-attach.json");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        Uri? endpoint = null;
+        var published = false;
+        var fallbackSuppressed = false;
+
+        var observed = await Record.ExceptionAsync(() => InProcessGrpcHost.StartForDesktopAsync<int>(
+            host =>
+            {
+                endpoint = host.Endpoint;
+                published = endpoint.IsLoopback && endpoint.Port > 0 && File.Exists(path);
+                throw primary;
+            },
+            () => fallbackSuppressed = true, provisionDefaultRoms: false,
+            cancellationToken: deadline.Token, debugAttachPath: path));
+
+        var listenerReleased = false;
+        if (endpoint is not null)
+        {
+            using var client = new TcpClient();
+            try
+            {
+                await client.ConnectAsync(endpoint.Host, endpoint.Port, deadline.Token);
+            }
+            catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionRefused)
+            {
+                listenerReleased = true;
+            }
+        }
+
+        AssertPublishedHostRollback(primary, observed, published, listenerReleased, !File.Exists(path));
+        Assert.False(fallbackSuppressed);
+    }
+
+    /// <summary>TEST-APP-EXCEPTION-002/secondary-failure exercises publication cleanup on a live desktop host.</summary>
+    [Fact]
+    public async Task Desktop_host_shutdown_releases_listener_after_publication_cleanup_fails()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var path = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException",
+            Guid.NewGuid().ToString("N"), "debug-attach.json");
+        var host = await InProcessGrpcHost.StartAsync(cancellation, path).ConfigureAwait(true);
+        const BindingFlags instanceFields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var app = Assert.IsType<WebApplication>(typeof(InProcessGrpcHost).GetField("_app", instanceFields)!.GetValue(host));
+        try
+        {
+            Assert.True(File.Exists(path));
+            using (var client = new TcpClient())
+                await client.ConnectAsync(host.Endpoint.Host, host.Endpoint.Port, cancellation).ConfigureAwait(true);
+
+            var publisher = Assert.IsType<DebugAttachFilePublisher>(
+                typeof(InProcessGrpcHost).GetField("_debugAttachFilePublisher", instanceFields)!.GetValue(host));
+            var writeLock = Assert.IsType<SemaphoreSlim>(
+                typeof(DebugAttachFilePublisher).GetField("_writeLock", instanceFields)!.GetValue(publisher));
+            writeLock.Dispose();
+
+            var fault = await Record.ExceptionAsync(() => host.DisposeAsync().AsTask()).ConfigureAwait(true);
+            Assert.IsType<ObjectDisposedException>(fault);
+            using var retry = new TcpClient();
+            var refused = await Assert.ThrowsAsync<SocketException>(() =>
+                retry.ConnectAsync(host.Endpoint.Host, host.Endpoint.Port, cancellation).AsTask()).ConfigureAwait(true);
+            Assert.Equal(SocketError.ConnectionRefused, refused.SocketErrorCode);
+        }
+        finally
+        {
+            await app.DisposeAsync().ConfigureAwait(true);
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>TEST-APP-EXCEPTION-002/secondary-failure binds independent faults to real host stop and disposal.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Desktop_host_shutdown_keeps_original_stop_and_disposal_faults(bool failStop, bool failDisposal)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var events = new List<string>();
+        var stopFault = failStop ? new InvalidOperationException("hosted service stop") : null;
+        var disposeFault = failDisposal ? new IOException("hosted service disposal") : null;
+        var service = new ShutdownFaultService(events, stopFault, disposeFault);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [] });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton<IHostedService>(_ => service);
+        var app = builder.Build();
+        var path = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"), "debug-attach.json");
+        try
+        {
+            await app.StartAsync(deadline.Token).ConfigureAwait(true);
+            var endpoint = new Uri(Assert.Single(app.Urls));
+            var diagnostics = new HostDiagnosticsState();
+            diagnostics.UpdateEndpoint(endpoint);
+            var publication = new DebugAttachFilePublisher(path, diagnostics);
+            await publication.WriteAsync(deadline.Token).ConfigureAwait(true);
+            var constructor = typeof(InProcessGrpcHost).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
+                binder: null, [typeof(WebApplication), typeof(Uri), typeof(bool), typeof(DebugAttachFilePublisher)], modifiers: null);
+            Assert.NotNull(constructor);
+            var host = Assert.IsType<InProcessGrpcHost>(constructor.Invoke([app, endpoint, false, publication]));
+
+            var faults = await host.CollectShutdownFaultsAsync().WaitAsync(deadline.Token).ConfigureAwait(true);
+            var expected = new Exception?[] { stopFault, disposeFault }.OfType<Exception>();
+            Assert.Equal(expected, faults, ReferenceEqualityComparer.Instance);
+            Assert.Equal(["stop", "dispose"], events);
+            Assert.False(File.Exists(path));
+            using var client = new TcpClient();
+            var refused = await Assert.ThrowsAsync<SocketException>(() =>
+                client.ConnectAsync(endpoint.Host, endpoint.Port, deadline.Token).AsTask()).ConfigureAwait(true);
+            Assert.Equal(SocketError.ConnectionRefused, refused.SocketErrorCode);
+        }
+        finally
+        {
+            if (!events.Contains("dispose", StringComparer.Ordinal))
+                await app.DisposeAsync().ConfigureAwait(true);
+            File.Delete(path);
+        }
+    }
+
+    private sealed class ShutdownFaultService(List<string> events, Exception? stopFault, Exception? disposeFault)
+        : IHostedService, IAsyncDisposable
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            events.Add("stop");
+            return stopFault is null ? Task.CompletedTask : Task.FromException(stopFault);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            events.Add("dispose");
+            return disposeFault is null ? ValueTask.CompletedTask : ValueTask.FromException(disposeFault);
+        }
+    }
+
+    /// <summary>TEST-APP-EXCEPTION-002/fault-isolation checks real startup host rollback before process exit.</summary>
+    [Fact]
+    [Trait("Host", "Windows")]
+    public async Task Windows_native_window_failure_rolls_back_the_host_handoff()
+    {
+        var scratch = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"));
+        var result = await RunChildAsync("native-desktop-startup-rollback", scratch).ConfigureAwait(true);
+        Assert.Equal(17, result.ExitCode);
+        Assert.Contains("handoff-published True True", result.Output, StringComparison.Ordinal);
+        Assert.Contains("handoff-rollback False False", result.Output, StringComparison.Ordinal);
+        Assert.Equal("[Critical 101] Application fault at desktop-entry. Disposition: terminate",
+            Assert.Single(ReportLines(result.Error, "[Critical 101]")));
+        Assert.Contains("System.IO.IOException: vicesharp-test-window-handoff-fault", result.Error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-003/duplicate-incident qualifies the
+    /// assertions for an owned fault that escapes to the real CLR observer.
+    /// </summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("duplicate")]
+    [InlineData("wrong-owner")]
+    [InlineData("lost-original")]
+    [InlineData("continued")]
+    public void Propagating_terminal_assertions_reject_duplicate_or_missing_owner(string scenario)
+    {
+        const string original = "vicesharp-test-propagating-worker";
+        var childOutput = scenario is "continued" ? ContinuedMarker : string.Empty;
+        var owner = scenario is "wrong-owner" ? "clr-terminal" : "owned-worker";
+        var body = scenario is "lost-original" ? "alternate-fault" : original;
+        var log = $"[Critical 101] Application fault at {owner}. Disposition: terminate\nInvalidOperationException: {body}\n";
+        if (scenario is "duplicate")
+            log += "[Critical 101] Application fault at clr-terminal. Disposition: terminate\n";
+
+        if (scenario is "correct")
+            AssertOwnedClrPropagation(134, childOutput, log);
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertOwnedClrPropagation(134, childOutput, log));
+    }
+
+    /// <summary>2026-11-28: TEST-APP-EXCEPTION-003/duplicate-incident asserts one original owned report.</summary>
+    private static void AssertOwnedClrPropagation(int exitCode, string output, string error)
+    {
+        Assert.NotEqual(0, exitCode);
+        Assert.DoesNotContain(ContinuedMarker, output, StringComparison.Ordinal);
+        Assert.Equal("[Critical 101] Application fault at owned-worker. Disposition: terminate",
+            Assert.Single(ReportLines(error, "[Critical 101]")));
+        Assert.Contains("InvalidOperationException: vicesharp-test-propagating-worker", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-003/duplicate-incident sends a nested
+    /// owned worker failure through the actual CLR unhandled observer.
+    /// </summary>
+    [Fact]
+    public async Task Owned_worker_fault_propagates_to_clr_with_one_primary_record()
+    {
+        var child = await RunChildAsync("vicesharp-test-propagating-worker");
+        AssertOwnedClrPropagation(child.ExitCode, child.Output, child.Error);
+    }
+
+    /// <summary>Proves the AppDomain-only path logs before CLR termination.</summary>
+    [Fact]
+    public async Task Clr_terminal_worker_fault_reports_once_and_stops_the_process()
+    {
+        var result = await RunChildAsync(WorkerMarker);
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.DoesNotContain(ContinuedMarker, result.Output, StringComparison.Ordinal);
+        Assert.Single(ReportLines(result.Error, "[Critical 101] Application fault at clr-terminal."));
+        Assert.Contains("InvalidOperationException: " + WorkerMarker, result.Error, StringComparison.Ordinal);
+    }
+
+    /// <summary>Proves the process observer registers only once and an unobserved task is report-only.</summary>
+    [Fact]
+    public async Task Unobserved_task_reports_once_and_keeps_the_process_alive()
+    {
+        var result = await RunChildAsync(TaskMarker);
+        Assert.True(result.ExitCode == 0, result.Output + result.Error);
+        Assert.Contains(ContinuedMarker, result.Output, StringComparison.Ordinal);
+        Assert.Single(ReportLines(result.Error, "[Error 101] Application fault at task-unobserved. Disposition: report-only"));
+        Assert.Contains("InvalidOperationException: " + TaskMarker, result.Error, StringComparison.Ordinal);
+        Assert.Empty(ReportLines(result.Error, "[Critical 101]"));
+    }
+
+    /// <summary>Proves normal native Win32 window startup, close, and settings persistence in isolation.</summary>
+    [Fact]
+    [Trait("Host", "Windows")]
+    public async Task Windows_desktop_opens_and_closes_with_isolated_settings()
+    {
+        var scratch = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"));
+        var result = await RunChildAsync("native-desktop", scratch);
+        Assert.True(result.ExitCode == 0, result.Output + result.Error);
+        Assert.Contains("vicesharp-test-desktop-opened", result.Output, StringComparison.Ordinal);
+        Assert.Contains("vicesharp-test-desktop-closed", result.Output, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(scratch, "vice-sharp-ui.ini")), "The close path did not persist into its isolated directory.");
+        Assert.Empty(ReportLines(result.Error, "[Critical 101]"));
+    }
+
+    /// <summary>2026-11-26: TEST-APP-EXCEPTION-003/log-before-disposal exercises the native missing-stderr route.</summary>
+    [Fact]
+    [Trait("Host", "Windows")]
+    public async Task Windows_startup_fault_with_no_stderr_is_retained_before_exit()
+    {
+        const string mode = "vicesharp-test-no-stderr";
+        var scratch = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"));
+        var result = await RunChildAsync(mode, scratch);
+        Assert.Equal(17, result.ExitCode);
+        Assert.Empty(result.Error);
+        var log = Assert.Single(Directory.GetFiles(scratch, "application-faults-*.log"));
+        var report = await File.ReadAllTextAsync(log, TestContext.Current.CancellationToken);
+        Assert.Equal("[Critical 101] Application fault at desktop-entry. Disposition: terminate",
+            Assert.Single(ReportLines(report, "[Critical 101]")));
+        Assert.Contains("InvalidOperationException: " + mode, report, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-002/secondary-failure qualifies the native
+    /// helper's cancellation-report and close order independently of its lifetime.
+    /// </summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("dropped-report")]
+    [InlineData("duplicate-report")]
+    [InlineData("substituted-fault")]
+    [InlineData("closed-first")]
+    [InlineData("terminal-report")]
+    [InlineData("failed-exit")]
+    public void Helper_shutdown_assertions_reject_missing_or_misattributed_callback_failure(string scenario)
+    {
+        var lines = new List<string>();
+        if (scenario is "closed-first")
+            lines.Add(HelperClosed);
+        if (scenario is not "dropped-report")
+        {
+            lines.Add(HelperShutdownReport);
+            lines.Add("System.InvalidOperationException: " +
+                (scenario is "substituted-fault" ? "a different callback" : HelperCloseFault));
+        }
+        if (scenario is "duplicate-report")
+            lines.Add(HelperShutdownReport);
+        if (scenario is "terminal-report")
+            lines.Add("[Critical 101] Application fault at helper-entry. Disposition: terminate");
+        if (scenario is not "closed-first")
+            lines.Add(HelperClosed);
+
+        void Verify() => AssertHelperShutdown(scenario is "failed-exit" ? 17 : 0, string.Join('\n', lines));
+        if (scenario is "correct")
+            Verify();
+        else
+            Assert.ThrowsAny<XunitException>(Verify);
+    }
+
+    /// <summary>2026-11-28: TEST-APP-EXCEPTION-002/secondary-failure binds the mock to the native Win32 helper.</summary>
+    [Fact]
+    [Trait("Host", "Windows")]
+    public async Task Windows_native_helper_reports_delayed_cancellation_before_closing()
+    {
+        var result = await RunChildAsync("native-helper-close");
+        AssertHelperShutdown(result.ExitCode, result.Error);
+    }
+
+    /// <summary>Qualifies the terminal assertions for TEST-APP-EXCEPTION-001 with scripted outcomes.</summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("missing-callback")]
+    [InlineData("missing-report")]
+    [InlineData("wrong-boundary")]
+    [InlineData("duplicate-report")]
+    [InlineData("replaced-fault")]
+    [InlineData("continued")]
+    public void Helper_dispatcher_assertions_reject_incomplete_terminal_outcomes(string scenario)
+    {
+        var lines = new List<string>();
+        if (scenario is not "missing-callback")
+            lines.Add("vicesharp-test-helper-dispatcher-entered");
+        if (scenario is "wrong-boundary")
+            lines.Add("[Critical 101] Application fault at clr-terminal. Disposition: terminate");
+        else if (scenario is not "missing-report")
+            lines.Add("[Critical 101] Application fault at helper-entry. Disposition: terminate");
+        if (scenario is "duplicate-report")
+            lines.Add("[Critical 101] Application fault at clr-terminal. Disposition: terminate");
+        lines.Add(scenario is "replaced-fault"
+            ? "System.InvalidOperationException: unexpected callback failure"
+            : "System.InvalidOperationException: vicesharp-test-helper-dispatcher-fault");
+
+        void Verify() => AssertHelperDispatcherFault(scenario is "continued" ? 0 : 17, string.Join('\n', lines));
+        if (scenario is "correct")
+            Verify();
+        else
+            Assert.ThrowsAny<XunitException>(Verify);
+    }
+
+    /// <summary>Exercises the actual Win32 helper dispatcher for TEST-APP-EXCEPTION-001/terminal-and-unobserved.</summary>
+    [Fact]
+    [Trait("Host", "Windows")]
+    public async Task Windows_native_helper_dispatcher_fault_reaches_its_entry_boundary()
+    {
+        var result = await RunChildAsync("native-helper-dispatcher-fault");
+        AssertHelperDispatcherFault(result.ExitCode, result.Error);
+    }
+
+    private static void AssertHelperDispatcherFault(int exitCode, string error)
+    {
+        Assert.NotEqual(0, exitCode);
+        var lines = error.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+        const string entered = "vicesharp-test-helper-dispatcher-entered";
+        const string report = "[Critical 101] Application fault at helper-entry. Disposition: terminate";
+        Assert.Single(lines, line => line is entered);
+        Assert.Equal(report, Assert.Single(ReportLines(error, "[Critical 101]")));
+        var reportIndex = Array.IndexOf(lines, report);
+        Assert.True(Array.IndexOf(lines, entered) < reportIndex);
+        Assert.StartsWith("System.InvalidOperationException: vicesharp-test-helper-dispatcher-fault", lines[reportIndex + 1]);
+    }
+
+    /// <summary>Checks that the original delayed callback failure was reported once before the helper closed cleanly.</summary>
+    private static void AssertHelperShutdown(int exitCode, string error)
+    {
+        Assert.Equal(0, exitCode);
+        var lines = error.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+        Assert.Single(lines, line => line is HelperShutdownReport);
+        Assert.Single(lines, line => line is HelperClosed);
+        const string originalFault = "System.InvalidOperationException: " + HelperCloseFault;
+        Assert.Single(lines, line => line is originalFault);
+        var reportIndex = Array.IndexOf(lines, HelperShutdownReport);
+        var originalIndex = Array.IndexOf(lines, originalFault);
+        var closedIndex = Array.IndexOf(lines, HelperClosed);
+        Assert.True(reportIndex < originalIndex && originalIndex < closedIndex,
+            "The original callback failure must reach the helper log before the close completes.");
+        Assert.Empty(ReportLines(error, "[Critical 101]"));
+    }
+
+    /// <summary>
+    /// 2026-11-26: TEST-APP-EXCEPTION-003/provider-failure. Proves the bounded
+    /// reporting assertions reject a lost attempt, duplicate report, altered
+    /// outcome, misrouted output, and delay after a logging provider blocks.
+    /// </summary>
+    [Theory]
+    [InlineData("provider", "correct")]
+    [InlineData("stderr", "correct")]
+    [InlineData("fallback", "correct")]
+    [InlineData("provider", "lost")]
+    [InlineData("provider", "recursive")]
+    [InlineData("stderr", "wrong-disposition")]
+    [InlineData("fallback", "wrong-route")]
+    [InlineData("fallback", "excessive-wait")]
+    public void Bounded_reporting_assertions_reject_bad_outcomes(string route, string scenario)
+    {
+        var expectedExitCode = route is "provider" ? 73 : 17;
+        var observed = new BlockedLogObservation(
+            Route: scenario is "wrong-route" ? "stderr" : route,
+            Attempts: scenario is "lost" ? 0 : scenario is "recursive" ? 2 : 1,
+            PreservedDisposition: scenario is not "wrong-disposition",
+            WaitMilliseconds: scenario is "excessive-wait" ? 2_001 : 250);
+
+        if (scenario is "correct")
+            AssertBoundedLogging(route, expectedExitCode, observed);
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertBoundedLogging(route, expectedExitCode, observed));
+    }
+
+    /// <summary>2026-11-26: binds the mock-proven bounded reporting assertions to disposable child processes.</summary>
+    [Theory]
+    [InlineData("provider")]
+    [InlineData("stderr")]
+    [InlineData("fallback")]
+    public async Task Blocked_logging_cannot_prevent_recovery_or_the_original_exit(string route)
+    {
+        var child = await RunChildAsync("blocked-log", route);
+        var fields = Assert.Single(ReportLines(child.Output, "bounded-log ")).Split(' ');
+        Assert.Equal(5, fields.Length);
+        var observed = new BlockedLogObservation(fields[1],
+            int.Parse(fields[2], CultureInfo.InvariantCulture),
+            bool.Parse(fields[3]),
+            long.Parse(fields[4], CultureInfo.InvariantCulture));
+        AssertBoundedLogging(route, child.ExitCode, observed);
+        Assert.Empty(child.Error);
+    }
+
+    /// <summary>Checks the observed report attempt, original disposition, and elapsed wait.</summary>
+    private static void AssertBoundedLogging(string route, int exitCode, BlockedLogObservation observed)
+    {
+        Assert.Equal(route, observed.Route);
+        Assert.Equal(1, observed.Attempts);
+        Assert.True(observed.PreservedDisposition);
+        Assert.Equal(route is "provider" ? 73 : 17, exitCode);
+        Assert.InRange(observed.WaitMilliseconds, 0, 2_000);
+    }
+
+    /// <summary>Observation from one child process in which a logging attempt is held open.</summary>
+    private sealed record BlockedLogObservation(string Route, int Attempts, bool PreservedDisposition, long WaitMilliseconds);
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-003/provider-failure and duplicate-incident
+    /// qualify the saturation and overlapping-notification assertions.
+    /// </summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("not-saturated")]
+    [InlineData("fatal-dropped")]
+    [InlineData("duplicate-fatal")]
+    [InlineData("changed-exit")]
+    [InlineData("wrong-primary")]
+    [InlineData("excessive-wait")]
+    public void Saturated_logging_assertions_reject_missing_or_duplicate_fatal_attempts(string scenario)
+    {
+        var recoverableAttempts = scenario is "not-saturated" ? 3 : 4;
+        var criticalAttempts = scenario is "fatal-dropped" ? 0 : scenario is "duplicate-fatal" ? 2 : 1;
+        var exitCode = scenario is "changed-exit" ? 1 : 17;
+        var observed = new BlockedLogObservation("saturated", criticalAttempts, scenario is not "wrong-primary",
+            scenario is "excessive-wait" ? 2_001 : 250);
+
+        if (scenario is "correct")
+            AssertSaturatedLogging(recoverableAttempts, exitCode, observed);
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertSaturatedLogging(recoverableAttempts, exitCode, observed));
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-003/provider-failure confirms the four
+    /// recoverable attempts are still blocked and reuses the bounded fatal assertions.
+    /// </summary>
+    private static void AssertSaturatedLogging(int recoverableAttempts, int exitCode, BlockedLogObservation observed)
+    {
+        Assert.Equal(4, recoverableAttempts);
+        AssertBoundedLogging("saturated", exitCode, observed);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TEST-APP-EXCEPTION-003/provider-failure and duplicate-incident
+    /// exercise the available Critical destination with and without saturated capacity.
+    /// </summary>
+    [Theory]
+    [InlineData("saturated-log", 4)]
+    [InlineData("overlapping-terminal", 0)]
+    public async Task Terminal_report_survives_blocked_recoverable_sinks_and_overlapping_delivery(string mode, int blockedReports)
+    {
+        var child = await RunChildAsync(mode);
+        var fields = Assert.Single(ReportLines(child.Output, "saturated-log ")).Split(' ');
+        Assert.Equal(5, fields.Length);
+        var attempts = int.Parse(fields[1], CultureInfo.InvariantCulture);
+        var observed = new BlockedLogObservation("saturated", int.Parse(fields[2], CultureInfo.InvariantCulture),
+            bool.Parse(fields[3]), long.Parse(fields[4], CultureInfo.InvariantCulture));
+        if (blockedReports == 4)
+            AssertSaturatedLogging(attempts, child.ExitCode, observed);
+        else
+        {
+            Assert.Equal(0, attempts);
+            AssertBoundedLogging("saturated", child.ExitCode, observed);
+        }
+
+        Assert.Empty(child.Error);
+    }
+
+    /// <summary>Starts the selected probe in a disposable CLR child and captures its raw process streams.</summary>
+    private async Task<(int ExitCode, string Output, string Error)> RunChildAsync(string mode, string? scratch = null)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+        var start = new ProcessStartInfo
+        {
+            FileName = OperatingSystem.IsLinux() ? "prlimit" : dotnet,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (OperatingSystem.IsLinux())
+        {
+            start.ArgumentList.Add("--core=0");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(dotnet);
+        }
+
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ViceSharp.AppException.Probe.dll"));
+        start.ArgumentList.Add(mode);
+        if (scratch is not null)
+            start.ArgumentList.Add(scratch);
+        start.Environment["DOTNET_DbgEnableMiniDump"] = "0";
+        start.Environment["VICESHARP_REMOTECONTROL_ENABLE"] = "0";
+
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("The CLR probe could not start.");
+        var stdout = child.StandardOutput.ReadToEndAsync(cancellationToken);
+        var stderr = child.StandardError.ReadToEndAsync(cancellationToken);
+        try
+        {
+            await child.WaitForExitAsync(timeout.Token).ConfigureAwait(true);
+            var result = (child.ExitCode, Output: await stdout.ConfigureAwait(true), Error: await stderr.ConfigureAwait(true));
+            output.WriteLine($"Child exit {result.ExitCode}\nstdout:\n{result.Output}\nstderr:\n{result.Error}");
+            return result;
+        }
+        catch (OperationCanceledException fault) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
+            throw new TimeoutException($"CLR probe '{mode}' timed out.\nstdout:\n{await stdout.ConfigureAwait(true)}\nstderr:\n{await stderr.ConfigureAwait(true)}", fault);
+        }
+        finally
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+        }
+    }
+
+    /// <summary>Selects only structured report lines from the bootstrap logger.</summary>
+    private static IEnumerable<string> ReportLines(string output, string prefix) =>
+        output.Split('\n').Select(line => line.TrimEnd('\r'))
+            .Where(line => line.StartsWith(prefix, StringComparison.Ordinal));
+}

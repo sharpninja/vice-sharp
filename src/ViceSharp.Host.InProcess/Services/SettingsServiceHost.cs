@@ -8,6 +8,11 @@ using ViceSharp.RomFetch;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles settings requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class SettingsServiceHost : ISettingsService
 {
     private static readonly HashSet<string> KnownRenderers = new(StringComparer.OrdinalIgnoreCase)
@@ -104,6 +109,9 @@ public sealed class SettingsServiceHost : ISettingsService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new ListSettingsProfilesResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
+
             return ValueTask.FromResult(new ListSettingsProfilesResponse(RpcStatus.Ok(), CreateProfiles(session)));
         }
     }
@@ -119,6 +127,9 @@ public sealed class SettingsServiceHost : ISettingsService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new GetSettingsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             return ValueTask.FromResult(new GetSettingsResponse(RpcStatus.Ok(), HostProtocolMapper.ToSettingsDto(session)));
         }
     }
@@ -153,6 +164,9 @@ public sealed class SettingsServiceHost : ISettingsService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new UpdateSettingsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null, []));
+
             var diagnostics = new List<SettingApplyDiagnosticDto>();
 
             // The pacing strategy is global (the pump owns the one gate) and applies live,

@@ -105,7 +105,7 @@ SVG per repo convention. Seven screens, committed alongside this plan:
   gamepad): a search box + a read-only machine indicator (platform follows Settings; no source or platform
   picker), a virtualized cover-tile grid with a focused tile, an A-Z jump strip, a selected-game bar with
   slot picker + download progress, and the (A) Attach / (Y) Attach+autostart / (X) Add to list / (B) Back
-  gamepad bar. Drives `LibraryBrowseViewModel` (FR-ROMM-BROWSE/LAUNCH, AC-XUI-*).
+  gamepad bar. Drives `LibraryBrowseViewModel` (`FR-ROMM-BROWSE-001`, `FR-ROMM-LAUNCH-001`, AC-XUI-*).
 - [romm-avalonia-library.svg](../wireframes/romm-avalonia-library.svg) - **Avalonia Steam library**
   (desktop): a left collections rail (All games / Favorites / user lists / CSDb discovery / New list ->
   FR-ROMM-COLLECT; lists, NOT sources), a search box + sort, a center cover grid, a right detail panel

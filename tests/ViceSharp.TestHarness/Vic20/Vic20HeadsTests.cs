@@ -52,7 +52,7 @@ public sealed class Vic20HeadsTests
     }
 
     /// <summary>
-    /// FR-PRF-005 / FR-VIC20. Avalonia and UWP both consume SettingsServiceHost.ListProfiles.
+    /// FR-PRF-005. Avalonia and UWP both consume SettingsServiceHost.ListProfiles.
     /// Acceptance: catalog includes vic20 + vic20ntsc with Machine xvic; resolve accepts aliases.
     /// </summary>
     [Fact]

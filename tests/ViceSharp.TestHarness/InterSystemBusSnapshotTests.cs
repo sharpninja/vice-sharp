@@ -6,7 +6,7 @@ using ViceSharp.Chips.IEC;
 using Xunit;
 
 /// <summary>
-/// FR/TR: RUNTIME-IECSPY-001 / TR-IECBUS-OBSERV-001.
+/// FR/TEST: FR-IECSPY-001 / TEST-IECSPY-001.
 /// Use case: An operator (or the UI / a diagnostic) must be able to spy on the
 /// IEC bus at any instant and see the level of every line plus which attached
 /// device is pulling it - i.e. who is "talking". Snapshotting is pure
@@ -15,7 +15,7 @@ using Xunit;
 public sealed class InterSystemBusSnapshotTests
 {
     /// <summary>
-    /// FR: RUNTIME-IECSPY-001, TR: TR-IECBUS-OBSERV-001.
+    /// FR: FR-IECSPY-001, TEST: TEST-IECSPY-001.
     /// Use case: Spying an idle IEC bus must show every line high with no
     /// talkers so the diagnostic shows a quiescent bus.
     /// Acceptance: On an idle IEC bus every line reads high, no line has
@@ -37,7 +37,7 @@ public sealed class InterSystemBusSnapshotTests
     }
 
     /// <summary>
-    /// FR: RUNTIME-IECSPY-001, TR: TR-IECBUS-OBSERV-001.
+    /// FR: FR-IECSPY-001, TEST: TEST-IECSPY-001.
     /// Use case: When a drive pulls DATA low the spy must identify the asserted
     /// line and which endpoint is talking.
     /// Acceptance: When the drive pulls DATA low, the snapshot reports DATA
@@ -65,7 +65,7 @@ public sealed class InterSystemBusSnapshotTests
     }
 
     /// <summary>
-    /// FR: RUNTIME-IECSPY-001, TR: TR-IECBUS-OBSERV-001.
+    /// FR: FR-IECSPY-001, TEST: TEST-IECSPY-001.
     /// Use case: Wired-AND contention (two endpoints pulling one line) must be
     /// fully attributed by the spy.
     /// Acceptance: Two endpoints pulling the same line (wired-AND) both appear
@@ -89,7 +89,7 @@ public sealed class InterSystemBusSnapshotTests
     }
 
     /// <summary>
-    /// FR: RUNTIME-IECSPY-001, TR: TR-IECBUS-OBSERV-001.
+    /// FR: FR-IECSPY-001, TEST: TEST-IECSPY-001.
     /// Use case: After an endpoint releases a line the spy must show the line
     /// recovered to high with no talkers.
     /// Acceptance: Releasing a pull restores the line to high with no pullers.
@@ -109,7 +109,7 @@ public sealed class InterSystemBusSnapshotTests
     }
 
     /// <summary>
-    /// FR: RUNTIME-IECSPY-001, TR: TR-IECBUS-OBSERV-001.
+    /// FR: FR-IECSPY-001, TEST: TEST-IECSPY-001.
     /// Use case: Snapshotting is pure observation and must never perturb the
     /// resolved bus state, even across repeated reads.
     /// Acceptance: Taking a snapshot does not change resolved bus state.

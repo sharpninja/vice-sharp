@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 slice V2 / TR-PARITY-GATE-001: DIVERGENT (red-now
+/// PLAN-VICEPARITY-001 slice V2: DIVERGENT (red-now
 /// remediation target) parity tests for FR-VIC-RASTER-IRQ, FR-VIC-REGISTERS and
 /// FR-VIC-LIGHTPEN from artifacts/vice-parity-requirements/requirements.yaml.
 /// One test method per DIVERGENT acceptance criterion; each method asserts the

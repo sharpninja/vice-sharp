@@ -10,7 +10,7 @@ using Xunit;
 /// ViceSharp.Host.Xbox desktop shell scaffold asserted by
 /// <see cref="XboxHostShellTests"/>; that scaffold must stay untouched.
 ///
-/// FR: FR-Host-UI-Boundary. TR: TR-Host-Status (cross-platform host parity).
+/// FR: FR-XBOXTOPO-001. TR: TR-HOST-STATUS-001 (cross-platform host parity).
 /// Use case: ViceSharp must ship a UWP-on-Xbox-console head that reuses the
 /// managed C64 core plus the in-process host facade
 /// (ViceSharp.Host.InProcess) and takes no desktop-UI, gRPC, or web-host

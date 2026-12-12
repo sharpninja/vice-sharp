@@ -25,7 +25,7 @@ public sealed class DebugAttachFilePublisher : IAsyncDisposable
     {
         get
         {
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var localAppData = DesktopStatePaths.Current.LocalDataDirectory;
             return Path.Combine(localAppData, "ViceSharp", "debug-attach.json");
         }
     }

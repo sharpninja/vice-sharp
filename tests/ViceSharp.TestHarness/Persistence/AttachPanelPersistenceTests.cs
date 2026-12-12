@@ -6,7 +6,7 @@ using ViceSharp.Avalonia.ViewModels;
 using Xunit;
 
 /// <summary>
-/// FR/TR: FR-UIPERSIST-001 / TEST-UIPERSIST-002.
+/// FR/TEST: FR-SETTINGS-TXN-001 / TEST-SETTINGS-TXN-001.
 /// The attach panel exposes the two save-on-exit toggles and can capture its
 /// current Settings-tab values into a persistable snapshot.
 /// </summary>

@@ -11,7 +11,7 @@ using Xunit;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// FR/TR/TEST: FR-VICII-RASTER-001 / TR-LOCKSTEP-VSF-001 / TEST-RASTERBAR-LOCKSTEP-001.
+/// TR: TR-LOCKSTEP-VSF-001.
 /// Goal: vice# plays all segments of "Pieces of Light" correctly.
 ///
 /// Resumes a user-staged x64sc .vsf into both the native VICE shim (the reference)
@@ -39,7 +39,7 @@ public sealed class RasterBarLockstepTests
     public RasterBarLockstepTests(ITestOutputHelper output) => _output = output;
 
     /// <summary>
-    /// FR: FR-VICII-RASTER-001, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RASTERBAR-LOCKSTEP-001.
+    /// TR: TR-LOCKSTEP-VSF-001.
     /// Use case: resume the staged demo .vsf in the VICE shim, inject the same t0 into a
     /// managed C64 (64K RAM, CPU registers, VIC register file + raster phase), capture
     /// each side's STA $D020 raster-bar schedule independently, align both on a settled
@@ -151,7 +151,7 @@ public sealed class RasterBarLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-VICII-RASTER-001, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RASTERBAR-LOCKSTEP-001.
+    /// TR: TR-LOCKSTEP-VSF-001.
     /// Use case: per-instruction cycle bisect - walk native and managed in instruction
     /// lockstep from the injected t0 and report the first PC where the managed instruction
     /// consumed a different number of cycles than VICE, localizing the per-iteration
@@ -255,7 +255,7 @@ public sealed class RasterBarLockstepTests
     }
 
     /// <summary>
-    /// FR: FR-VICII-RASTER-001, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RASTERBAR-LOCKSTEP-001.
+    /// TR: TR-LOCKSTEP-VSF-001.
     /// Use case: cycle-level probe - step native and managed one master cycle at a time
     /// from the injected t0 (CPU at the $1249 STA $D020 of the stable-raster loop) and
     /// record the first divergence in CPU PC and in raster line, exposing the exact cycle

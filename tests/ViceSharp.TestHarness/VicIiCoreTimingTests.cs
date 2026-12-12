@@ -9,7 +9,7 @@ using Xunit;
 public sealed class VicIiCoreTimingTests
 {
     /// <summary>
-    /// FR: FR-VIC-006, FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-VIC-006, FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: During a VIC-II bad-line, the system clock must steal
     /// CPU cycles for the c-access window but keep ticking phi2 side
     /// devices (CIAs, SID, etc.) without skipping them.
@@ -253,7 +253,7 @@ public sealed class VicIiCoreTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, FR: FR-VIC-006, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, FR: FR-VIC-006, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: A conditional steal request that ultimately does NOT
     /// skip the CPU must still allow the CPU to honour an IRQ pulse
     /// from a separate device on the same cycle.
@@ -397,7 +397,7 @@ public sealed class VicIiCoreTimingTests
         public void Initialize() { }
     }
 
-    /// <summary>FR-CPU-003, 2026-11-23, D6/R18. Asserts IRQ on a test-selected Phi2 clock.</summary>
+    /// <summary>FR-MOS6510-INTERRUPT-001, 2026-11-23, D6/R18. Asserts IRQ on a test-selected Phi2 clock.</summary>
     private sealed class IrqPulseDevice(IInterruptLine irq) : IClockedDevice, IInterruptSource
     {
         public DeviceId Id => SourceId;

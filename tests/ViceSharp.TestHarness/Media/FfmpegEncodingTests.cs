@@ -7,7 +7,7 @@ using ViceSharp.Core.Media;
 using Xunit;
 
 /// <summary>
-/// FR-MED-004 / TR-MEDIA-VIDEO-FFMPEG-001: muxed-video format table + ffmpeg
+/// FR-MED-004 / TR-MED-FFMPEG-001: muxed-video format table + ffmpeg
 /// argument construction. Pure unit coverage that does not spawn a process, so
 /// the recipe (raw BGRA video + s16le audio over two TCP inputs -> chosen
 /// container) is pinned independently of whether ffmpeg is installed.

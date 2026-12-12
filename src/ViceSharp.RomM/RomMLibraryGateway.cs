@@ -8,7 +8,7 @@ using ViceSharp.Library.ViewModels;
 namespace ViceSharp.RomM;
 
 /// <summary>
-/// FR-ROMM-BROWSE/DETAIL/LAUNCH-001. The RomM adapter implementation of <see cref="IRomMLibraryGateway"/>.
+/// FR-ROMM-BROWSE-001, FR-ROMM-DETAIL-001, FR-ROMM-LAUNCH-001. The RomM adapter implementation of <see cref="IRomMLibraryGateway"/>.
 /// Wraps an <see cref="IRomMClient"/>: browse/detail/download go through the typed clients; the cover
 /// paths and the A-Z char index (which RomM.Client surfaces only as response extension data) are read
 /// from that extension data and deserialized reflection-free via <see cref="RomMJsonContext"/>

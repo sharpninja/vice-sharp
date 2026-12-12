@@ -21,7 +21,7 @@ public sealed class LiveDeployedAppSpeedProbeTests
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "D64", "pieces_of_light.d64");
 
     /// <summary>
-    /// FR: FR-C64-Boot, TR: TR-AUDIO-PACE-001, TEST: TEST-AUDIO-PACE-07.
+    /// Diagnostic probe TEST-AUDIO-PACE-07.
     /// Use case: the deployed app must sustain real time while running the
     /// demo the user reported at about 50 percent. Acceptance: (diagnostic)
     /// the app's own effective clock percent averages at least 90 over the

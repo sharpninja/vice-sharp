@@ -105,6 +105,9 @@ sealed partial class Build : NukeBuild
     /// </summary>
     internal static string OrdinaryTestFilter => OrdinaryTestFilterFor(OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
 
+    [Parameter("Optional per-test hang timeout for the ordinary Test target (for example 2m)")]
+    readonly string TestHangTimeout = null!;
+
     /// <summary>
     /// 2026-11-23, PLAN-NATIVERESTORE-001 R16/A05. Select ordinary cases for the
     /// current OS and give opt-in diagnostics their own selection.
@@ -145,6 +148,11 @@ sealed partial class Build : NukeBuild
                     .SetFilter(OrdinaryTestFilter)
                     .SetResultsDirectory(results)
                     .SetLoggers("trx")
+                    .When(_ => !string.IsNullOrWhiteSpace(TestHangTimeout), x => x
+                        .EnableBlameHang()
+                        .SetBlameHangTimeout(TestHangTimeout)
+                        .SetBlameHangDumpType("none")
+                        .SetDiagnosticsFile(results / "vstest.diag.log"))
                     .SetProcessEnvironmentVariable("VICESHARP_NATIVE_LOAD_LOG", log)
                     .When(_ => romRoot is not null, x => x.SetProcessEnvironmentVariable("VICESHARP_ROM_PATH", romRoot)));
             }

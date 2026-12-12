@@ -44,7 +44,7 @@ public sealed class HostKeyboardAutomationTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 autostart), TR: TR-MVVM-001,
+    /// FR: FR-HOST-006 (BACKFILL-HOSTUI-001 autostart), TR: TR-MVVM-001,
     /// TEST-HOSTUI-001.
     /// Use case: drive-8 autostart must NOT press RUN while the C64 is still booting or
     /// loading - the cursor is not yet flashing - even though stale "READY" text is
@@ -69,7 +69,7 @@ public sealed class HostKeyboardAutomationTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 autostart), TR: TR-MVVM-001,
+    /// FR: FR-HOST-006 (BACKFILL-HOSTUI-001 autostart), TR: TR-MVVM-001,
     /// TEST-HOSTUI-001.
     /// Use case: once the BASIC prompt is genuinely ready - READY shown and the cursor
     /// flashing - drive-8 autostart proceeds with its configured ready action.
@@ -90,7 +90,7 @@ public sealed class HostKeyboardAutomationTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 autostart), TR: TR-MVVM-001,
+    /// FR: FR-HOST-006 (BACKFILL-HOSTUI-001 autostart), TR: TR-MVVM-001,
     /// TEST-HOSTUI-001.
     /// Use case: Auto 8 must not lose physical key transitions while warp mode runs.
     /// Acceptance: once BASIC is ready, autostart feeds the KERNAL keyboard buffer

@@ -23,9 +23,22 @@ public sealed class GrpcHostProtocolClient : IHostProtocolClient, IDisposable
     private string _trueDriveDiskImagePath = string.Empty;
 
     public GrpcHostProtocolClient(Uri endpoint, string sessionId = "")
+        : this(endpoint, sessionId, null)
+    {
+    }
+
+    /// <summary>
+    /// 2026-11-28: TR-APP-EXCEPTION-001/observe-on-owner preserves call-token
+    /// cancellation and leaves a received server cancel as an RPC status.
+    /// </summary>
+    internal GrpcHostProtocolClient(Uri endpoint, string sessionId, HttpMessageHandler? handler)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        _channel = GrpcChannel.ForAddress(endpoint);
+        _channel = GrpcChannel.ForAddress(endpoint, new GrpcChannelOptions
+        {
+            HttpHandler = handler,
+            ThrowOperationCanceledOnCancellation = true,
+        });
         _hostClient = new GrpcContracts.EmulatorHost.EmulatorHostClient(_channel);
         _mediaClient = new GrpcContracts.MediaService.MediaServiceClient(_channel);
         _videoClient = new GrpcContracts.VideoService.VideoServiceClient(_channel);

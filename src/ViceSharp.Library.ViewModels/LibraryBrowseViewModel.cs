@@ -5,7 +5,7 @@ using ViceSharp.Protocol;
 namespace ViceSharp.Library.ViewModels;
 
 /// <summary>
-/// FR-ROMM-BROWSE/LAUNCH-001. The source-agnostic library browser. It pages the RomM library scoped to
+/// FR-ROMM-BROWSE-001, FR-ROMM-LAUNCH-001. The source-agnostic library browser. It pages the RomM library scoped to
 /// the active machine, collapses same-name ROM variants into <see cref="GameGroup"/> tiles, supports
 /// A-Z jump and debounced search, re-scopes when the machine changes, and downloads + launches the
 /// selected variant with a two-phase status. All background PropertyChanged / collection mutations

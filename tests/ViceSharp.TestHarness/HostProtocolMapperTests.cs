@@ -25,7 +25,7 @@ using Xunit;
 public sealed class HostProtocolMapperTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: A monitor host reads a machine snapshot and asks the
     /// mapper to translate it to the over-the-wire DTO so a debugger UI
     /// can render register values.
@@ -60,7 +60,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: A fresh minimal-host session is mapped to the status
     /// DTO immediately after creation (the canonical CreateSession +
     /// GetStatus flow).
@@ -86,7 +86,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: A session is built with a non-default run state,
     /// limiter rate, and power state (e.g. paused mid-debug). The status
     /// DTO must reflect those mutable fields, not the constructor
@@ -112,7 +112,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: The descriptor implements
     /// <see cref="IProfiledArchitectureDescriptor"/>, so the mapper must
     /// surface the profile id (e.g. "c64") on the status DTO's
@@ -133,7 +133,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: The descriptor is non-profiled (the default minimal
     /// host arch).
     /// Acceptance: The mapper does not invent a model id; ModelId is the
@@ -151,7 +151,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: No host keyboard automation is attached (the default
     /// state for any freshly created session).
     /// Acceptance: HostAutomationDescription is an empty string, the
@@ -172,7 +172,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: A caller asks the mapper to produce a NotFound RPC
     /// status for a session id that is missing from the registry.
     /// Acceptance: The status code is NotFound and the message contains
@@ -189,7 +189,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: MissingSessionStatus is called with an empty session
     /// id (degenerate caller / typo path).
     /// Acceptance: The mapper still returns NotFound and produces a
@@ -207,7 +207,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: A freshly created session has neither key nor joystick
     /// state, but a default keyboard map id. The InputServiceHost flows
     /// this DTO to clients on every poll.
@@ -228,7 +228,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: The session holds a heterogeneous mix of keys and
     /// joystick ports.
     /// Acceptance: The mapper preserves every key state, sorts keys
@@ -257,7 +257,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: ToSettingsDto is called on a session whose architecture
     /// is non-profiled (minimal host arch).
     /// Acceptance: ProfileId falls back to
@@ -286,7 +286,7 @@ public sealed class HostProtocolMapperTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 ProtocolMapper).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 ProtocolMapper).
     /// Use case: ToSettingsDto is called on a session whose architecture
     /// is a profiled descriptor.
     /// Acceptance: The settings DTO surfaces the profile id from the

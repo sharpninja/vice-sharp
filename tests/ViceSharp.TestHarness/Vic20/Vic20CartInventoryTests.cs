@@ -4,7 +4,7 @@ using ViceSharp.Core.Vic20;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-CART-001 / AC-CT-01 / TEST-VIC20-CT-01: inventory of VICE xvic cart
+/// AC-CT-01 / TEST-VIC20-CT-01: inventory of VICE xvic cart
 /// types mapped to managed implementations or Explicit Missing.
 /// Use case: whole-machine Exact claim requires documented cart matrix.
 /// Acceptance: every type in the shim-side cart inventory has a disposition.

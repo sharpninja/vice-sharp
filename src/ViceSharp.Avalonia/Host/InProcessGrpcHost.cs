@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -44,10 +45,29 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
         => StartAsync(false, cancellationToken, debugAttachPath);
 
     /// <summary>FR-CFG-002: desktop startup can opt into verified default ROM acquisition.</summary>
-    public static async Task<InProcessGrpcHost> StartAsync(
+    public static Task<InProcessGrpcHost> StartAsync(
         bool provisionDefaultRoms,
         CancellationToken cancellationToken = default,
-        string? debugAttachPath = null)
+        string? debugAttachPath = null) =>
+        StartCoreAsync(static host => host, provisionDefaultRoms, cancellationToken, debugAttachPath);
+
+    /// <summary>
+    /// 2026-11-26: exposes rollback failure to the desktop owner under TR-APP-EXCEPTION-002 isolate-before-resume.
+    /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume includes desktop binding
+    /// in startup ownership so failed binding releases the published host before fallback.
+    /// </summary>
+    internal static Task<T> StartForDesktopAsync<T>(Func<InProcessGrpcHost, T> bind, Action rollbackFailed,
+        bool provisionDefaultRoms = true, CancellationToken cancellationToken = default, string? debugAttachPath = null) =>
+        StartCoreAsync(bind, provisionDefaultRoms, cancellationToken, debugAttachPath, rollbackFailed);
+
+    /// <summary>
+    /// Starts a host and transfers ownership only after publication and binding both succeed.
+    /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume rolls back the
+    /// published host and its discovery file when the binding throws.
+    /// </summary>
+    private static async Task<T> StartCoreAsync<T>(Func<InProcessGrpcHost, T> bind,
+        bool provisionDefaultRoms, CancellationToken cancellationToken, string? debugAttachPath,
+        Action? rollbackFailed = null)
     {
         // FR-CFG-002: provision before DI creates the runtime factory. Failure flows
         // to the desktop's disconnected status instead of a video-less minimal session.
@@ -72,10 +92,25 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
         var reflectionEnabled = IsReflectionEnabled(builder);
 
         var app = builder.Build();
+        InProcessGrpcHost? published = null;
+        return await WithStartupRollbackAsync(
+            async () =>
+            {
+                published = await PublishAsync(app, reflectionEnabled, debugAttachPath, cancellationToken).ConfigureAwait(false);
+                return bind(published);
+            },
+            () => published is null ? app.DisposeAsync().AsTask() : published.DisposeAsync().AsTask(),
+            AppExceptionBoundary.Process,
+            rollbackFailed).ConfigureAwait(false);
+    }
+
+    /// <summary>Publishes an endpoint only after the application has started successfully.</summary>
+    private static async Task<InProcessGrpcHost> PublishAsync(WebApplication app, bool reflectionEnabled,
+        string? debugAttachPath, CancellationToken cancellationToken)
+    {
         app.MapViceSharpGrpcHost();
         if (reflectionEnabled)
             app.MapGrpcReflectionService();
-
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 
         var addresses = app.Services
@@ -92,6 +127,59 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
         await publisher.WriteAsync(cancellationToken).ConfigureAwait(false);
 
         return new InProcessGrpcHost(app, endpoint, reflectionEnabled, publisher);
+    }
+
+    /// <summary>
+    /// Rolls back failed publication before returning the initiating fault to the owner.
+    /// 2026-11-26: TR-APP-EXCEPTION-002 isolate-before-resume and secondary-faults.
+    /// A rollback that outlives the deadline can report a later failure on its own.
+    /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume starts the deadline
+    /// before invoking cleanup, including synchronous work before it returns a task.
+    /// </summary>
+    internal static async Task<T> WithStartupRollbackAsync<T>(Func<Task<T>> publish, Func<Task> rollback,
+        AppExceptionBoundary reporter, Action? rollbackFailed, TimeSpan? rollbackBudget = null)
+    {
+        try
+        {
+            return await publish().ConfigureAwait(false);
+        }
+        catch (Exception primary)
+        {
+            Task? expiredRollback = null;
+            try
+            {
+                using var deadlineCancellation = new CancellationTokenSource();
+                var deadline = Task.Delay(rollbackBudget ?? TimeSpan.FromSeconds(5), deadlineCancellation.Token);
+                var rollbackWork = Task.Run(rollback);
+                if (await Task.WhenAny(rollbackWork, deadline).ConfigureAwait(false) == deadline)
+                {
+                    expiredRollback = rollbackWork;
+#pragma warning disable MA0054 // The owner logs the primary separately and rethrows it below.
+                    throw new TimeoutException("Host startup rollback exceeded its exit budget.");
+#pragma warning restore MA0054
+                }
+
+                deadlineCancellation.Cancel();
+                await rollbackWork.ConfigureAwait(false);
+            }
+            catch (Exception secondary)
+            {
+                rollbackFailed?.Invoke();
+                reporter.ReportTerminal("host-startup", primary);
+                reporter.ReportSecondary("host-startup", "rollback-failed", secondary);
+
+                if (expiredRollback is not null)
+                {
+                    _ = expiredRollback.ContinueWith(task =>
+                    {
+                        foreach (var fault in task.Exception!.InnerExceptions)
+                            reporter.ReportSecondary("host-startup", "rollback-late-failed", fault);
+                    }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                }
+            }
+
+            throw;
+        }
     }
 
     public async ValueTask UpdateCurrentSessionAsync(string sessionId, CancellationToken cancellationToken = default)
@@ -129,10 +217,38 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        var faults = await CollectShutdownFaultsAsync().ConfigureAwait(false);
+        foreach (var secondary in faults.Skip(1))
+            AppExceptionBoundary.Process.ReportSecondary("desktop-host-shutdown", "cleanup-failed", secondary);
+
+        if (faults.Count > 0)
+            ExceptionDispatchInfo.Throw(faults[0]);
+    }
+
+    /// <summary>
+    /// TR-APP-EXCEPTION-002/secondary-faults. Attempt each owned shutdown stage and
+    /// retain the original failures in order for the enclosing boundary to report.
+    /// </summary>
+    internal async Task<IReadOnlyList<Exception>> CollectShutdownFaultsAsync()
+    {
+        var faults = new List<Exception>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await _debugAttachFilePublisher.DisposeAsync().ConfigureAwait(false);
-        await _app.StopAsync(timeout.Token).ConfigureAwait(false);
-        await _app.DisposeAsync().ConfigureAwait(false);
+        await AttemptAsync(_debugAttachFilePublisher.DisposeAsync).ConfigureAwait(false);
+        await AttemptAsync(() => new ValueTask(_app.StopAsync(timeout.Token))).ConfigureAwait(false);
+        await AttemptAsync(_app.DisposeAsync).ConfigureAwait(false);
+        return faults;
+
+        async ValueTask AttemptAsync(Func<ValueTask> stage)
+        {
+            try
+            {
+                await stage().ConfigureAwait(false);
+            }
+            catch (Exception fault)
+            {
+                faults.Add(fault);
+            }
+        }
     }
 
     private sealed class LocalWarpModeSubscription : IDisposable

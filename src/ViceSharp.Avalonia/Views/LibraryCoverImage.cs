@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using ViceSharp.Abstractions;
 
 namespace ViceSharp.Avalonia.Views;
 
@@ -10,9 +11,21 @@ namespace ViceSharp.Avalonia.Views;
 /// </summary>
 public sealed class LibraryCoverImage : Image
 {
+    private readonly AppExceptionBoundary _exceptionReporter;
     private CancellationTokenSource? _request;
 
-    /// <summary>Clears the previous image and publishes only this request's result.</summary>
+    /// <summary>Creates the cover with the process exception reporter.</summary>
+    public LibraryCoverImage() : this(AppExceptionBoundary.Process)
+    {
+    }
+
+    /// <summary>2026-11-27: binds the cover lifecycle owner for TEST-APP-EXCEPTION-001/registration-and-task-owner.</summary>
+    internal LibraryCoverImage(AppExceptionBoundary exceptionReporter) => _exceptionReporter = exceptionReporter;
+
+    /// <summary>
+    /// 2026-11-27: clear the previous image and publish only this request's
+    /// result. Report unexpected failures without disturbing the text fallback.
+    /// </summary>
     public async Task LoadAsync(Func<CancellationToken, Task<Bitmap?>> loader)
     {
         ArgumentNullException.ThrowIfNull(loader);
@@ -29,26 +42,52 @@ public sealed class LibraryCoverImage : Image
                 bitmap = null; // Ownership transfers to the displayed image.
             }
         }
-        catch (Exception)
+        catch (OperationCanceledException fault) when (request.IsCancellationRequested &&
+            fault.CancellationToken == request.Token)
         {
-            // A missing, canceled, malformed or failed cover leaves the text fallback visible.
+            // Replaced and detached requests leave the text fallback visible.
+        }
+        catch (Exception fault)
+        {
+            _exceptionReporter.ReportStopped("romm-cover-load", fault);
         }
         finally
         {
-            bitmap?.Dispose();
+            ReleaseBitmap(bitmap);
             if (ReferenceEquals(_request, request)) _request = null;
         }
     }
 
-    /// <summary>Invalidates pending loads before releasing the currently displayed bitmap.</summary>
+    /// <summary>2026-11-27: invalidate any pending load and release the cover even if a cancellation callback fails.</summary>
     public void Clear()
     {
         var request = _request;
         _request = null;
-        request?.Cancel();
+        try
+        {
+            request?.Cancel();
+        }
+        catch (AggregateException faults)
+        {
+            foreach (var fault in faults.InnerExceptions)
+                _exceptionReporter.ReportStopped("romm-cover-release", fault);
+        }
         var bitmap = Source as IDisposable;
         Source = null;
-        bitmap?.Dispose();
+        ReleaseBitmap(bitmap);
+    }
+
+    /// <summary>2026-11-27: keep bitmap disposal failure within the cover owner.</summary>
+    private void ReleaseBitmap(IDisposable? bitmap)
+    {
+        try
+        {
+            bitmap?.Dispose();
+        }
+        catch (Exception fault)
+        {
+            _exceptionReporter.ReportStopped("romm-cover-release", fault);
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

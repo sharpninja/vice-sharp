@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using ViceSharp.Abstractions;
 using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Library.ViewModels;
 
@@ -21,6 +22,7 @@ namespace ViceSharp.Avalonia.Views;
 public sealed class LibraryView : UserControl
 {
     private readonly RomMLibraryViewModel _viewModel;
+    private readonly AppExceptionBoundary _exceptionReporter;
     private readonly ListBox _list;
     private readonly TextBlock _status;
     private readonly Button _attach;
@@ -45,9 +47,16 @@ public sealed class LibraryView : UserControl
     private bool _subscribed;
     private Window? _owner;
 
-    public LibraryView(RomMLibraryViewModel viewModel)
+    /// <summary>Creates the library view with the process exception reporter.</summary>
+    public LibraryView(RomMLibraryViewModel viewModel) : this(viewModel, AppExceptionBoundary.Process)
+    {
+    }
+
+    /// <summary>2026-11-27: binds the library task owner for TEST-APP-EXCEPTION-001/registration-and-task-owner.</summary>
+    internal LibraryView(RomMLibraryViewModel viewModel, AppExceptionBoundary exceptionReporter)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        _exceptionReporter = exceptionReporter;
         DataContext = viewModel;
 
         _baseUrlBox = new TextBox { PlaceholderText = "http://localhost:8080/", Text = _viewModel.BaseUrl, MinWidth = 200 };
@@ -138,7 +147,8 @@ public sealed class LibraryView : UserControl
             {
                 var group = _list.SelectedItem as GameGroup;
                 browse.SelectedGroup = group;
-                if (group is not null) _ = _viewModel.ShowDetailAsync(group.Primary.Id);
+                if (group is not null)
+                    _ = RunOwnedLibraryAsync("romm-detail", () => _viewModel.ShowDetailAsync(group.Primary.Id));
             }
 
             UpdateDetail();
@@ -396,6 +406,7 @@ public sealed class LibraryView : UserControl
         _more.IsEnabled = !recents && _viewModel.Browse?.HasMore == true;
     }
 
+    /// <summary>2026-11-27: observe the detached detail-cover task at the library view.</summary>
     private void UpdateDetail()
     {
         RomDetail? detail = _viewModel.SelectedDetail?.Detail;
@@ -405,8 +416,8 @@ public sealed class LibraryView : UserControl
         _detailSummary.Text = string.IsNullOrWhiteSpace(detail?.Summary) ? "(no description)" : detail!.Summary;
         _detailFiles.ItemsSource = detail?.Files;
         var loader = _coverLoader;
-        _ = _detailCover.LoadAsync(ct => loader?.LoadCoverAsync(detail?.Cover, ct)
-            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
+        _ = RunOwnedLibraryAsync("romm-detail-cover", () => _detailCover.LoadAsync(ct => loader?.LoadCoverAsync(detail?.Cover, ct)
+            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null)));
     }
 
     private void UpdateButtons()
@@ -441,12 +452,13 @@ public sealed class LibraryView : UserControl
         };
     }
 
+    /// <summary>2026-11-27: observe the detached tile-cover task at the library view.</summary>
     private void LoadTileCover(LibraryCoverImage image, GameGroup? group)
     {
         var loader = _coverLoader;
         image.Tag = group?.Cover;
-        _ = image.LoadAsync(ct => loader?.LoadCoverAsync(group?.Cover, ct)
-            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
+        _ = RunOwnedLibraryAsync("romm-tile-cover", () => image.LoadAsync(ct => loader?.LoadCoverAsync(group?.Cover, ct)
+            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null)));
     }
 
     private void BindCollections()
@@ -471,6 +483,14 @@ public sealed class LibraryView : UserControl
         catch (Exception ex) { _status.Text = $"Library operation failed: {ex.Message}"; }
     }
 
+    /// <summary>
+    /// 2026-11-27: TR-APP-EXCEPTION-001/observe-on-owner handles exceptions
+    /// escaping detached library work at its visible status surface.
+    /// </summary>
+    internal Task RunOwnedLibraryAsync(string boundary, Func<Task> operation) =>
+        _exceptionReporter.ObserveStoppedAsync(boundary, operation,
+            fault => _status.Text = $"Library operation failed: {fault.Message}");
+
     private T? NavigateToTab<T>() where T : Control
     {
         var tabs = this.GetVisualAncestors().OfType<TabControl>().FirstOrDefault();
@@ -491,6 +511,7 @@ public sealed class LibraryView : UserControl
         _subscribed = true;
     }
 
+    /// <summary>2026-11-27: observe automatic connection at the library view after attaching it.</summary>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -507,7 +528,7 @@ public sealed class LibraryView : UserControl
             owner.Closed += OnOwnerClosed;
         }
         _status.Text = _viewModel.Status;
-        _ = _viewModel.TryAutoConnectAsync();
+        _ = RunOwnedLibraryAsync("romm-auto-connect", () => _viewModel.TryAutoConnectAsync());
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

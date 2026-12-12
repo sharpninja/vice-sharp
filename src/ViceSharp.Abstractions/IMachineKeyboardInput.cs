@@ -10,6 +10,10 @@ public interface IMachineKeyboardInput : IDevice
     /// </summary>
     bool SetKeyState(string key, bool pressed);
 
+    /// <summary>Applies a key through the session's input commit boundary.</summary>
+    bool SetKeyState(string key, bool pressed, CommitMachineInput commit)
+        => commit(() => SetKeyState(key, pressed));
+
     /// <summary>
     /// Sets the state of the machine's RESTORE line. RESTORE is not part of the key
     /// matrix: on real C64 hardware it is wired directly to the CPU NMI line (through a
@@ -21,4 +25,8 @@ public interface IMachineKeyboardInput : IDevice
     /// <returns><c>true</c> when the machine applied the RESTORE state; <c>false</c> when the
     /// machine has no keyboard (for example a keyboard-disabled profile).</returns>
     bool SetRestoreState(bool pressed);
+
+    /// <summary>Applies RESTORE through the session's input commit boundary.</summary>
+    bool SetRestoreState(bool pressed, CommitMachineInput commit)
+        => commit(() => SetRestoreState(pressed));
 }

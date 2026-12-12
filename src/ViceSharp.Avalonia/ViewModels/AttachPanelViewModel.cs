@@ -16,6 +16,7 @@ public sealed class AttachPanelViewModel : ObservableObject
     public const double LimiterMaximumPercent = 1000;
 
     private readonly IHostProtocolClient _hostClient;
+    private readonly AppExceptionBoundary _exceptionReporter;
     private AttachDockSide _dockSide = AttachDockSide.Left;
     private bool _isPaneOpen = true;
     private double _sidebarWidth = 260;
@@ -57,11 +58,18 @@ public sealed class AttachPanelViewModel : ObservableObject
     private string _monitorOutput = "Monitor ready.";
     private string _monitorCommand = "r";
 
-    public AttachPanelViewModel(IHostProtocolClient hostClient)
+    /// <summary>Creates the attach panel with the process exception reporter.</summary>
+    public AttachPanelViewModel(IHostProtocolClient hostClient) : this(hostClient, AppExceptionBoundary.Process)
+    {
+    }
+
+    /// <summary>2026-11-27: binds the UI owner for TEST-APP-EXCEPTION-001/registration-and-task-owner.</summary>
+    internal AttachPanelViewModel(IHostProtocolClient hostClient, AppExceptionBoundary exceptionReporter)
     {
         ArgumentNullException.ThrowIfNull(hostClient);
         _hostClient = hostClient;
-        TickHistory = new TickHistoryViewModel(hostClient);
+        _exceptionReporter = exceptionReporter;
+        TickHistory = new TickHistoryViewModel(hostClient, exceptionReporter);
 
         Slots =
         [
@@ -232,7 +240,7 @@ public sealed class AttachPanelViewModel : ObservableObject
                 // BUG-TICKHIST-PERF-001: selecting History arms the opt-in recorder (the
                 // refresh hits GetTickHistory, which enables capture host-side). Leaving the
                 // tab unopened keeps the recorder off so emulation runs at full speed.
-                _ = TickHistory.RefreshAsync();
+                _ = TickHistory.RunOwnedHistoryAsync("tick-history-refresh", () => TickHistory.RefreshAsync());
             }
         }
     }
@@ -249,13 +257,35 @@ public sealed class AttachPanelViewModel : ObservableObject
             StatusText = message;
     }
 
+    /// <summary>
+    /// 2026-11-27: TR-APP-EXCEPTION-001/observe-on-owner. Observe detached
+    /// media actions at their originating card while retaining the mounted state.
+    /// </summary>
+    internal Task RunOwnedMediaAsync(string boundary, AttachSlotViewModel slot, Func<Task> operation) =>
+        _exceptionReporter.ObserveStoppedAsync(boundary, operation, fault =>
+        {
+            var message = $"Media operation failed: {fault.Message}";
+            slot.MarkError(message);
+            ReportStatus(message);
+        });
+
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-001/observe-on-owner keeps detached Settings RPC failures on the Settings surface.</summary>
+    internal Task RunOwnedSettingsAsync(string boundary, Func<Task> operation) =>
+        _exceptionReporter.ObserveStoppedAsync(boundary, operation, fault =>
+        {
+            var message = $"Host operation failed: {fault.Message}";
+            SettingsStatusText = message;
+            ReportStatus(message);
+        });
+
     public KeyboardMapDto? SelectedKeyboardMap
     {
         get => _selectedKeyboardMap;
         set
         {
             if (SetProperty(ref _selectedKeyboardMap, value) && value is not null)
-                _ = SelectKeyboardMapAsync(value.Id);
+                _ = _exceptionReporter.ObserveStoppedAsync("keyboard-map", () => SelectKeyboardMapAsync(value.Id),
+                    fault => KeyboardMapStatus = $"Host operation failed: {fault.Message}");
         }
     }
 
@@ -291,31 +321,35 @@ public sealed class AttachPanelViewModel : ObservableObject
         _liveLimiterApplyCts?.Cancel();
         var cts = new CancellationTokenSource();
         _liveLimiterApplyCts = cts;
-        _ = ApplyLimiterLiveAsync(cts.Token);
+        var token = cts.Token;
+        _ = _exceptionReporter.ObserveStoppedAsync("live-limiter", () => ApplyLimiterLiveAsync(token),
+            fault =>
+            {
+                if (!token.IsCancellationRequested)
+                    StatusText = $"Host operation failed: {fault.Message}";
+            }, token);
     }
 
+    /// <summary>
+    /// 2026-11-27: leave only owner-superseded live limiter work quiet.
+    /// 2026-11-28: TR-APP-EXCEPTION-001/observe-on-owner leaves received server
+    /// cancellation visible to the detached operation reporter after supersession.
+    /// </summary>
     private async Task ApplyLimiterLiveAsync(CancellationToken cancellationToken)
     {
-        try
+        await Task.Delay(300, cancellationToken).ConfigureAwait(true);
+        var applied = LimiterRatePercent;
+        var response = await _hostClient.SetLimiterRateAsync(applied, cancellationToken).ConfigureAwait(true);
+        if (!response.Status.IsSuccess)
         {
-            await Task.Delay(300, cancellationToken).ConfigureAwait(true);
-            var applied = LimiterRatePercent;
-            var response = await _hostClient.SetLimiterRateAsync(applied, cancellationToken).ConfigureAwait(true);
-            if (!response.Status.IsSuccess)
-            {
-                StatusText = response.Status.Message;
-                return;
-            }
+            StatusText = response.Status.Message;
+            return;
+        }
 
-            // The limiter portion is now applied; refresh the applied snapshot so a
-            // slider-only change does not linger as a pending settings delta.
-            _appliedSettings = _appliedSettings with { LimiterRatePercent = applied, LimiterEnabled = true };
-            HasPendingSettingsChanges = !CaptureSettings().Equals(_appliedSettings);
-        }
-        catch (OperationCanceledException)
-        {
-            // Superseded by a newer slider value.
-        }
+        // The limiter portion is now applied; refresh the applied snapshot so a
+        // slider-only change does not linger as a pending settings delta.
+        _appliedSettings = _appliedSettings with { LimiterRatePercent = applied, LimiterEnabled = true };
+        HasPendingSettingsChanges = !CaptureSettings().Equals(_appliedSettings);
     }
 
     public bool LimiterEnabled

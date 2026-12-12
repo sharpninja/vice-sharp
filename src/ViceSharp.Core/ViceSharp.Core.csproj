@@ -17,6 +17,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ViceSharp.TestHarness" />
+    <InternalsVisibleTo Include="ViceSharp.Heads.Tests" />
+    <InternalsVisibleTo Include="ViceSharp.Host.IntegrationTests" />
+    <InternalsVisibleTo Include="ViceSharp.Host.InProcess" />
   </ItemGroup>
 
   <PropertyGroup>

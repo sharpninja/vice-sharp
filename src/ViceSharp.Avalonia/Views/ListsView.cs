@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using ViceSharp.Abstractions;
 using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Library.ViewModels;
 
@@ -31,6 +32,7 @@ public sealed class ListsView : UserControl
     private bool _grid;
     private Task _selectionTask = Task.CompletedTask;
 
+    /// <summary>2026-11-26: initialise the rail through its owner under TR-APP-EXCEPTION-001/observe-on-owner.</summary>
     public ListsView(RomMLibraryViewModel host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -215,8 +217,18 @@ public sealed class ListsView : UserControl
 
         _host.PropertyChanged += OnHostChanged;
         SetGrid(false);
-        _ = InitAsync();
+        _ = RunOwnedRailTaskAsync("lists-initialize", InitAsync, message => _status.Text = message,
+            AppExceptionBoundary.Process);
     }
+
+    /// <summary>
+    /// 2026-11-26: TR-APP-EXCEPTION-001/observe-on-owner and
+    /// FR-APP-EXCEPTION-002/recover-safe. Observe a detached rail task. Preserve
+    /// the existing view and report the failed operation without retrying it.
+    /// </summary>
+    internal static Task RunOwnedRailTaskAsync(string boundary, Func<Task> operation,
+        Action<string> showStatus, AppExceptionBoundary reporter) =>
+        reporter.ObserveStoppedAsync(boundary, operation, fault => showStatus($"List operation failed: {fault.Message}"));
 
     private async Task InitAsync()
     {
@@ -308,6 +320,7 @@ public sealed class ListsView : UserControl
         _attachPlay.IsEnabled = can;
     }
 
+    /// <summary>2026-11-26: marshal host changes and observe detached rail refreshes at their owner.</summary>
     private void OnHostChanged(object? sender, PropertyChangedEventArgs e)
     {
         // Do not react to RecentGames: GetListsRailAsync sets it, and that would re-enter
@@ -318,7 +331,8 @@ public sealed class ListsView : UserControl
             if (e.PropertyName is nameof(RomMLibraryViewModel.Collections)
                 or nameof(RomMLibraryViewModel.IsConnected))
             {
-                _ = RefreshRailAsync();
+                _ = RunOwnedRailTaskAsync("lists-refresh", RefreshRailAsync, message => _status.Text = message,
+                    AppExceptionBoundary.Process);
             }
             else if (e.PropertyName == nameof(RomMLibraryViewModel.ListMemberTiles))
             {

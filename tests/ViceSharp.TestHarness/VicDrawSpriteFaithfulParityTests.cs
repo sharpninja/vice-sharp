@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001: FAITHFUL (green-now regression
+/// PLAN-VICEPARITY-001 P0-8: FAITHFUL (green-now regression
 /// lock) parity tests for the VIC-II draw and sprite FRs in
 /// artifacts/vice-parity-requirements/requirements.yaml:
 /// FR-VIC-DRAW-GFX (AC-05, AC-07..AC-13), FR-VIC-DISPLAYMODE (AC-01, AC-02,

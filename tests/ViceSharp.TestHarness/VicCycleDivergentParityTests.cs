@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 slice V1 / TR-PARITY-GATE-001: DIVERGENT (red-now remediation
+/// PLAN-VICEPARITY-001 slice V1: DIVERGENT (red-now remediation
 /// target) parity tests for FR-VIC-CYCLE, FR-VIC-FETCH and FR-VIC-MATRIX-ADDR from
 /// artifacts/vice-parity-requirements/requirements.yaml. One test method per DIVERGENT
 /// acceptance criterion; each method asserts the exact VICE mechanism

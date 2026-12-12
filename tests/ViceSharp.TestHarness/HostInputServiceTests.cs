@@ -244,7 +244,7 @@ public sealed class HostInputServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-INPUT-JOYSTICK-001.
+    /// FR/TR: FR-HOST-004, FR-CIA-004.
     /// Use case: A host service request targeting Joystick1 drives the C64's
     /// CIA1 port B input lines (control port 1) directly.
     /// Acceptance: After SetJoystickStateAsync(Joystick1, $02, fire=true),
@@ -283,7 +283,7 @@ public sealed class HostInputServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-INPUT-JOYSTICK-002.
+    /// FR/TR: FR-HOST-004, FR-INP-002.
     /// Use case: A request targeting PrimaryJoystick routes via the session's
     /// configured PrimaryJoystickPort to the matching CIA1 register.
     /// Acceptance: With PrimaryJoystickPort = Joystick1, asserting state on
@@ -319,7 +319,7 @@ public sealed class HostInputServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-INPUT-JOYSTICK-003.
+    /// FR/TR: FR-HOST-004, FR-INPROC-003.
     /// Use case: When a session has Joystick1/Joystick2 explicit + ports
     /// swapped, only the PrimaryJoystick alias respects the swap; explicit
     /// Joystick1 / Joystick2 requests stay on their physical port.

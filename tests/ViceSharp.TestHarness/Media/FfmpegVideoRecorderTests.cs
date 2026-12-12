@@ -7,7 +7,7 @@ using ViceSharp.Core.Media;
 using Xunit;
 
 /// <summary>
-/// FR-MED-004 / TR-MEDIA-VIDEO-FFMPEG-001: end-to-end proof that the external
+/// FR-MED-004 / TR-MED-FFMPEG-001: end-to-end proof that the external
 /// ffmpeg recorder produces a real, muxed container holding BOTH a video and an
 /// audio stream (x64sc ffmpegexedrv parity). Gated on ffmpeg being installed;
 /// skipped otherwise so the suite stays green on machines without it.
@@ -15,7 +15,7 @@ using Xunit;
 public sealed class FfmpegVideoRecorderTests
 {
     /// <summary>
-    /// FR-MED-004 / TR-MEDIA-VIDEO-FFMPEG-001 / TEST-MEDIA-VIDEO-001.
+    /// FR-MED-004 / TR-MED-FFMPEG-001 / TEST-MEDIA-VIDEO-001.
     /// Use case: a muxed recording must not corrupt emulator audio when ffmpeg has
     /// brief socket back-pressure, while video frames may still drop to keep the
     /// emulator responsive.

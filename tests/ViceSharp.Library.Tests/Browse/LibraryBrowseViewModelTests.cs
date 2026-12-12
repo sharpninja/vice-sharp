@@ -10,7 +10,7 @@ using Xunit;
 namespace ViceSharp.Library.Tests.Browse;
 
 /// <summary>
-/// FR-ROMM-BROWSE/LAUNCH-001. Use case: the browser pages the library, collapses same-name variants,
+/// FR-ROMM-BROWSE-001, FR-ROMM-LAUNCH-001. Use case: the browser pages the library, collapses same-name variants,
 /// jumps by letter, debounces search, re-scopes when the machine changes, and downloads + launches
 /// the selection with a two-phase status.
 /// </summary>

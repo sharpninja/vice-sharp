@@ -7,7 +7,7 @@ using ViceSharp.Protocol;
 using Xunit;
 
 /// <summary>
-/// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+/// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
 /// Unit tests for the Avalonia <see cref="VideoSurface"/> Control covering
 /// the parts of its public/static API that do not require an Avalonia
 /// rendering runtime: dimension constants, type contract, and the
@@ -21,7 +21,7 @@ using Xunit;
 public sealed class VideoSurfaceTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: Host code (gRPC video stream consumers, frame source
     /// wiring) computes buffer sizes from <c>VideoSurface.SourceWidth</c>
     /// to ensure protocol DTOs match what the surface accepts; the
@@ -35,7 +35,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: Host code computes frame-buffer sizes from
     /// <c>VideoSurface.SourceHeight</c> for raster allocation and DTO
     /// payload sizing; the constant must equal the canonical VICE PAL
@@ -49,7 +49,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: Source/host code reasons about expected BGRA payload
     /// size as <c>SourceWidth * SourceHeight * 4</c>; that derived size
     /// must match the IVideoChip frame-buffer size to avoid a copy-size
@@ -67,7 +67,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: The Avalonia host surface is the only video-presenting
     /// Control in the Avalonia project; it must inherit from
     /// Avalonia.Controls.Control so it can be hosted in any Avalonia
@@ -81,7 +81,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: VideoSurface is the leaf renderer for video frames; it
     /// must be sealed so subclasses cannot override the frame-blit path
     /// in a way that bypasses the validation in <see cref="VideoSurface.SetFrame"/>.
@@ -94,7 +94,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: The frame-set API is the only external write path into
     /// the surface's backing bitmap; it must accept a nullable
     /// <see cref="VideoFrameDto"/> so frame-source clients can call it
@@ -127,7 +127,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: VideoFrameDto is the protocol DTO carried over gRPC to
     /// the surface; its Width/Height/Bgra layout is the only contract
     /// SetFrame validates against, so the record's positional layout
@@ -149,7 +149,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: VideoFrameDto must be safely constructible at
     /// VideoSurface.SourceWidth x SourceHeight with a properly sized
     /// BGRA payload; this is the canonical "good" frame the surface
@@ -174,7 +174,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: SetFrame must reject a non-positive width so a zero-sized
     /// canvas cannot reach the blit.
     /// Acceptance: A DTO with Width &lt;= 0 is rejected by
@@ -193,7 +193,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: SetFrame must reject a non-positive height so a zero-sized
     /// canvas cannot reach the blit.
     /// Acceptance: A DTO with Height &lt;= 0 is rejected by
@@ -212,7 +212,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: SetFrame must reject DTOs whose Bgra payload is shorter
     /// than SourceWidth*SourceHeight*4, even if Width/Height look right;
     /// a truncated payload would otherwise produce a buffer underread.
@@ -233,7 +233,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: SetFrame is called with null from the frame-source loop
     /// during startup before the first frame is available; the call must
     /// short-circuit without throwing.
@@ -247,7 +247,7 @@ public sealed class VideoSurfaceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 VideoSurface).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 VideoSurface).
     /// Use case: SetFrame must accept a canonical frame (matching
     /// dimensions and exactly SourceWidth*SourceHeight*4 bytes) and
     /// also a payload that is strictly larger than the minimum (extra

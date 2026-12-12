@@ -4,7 +4,7 @@ using ViceSharp.Core.Vic20;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-CART-001 / AC-CT-07 / TEST-VIC20-CT-07: Mega-Cart ROM bank + NVRAM windows.
+/// FR-VIC20-005 / TEST-VIC20-FLASH-001: Mega-Cart ROM bank + NVRAM windows.
 /// Use case: bank registers select ROM; NVRAM window when enabled (VICE megacart.c).
 /// Acceptance: power-up banks, bank0 preset maps ROM byte, NVRAM write sticks when enabled.
 /// </summary>

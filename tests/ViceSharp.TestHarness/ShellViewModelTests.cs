@@ -236,7 +236,7 @@ public sealed class ShellViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-UIDROP-001, TR: TR-MVVM-001, TEST-UIDROP-001.
+    /// FR: FR-UIDROP-002, TR: TR-MVVM-001, TEST-UIDROP-002.
     /// Use case: Dropping a disk image on the emulator display should attach it
     /// to drive 8 and immediately reset/autostart it.
     /// Acceptance: DropAndStartFileAsync(.d64) attaches Drive8 and invokes the
@@ -265,7 +265,7 @@ public sealed class ShellViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-UIDROP-001, TR: TR-MVVM-001, TEST-UIDROP-001.
+    /// FR: FR-UIDROP-002, TR: TR-MVVM-001, TEST-UIDROP-002.
     /// Use case: Dropping a cartridge should attach the cartridge slot and reset
     /// so the cartridge starts from reset state.
     /// Acceptance: DropAndStartFileAsync(.crt) attaches Cartridge and invokes a
@@ -294,7 +294,7 @@ public sealed class ShellViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-UIDROP-001, TR: TR-MVVM-001, TEST-UIDROP-001.
+    /// FR: FR-CFG-005, TR: TR-MVVM-001, TEST: TEST-UI-001.
     /// Use case: Autoplay (Run 8) returns input focus to the emulated machine.
     /// Acceptance: a successful Drive 8 autostart invokes the emulator focus callback once.
     /// </summary>
@@ -312,7 +312,7 @@ public sealed class ShellViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-UIDROP-001, TR: TR-MVVM-001, TEST-UIDROP-001.
+    /// FR: FR-UIDROP-002, TR: TR-MVVM-001, TEST: TEST-UIDROP-002.
     /// Use case: Unsupported dropped files must not mutate emulator media state.
     /// Acceptance: DropAndStartFileAsync(.txt) returns InvalidArgument and does
     /// not call attach or reset host methods.

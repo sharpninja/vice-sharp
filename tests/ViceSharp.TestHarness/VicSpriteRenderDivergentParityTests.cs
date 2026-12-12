@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 slice V6 / TR-PARITY-GATE-001: DIVERGENT (red-now
+/// PLAN-VICEPARITY-001 slice V6: DIVERGENT (red-now
 /// remediation target) parity tests for FR-VIC-SPRITE-RENDER (AC-01..04,
 /// 09..13), FR-VIC-SPRITE-COLLISION (AC-01, 06..09), and
 /// FR-VIC-SPRITE-PRIORITY (AC-05) from

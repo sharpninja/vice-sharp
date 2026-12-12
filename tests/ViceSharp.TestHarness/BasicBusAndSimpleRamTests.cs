@@ -74,7 +74,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: A bare <see cref="BasicBus"/> with no registered devices
     /// must still satisfy CPU reads without throwing - this is the
     /// "floating bus" condition on real hardware where an unmapped read
@@ -97,7 +97,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: Two address-space handlers occupy disjoint ranges - the
     /// canonical layout where ROM lives at $A000-$BFFF, RAM elsewhere,
     /// I/O at $D000-$DFFF. The bus must dispatch each read / write to
@@ -134,7 +134,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: When two devices both claim the same address - exactly
     /// what happens on the C64 when the VIC-II or CIA I/O page overlays
     /// RAM at $D000-$DFFF - the most recently registered device must
@@ -164,7 +164,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: Peek is the side-effect-free read used by debuggers,
     /// disassemblers, snapshot serializers, and the lockstep validator
     /// when sampling expected state. The bus must dispatch Peek to the
@@ -193,7 +193,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: Removing a cartridge or unmapping the I/O page must
     /// take the device off the bus immediately. After
     /// <see cref="BasicBus.UnregisterDevice"/> the bus must behave as
@@ -260,7 +260,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: A write to an address no device claims is the open-bus
     /// write condition - on real hardware this is harmless. The bus
     /// must swallow the write without throwing so test fixtures and
@@ -289,7 +289,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: <see cref="SimpleRam"/> is the catch-all backing store
     /// used everywhere CPU sanity, lockstep, and ad-hoc machines need
     /// 64KB of plain memory. Every address it sees must round-trip a
@@ -317,7 +317,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: <see cref="SimpleRam.HandlesAddress"/> returns true for
     /// every 16-bit address because RAM is the universal fallback
     /// device. Code that runs <c>foreach (var d in devices) if
@@ -338,7 +338,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: <see cref="SimpleRam.Fill"/> is the test-fixture helper
     /// that floods all 64KB with a single byte - the most common setup
     /// for "memory is in known state X". After Fill every cell must
@@ -364,7 +364,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: <see cref="SimpleRam.Reset"/> is invoked on system
     /// warm-boot. It must restore the C64 power-on memory layout: zero
     /// page / stack zeroed, screen RAM at $0400 filled with the space
@@ -394,7 +394,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: <see cref="SimpleRam"/> wired up behind a
     /// <see cref="BasicBus"/> models the simplest possible C64-style
     /// memory map: every address goes to RAM. End-to-end the bus must
@@ -424,7 +424,7 @@ public sealed class BasicBusAndSimpleRamTests
     }
 
     /// <summary>
-    /// FR/TR: TR-System-Core (BasicBus + SimpleRam).
+    /// FR/TR: TR-SYSTEM-CORE-001 (BasicBus + SimpleRam).
     /// Use case: <see cref="SimpleRam.LoadRom"/> is the path that the
     /// ROM loader uses to drop BASIC, KERNAL, and character ROMs into
     /// place at boot. The data must land contiguously starting at the

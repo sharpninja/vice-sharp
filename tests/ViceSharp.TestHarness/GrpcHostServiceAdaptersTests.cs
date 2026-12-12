@@ -34,7 +34,7 @@ using Xunit;
 public sealed class GrpcHostServiceAdaptersTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A gRPC client calls
     /// <see cref="GrpcEmulatorHostService.CreateSession"/> with a
     /// proto CreateEmulatorSessionRequest. The adapter must translate
@@ -129,7 +129,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: The inner emulator host returns NotFound (the
     /// standard missing-session response). The adapter must surface
     /// the same code and the same message on the gRPC envelope so
@@ -160,7 +160,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: The inner host returns an InvalidArgument status
     /// (e.g. SetLimiterRate with a negative rate). The adapter must
     /// surface that code unchanged.
@@ -188,7 +188,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: An exception raised inside the inner host (e.g. a
     /// bug, a disposed registry, an unexpected null) must surface to
     /// the gRPC caller as-is. The adapters are intentionally not
@@ -213,7 +213,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A gRPC client cancels its call. The
     /// ServerCallContext.CancellationToken must reach the inner host
     /// so co-operative cancellation can short-circuit the work.
@@ -238,7 +238,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client invokes the media-attach RPC carrying a
     /// payload byte array. The adapter must translate the proto
     /// ByteString into a managed byte[] for the inner service, and
@@ -279,7 +279,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client lists media attachments on a session. The
     /// adapter must enumerate every attachment the inner service
     /// returns into the proto repeated field, preserving order.
@@ -313,7 +313,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: The inner video service returns a null frame (e.g.
     /// the session is not yet running). The adapter must convey
     /// "no frame yet" by leaving the proto Frame field null instead
@@ -338,7 +338,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: The inner video service returns a populated frame.
     /// The adapter must copy the BGRA bytes into a ByteString without
     /// truncation or padding.
@@ -369,7 +369,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client posts a SetKeyState request. The adapter
     /// must translate each scalar field (key, isPressed, physicalKey,
     /// text, modifiers) into the protocol record without dropping any
@@ -410,7 +410,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client calls SetJoystickState with a particular
     /// InputPort enum. The adapter must translate the proto enum to
     /// the protocol enum 1:1 (both are int-equivalent enums sharing
@@ -444,7 +444,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client invokes the monitor's ReadMemory RPC. The
     /// adapter must translate (uint address, uint length) from the
     /// proto request into the (int address, int length) protocol
@@ -480,7 +480,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A monitor read-memory call surfaces a FailedPrecondition
     /// status because the session is not paused. The adapter must
     /// surface the same code verbatim.
@@ -513,7 +513,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client captures a snapshot. The adapter must
     /// translate the inner SnapshotDto (format / cycle / payload)
     /// into the proto SnapshotDto, copying the payload bytes through
@@ -545,7 +545,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client starts a capture session. The adapter must
     /// translate the proto CaptureKind into the protocol CaptureKind
     /// enum (same int values) and map the inner CaptureSessionDto
@@ -589,7 +589,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A client requests the settings for a session. The
     /// adapter must translate every SessionSettings sub-record (limiter,
     /// display, input, audio, resources) onto its proto counterpart so
@@ -672,7 +672,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A caller invokes
     /// <see cref="GrpcHostServiceAdapters.AddViceSharpGrpcHost"/> with
     /// a null IServiceCollection (defensive guard against unconfigured
@@ -689,7 +689,7 @@ public sealed class GrpcHostServiceAdaptersTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcAdapters).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcAdapters).
     /// Use case: A caller invokes
     /// <see cref="GrpcHostServiceAdapters.MapViceSharpGrpcHost"/> with
     /// a null endpoint builder (defensive guard).

@@ -31,18 +31,21 @@ public partial class PeripheralCardView : UserControl
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
+    /// <summary>2026-11-27: keep picker and attachment faults with this card's panel owner.</summary>
     private void OnAttach(object? sender, RoutedEventArgs e)
     {
         if (Panel is { } panel && DataContext is AttachSlotViewModel slot)
-            _ = panel.AttachFromPickerAsync(slot);
+            _ = panel.RunOwnedMediaAsync("peripheral-attach", slot, () => panel.AttachFromPickerAsync(slot));
     }
 
+    /// <summary>2026-11-27: keep faults from a detached eject action with its panel owner.</summary>
     private void OnEject(object? sender, RoutedEventArgs e)
     {
         if (Panel is { } panel && DataContext is AttachSlotViewModel slot)
-            _ = panel.EjectAsync(slot);
+            _ = panel.RunOwnedMediaAsync("peripheral-eject", slot, () => panel.EjectAsync(slot));
     }
 
+    /// <summary>2026-11-27: observe file and host faults when attaching a recently selected image.</summary>
     private void OnRecentSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (sender is ComboBox { SelectedItem: string filePath } combo
@@ -50,7 +53,7 @@ public partial class PeripheralCardView : UserControl
             && DataContext is AttachSlotViewModel slot)
         {
             combo.SelectedItem = null;
-            _ = panel.AttachAsync(slot, filePath);
+            _ = panel.RunOwnedMediaAsync("peripheral-recent", slot, () => panel.AttachAsync(slot, filePath));
         }
     }
 }

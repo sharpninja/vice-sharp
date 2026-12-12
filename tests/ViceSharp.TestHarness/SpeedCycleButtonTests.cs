@@ -8,7 +8,7 @@ using ViceSharp.Protocol;
 using Xunit;
 
 /// <summary>
-/// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001 (Limiter speed-cycle button).
+/// FR: FR-UI-002, TR: TR-MVVM-001 (Limiter speed-cycle button).
 /// The Settings Limiter panel gains a speed button next to the Warp toggle.
 /// The button label always shows the speed a click will APPLY: "200%" only
 /// when the limiter is enabled at exactly 100 percent, otherwise "100%"
@@ -21,7 +21,7 @@ using Xunit;
 public sealed class SpeedCycleButtonTests
 {
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001, TEST: TEST-UI-SPEEDCYCLE-01.
+    /// FR: FR-UI-002, TR: TR-MVVM-001, TEST: TEST-UI-SPEEDCYCLE-01.
     /// Use case: the label is derived from limiter state.
     /// Acceptance: enabled at 100 shows "200%"; warp shows "100%"; rates
     /// 150, 251, and 1000 show "100%"; returning to enabled 100 shows
@@ -56,7 +56,7 @@ public sealed class SpeedCycleButtonTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001, TEST: TEST-UI-SPEEDCYCLE-02.
+    /// FR: FR-UI-002, TR: TR-MVVM-001, TEST: TEST-UI-SPEEDCYCLE-02.
     /// Use case: clicking while the button reads "100%" (warp or
     /// fast-forward active) disables warp and sets the limiter to 100, which
     /// re-enables live sound host-side; the label flips to "200%".
@@ -81,7 +81,7 @@ public sealed class SpeedCycleButtonTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001, TEST: TEST-UI-SPEEDCYCLE-03.
+    /// FR: FR-UI-002, TR: TR-MVVM-001, TEST: TEST-UI-SPEEDCYCLE-03.
     /// Use case: clicking while the button reads "200%" (limiter enabled at
     /// 100) moves the limiter to 200 leaving the SID enabled (200 is the
     /// live-audio boundary); the label flips back to "100%".
@@ -103,7 +103,7 @@ public sealed class SpeedCycleButtonTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-AUDIO-SPEED-001, TEST: TEST-UI-SPEEDCYCLE-04.
+    /// FR: FR-UI-002, TR: TR-AUDIO-SPEED-001, TEST: TEST-UI-SPEEDCYCLE-04.
     /// Use case: dragging the Limiter slider must apply the target speed LIVE
     /// (debounced through the rate-only limiter RPC), so the user actually
     /// reaches 50 percent (or any band value) without hunting for the Apply

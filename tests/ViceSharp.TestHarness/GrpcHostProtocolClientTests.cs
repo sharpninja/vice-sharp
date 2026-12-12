@@ -179,7 +179,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: The Avalonia shell constructs a
     /// <see cref="GrpcHostProtocolClient"/> pointed at a running
     /// in-process host and immediately calls <c>GetStatusAsync</c>; the
@@ -234,7 +234,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: Once the client has bootstrapped a session, subsequent
     /// calls must reuse the same session id rather than creating a new
     /// one per call. This prevents leaking emulator sessions on the host.
@@ -260,7 +260,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: Avalonia startup can call the lazy client from status and
     /// frame refresh paths at the same time; those concurrent first-use calls
     /// must not create multiple running emulator sessions.
@@ -295,7 +295,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: When the client is pre-configured with a session id
     /// that does not exist on the host (e.g. stale reconnect), the host's
     /// MissingSessionStatus (RpcStatus.NotFound) must propagate through
@@ -317,7 +317,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: Lifecycle command dispatch (Pause/Resume/Reset) must
     /// route through the client to the gRPC EmulatorHost service and
     /// return the corresponding status. This validates that
@@ -349,7 +349,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: ListMediaAsync routed through the
     /// <see cref="GrpcHostProtocolClient"/> must reach the MediaService
     /// over gRPC and return an Ok status with an attachments collection
@@ -371,7 +371,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: The Avalonia settings panel reads the active session
     /// settings through ListSettingsProfilesAsync and GetSettingsAsync.
     /// Both calls must route through the SettingsService client and
@@ -396,7 +396,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: When the Avalonia UI disposes the protocol client (e.g.
     /// during app shutdown or host reconnect), the underlying gRPC channel
     /// must be released so subsequent calls fail rather than silently
@@ -424,7 +424,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: A cancellation token raised by the Avalonia UI (e.g.
     /// user closes a panel mid-call) must abort the in-flight gRPC call
     /// rather than block waiting for the response. The client must not
@@ -457,7 +457,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: Disposing the client is idempotent and must never throw
     /// even when called twice or when Shutdown on the host side has
     /// already torn down the session. The Dispose contract advertises a
@@ -479,7 +479,7 @@ public sealed class GrpcHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 GrpcHostProtocolClient).
     /// Use case: Constructing the client with a null endpoint is a
     /// programmer-error contract violation; the constructor must surface
     /// the misuse immediately rather than deferring to the first call.

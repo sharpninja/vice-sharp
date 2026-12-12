@@ -9,7 +9,7 @@ using ViceSharp.Core.Media;
 using Xunit;
 
 /// <summary>
-/// FR-MED-003 / TR-MEDIA-SOUND-001: runtime-swappable sound-recording tap.
+/// FR-MED-003 / TR-MED-SOUND-001: runtime-swappable sound-recording tap.
 /// The tap is installed once in the SID -> output path and lets the host
 /// attach/detach a WAV recorder at runtime (StartCapture/StopCapture) without
 /// rebuilding the machine. While idle it is a transparent pass-through; while a

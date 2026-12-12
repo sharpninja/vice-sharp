@@ -39,7 +39,7 @@ public sealed class XboxVideoSurfaceInteropTests
     [Trait("Category", "Xbox")]
     public void VideoSurface_AppliesInverseCompositionScale_ViaSetMatrixTransform()
     {
-        // FIX-XCOMPSCALE-001 (TEST-XVIDEO-SCALE-001): the swap chain is sized in PHYSICAL
+        // FIX-XCOMPSCALE-001: the swap chain is sized in PHYSICAL
         // pixels (panel logical size x CompositionScaleX/Y), so the surface must apply the
         // INVERSE composition scale via IDXGISwapChain2::SetMatrixTransform (dxgi1_3.h vtbl
         // slot 34; DXGI_MATRIX_3X2_F _11=1/scaleX, _22=1/scaleY). Without it XAML composition

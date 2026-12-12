@@ -151,7 +151,7 @@ public sealed class Mos6510BrkTests
     /// value. RTI ignores the B flag in the popped status.
     /// Acceptance: after BRK at $C000 and one RTI, the first resumed
     /// instruction fetch is at $C002, S is $FF, and INX executes.
-    /// 2026-11-23, FR-CPU-001 ac-01 and D6/R18: use the first fetch
+    /// 2026-11-23, FR-MOS6510-ISA-001 ac-01 and D6/R18: use the first fetch
     /// after the unclocked VICE RTI JUMP as the return checkpoint.
     /// </summary>
     [Fact]
@@ -207,7 +207,7 @@ public sealed class Mos6510BrkTests
     }
 
     /// <summary>
-    /// FR-CPU-001, 2026-11-23, D6/R18. Observe the target's first
+    /// FR-MOS6510-ISA-001, 2026-11-23, D6/R18. Observe the target's first
     /// CPU-visible fetch after an unclocked return JUMP.
     /// </summary>
     private static void StepUntilPcIsVisible(Mos6502 cpu, ushort targetPc, int maxTicks)

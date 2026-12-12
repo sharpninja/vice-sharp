@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-SNAP-001 / AC-SN-*: real managed state capture/restore and short
+/// AC-SN-*: real managed state capture/restore and short
 /// resume lockstep (not theater inventory).
 /// </summary>
 [Collection("NativeVice")]

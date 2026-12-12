@@ -4,6 +4,7 @@ using global::Android.Content.PM;
 using global::Android.OS;
 using global::Avalonia;
 using global::Avalonia.Android;
+using ViceSharp.Abstractions;
 using SharedApp = global::ViceSharp.Avalonia.App;
 
 namespace ViceSharp.Host.AndroidHost;
@@ -25,9 +26,11 @@ namespace ViceSharp.Host.AndroidHost;
         | ConfigChanges.Density)]
 public sealed class MainActivity : AvaloniaMainActivity
 {
+    /// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage for Android activity startup.</summary>
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        base.OnCreate(savedInstanceState);
+        AppExceptionBoundary.Process.InstallProcessObservers();
+        AppExceptionBoundary.Process.Run("android-entry", () => base.OnCreate(savedInstanceState));
     }
 }
 
@@ -48,10 +51,12 @@ public sealed class MainApplication : AvaloniaAndroidApplication<SharedApp>
     {
     }
 
+    /// <summary>2026-11-26: TR-APP-EXCEPTION-001 registration-lifecycle for Android application bootstrap.</summary>
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
-        return base.CustomizeAppBuilder(builder)
-            .WithInterFont();
+        AppExceptionBoundary.Process.InstallProcessObservers();
+        return AppExceptionBoundary.Process.Run("android-entry",
+            () => base.CustomizeAppBuilder(builder).WithInterFont());
     }
 }
 #endif

@@ -8,7 +8,7 @@ namespace ViceSharp.Monitor;
 /// VICE's mnemonics - so disassembly never desyncs on absolute-mode stores
 /// (<c>STA $D012</c>) or illegal opcodes that real C64 demo code is full of.
 ///
-/// FR/TR: FR-MONITOR-DISASM-001 / TR-MONITOR-DISASM-001.
+/// FR: FR-MON-001.
 /// </summary>
 public static class Mos6502Disassembler
 {

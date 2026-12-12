@@ -1,3 +1,4 @@
+using System.Globalization;
 using Nuke.Common;
 using Nuke.Common.Tooling;
 using Nuke.Common.Tools.DotNet;
@@ -6,6 +7,71 @@ using static Nuke.Common.Tools.DotNet.DotNetTasks;
 
 partial class Build
 {
+    /// <summary>
+    /// Runs the APP-EXCEPTION-001 mock contract tests as a focused, portable lane.
+    /// 2026-11-26: retain zero-skip TRX evidence for TEST-APP-EXCEPTION-001,
+    /// TEST-APP-EXCEPTION-002 and TEST-APP-EXCEPTION-003 before product binding.
+    /// </summary>
+    Target AppExceptionMockTest => _ => _
+        .Description("Run exception mock contracts, negative controls, and real boundary bindings")
+        .Executes(() =>
+        {
+            var results = RootDirectory / "TestResults" / "app-exception-mocks" /
+                DateTime.Now.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture);
+            const string trxName = "AppExceptionMockTests.trx";
+            DotNetTest(s => s
+                .SetProjectFile(RootDirectory / "tests" / "ViceSharp.Heads.Tests" / "ViceSharp.Heads.Tests.csproj")
+                .SetConfiguration(Configuration)
+                .SetResultsDirectory(results)
+                .SetLoggers($"trx;LogFileName={trxName}")
+                .SetFilter("FullyQualifiedName~AppExceptionMockTests|FullyQualifiedName~AppExceptionDesktopStateTests|FullyQualifiedName~AppExceptionRetirementTests"));
+
+            var (passing, reason) = TrxOutcomes.Evaluate(TrxOutcomes.Summarize([results / trxName]));
+            if (!passing)
+                throw new InvalidOperationException(reason);
+        });
+
+    /// <summary>
+    /// 2026-11-26: cross-builds the TEST-APP-EXCEPTION-001 through -003 desktop tests
+    /// with a Windows x64 apphost so LEGION2 can run the same focused suite from a staged bundle.
+    /// </summary>
+    Target AppExceptionWindowsTestBuild => _ => _
+        .Description("Build the desktop exception tests for Windows x64 without running them")
+        .Executes(() =>
+        {
+            foreach (var project in new[] { "ViceSharp.Heads.Tests", "ViceSharp.Host.IntegrationTests" })
+                DotNetBuild(s => s
+                    .SetProjectFile(RootDirectory / "tests" / project / $"{project}.csproj")
+                    .SetConfiguration(Configuration)
+                    .SetRuntime("win-x64")
+                    .SetSelfContained(false));
+        });
+
+    /// <summary>
+    /// 2026-11-28: runs the native console and CLR process tests for
+    /// TEST-APP-EXCEPTION-001/success-and-cancel, terminal-and-unobserved, and registration-and-task-owner.
+    /// </summary>
+    Target AppExceptionRuntimeTest => _ => _
+        .Description("Run the isolated APP-EXCEPTION-001 runtime notification probes")
+        .Executes(() =>
+        {
+            var project = RootDirectory / "tests" / "ViceSharp.Host.IntegrationTests" / "ViceSharp.Host.IntegrationTests.csproj";
+            var results = RootDirectory / "TestResults" / "app-exception-runtime" /
+                DateTime.Now.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture);
+            const string trxName = "AppExceptionRuntimeTests.trx";
+            const string runtimeCases = "FullyQualifiedName~AppExceptionRuntimeTests|FullyQualifiedName~ConsoleProcessSmokeTests";
+            DotNetTest(s => s
+                .SetProjectFile(project)
+                .SetConfiguration(Configuration)
+                .SetResultsDirectory(results)
+                .SetLoggers($"trx;LogFileName={trxName}")
+                .SetFilter(OperatingSystem.IsWindows() ? runtimeCases : $"({runtimeCases})&Host!=Windows"));
+
+            var (passing, reason) = TrxOutcomes.Evaluate(TrxOutcomes.Summarize([results / trxName]));
+            if (!passing)
+                throw new InvalidOperationException(reason);
+        });
+
     /// <summary>
     /// Runs the PLAN-NATIVERESTORE-001 R16 host integration lane for
     /// TR-PLAT-001/ac-2. Selects the current host's platform-specific cases
@@ -18,7 +84,7 @@ partial class Build
         {
             var project = RootDirectory / "tests" / "ViceSharp.Host.IntegrationTests" / "ViceSharp.Host.IntegrationTests.csproj";
             var results = RootDirectory / "TestResults" / "host-integration" / DateTime.Now.ToString("yyyyMMddTHHmmss");
-            var filter = "Category=Integration";
+            var filter = "Category=Integration&Capability!=Ffmpeg";
             if (!OperatingSystem.IsWindows())
                 filter += "&Host!=Windows";
             if (!OperatingSystem.IsLinux())

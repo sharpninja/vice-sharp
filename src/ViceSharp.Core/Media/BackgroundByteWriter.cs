@@ -4,6 +4,7 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Threading;
+using ViceSharp.Abstractions;
 
 /// <summary>
 /// FR-MED-004 (review finding: blocking socket/file I/O on the emulation worker).
@@ -75,6 +76,11 @@ public sealed class BackgroundByteWriter : IDisposable
     public long DroppedCount => Interlocked.Read(ref _droppedCount);
 
     /// <summary>
+    /// 2026-11-29: TR-APP-EXCEPTION-002/secondary-faults lets the recorder verify worker exit after disposal.
+    /// </summary>
+    internal bool IsWorkerAlive => _worker.IsAlive;
+
+    /// <summary>
     /// Copies <paramref name="data"/> into a pooled buffer and enqueues it for the
     /// background writer. With the default policy this blocks when the queue is full
     /// (back-pressure); with <c>dropWhenFull</c> it drops the overflow (counted in
@@ -119,6 +125,7 @@ public sealed class BackgroundByteWriter : IDisposable
         }
     }
 
+    /// <summary>2026-11-26: FR-APP-EXCEPTION-003 record-exception-and-context for contained writer faults.</summary>
     private void Run()
     {
         try
@@ -137,6 +144,7 @@ public sealed class BackgroundByteWriter : IDisposable
                 {
                     FaultException ??= ex;
                     _faulted = true;
+                    AppExceptionBoundary.Process.ReportStopped("capture-worker", ex);
                 }
                 finally
                 {
@@ -144,9 +152,11 @@ public sealed class BackgroundByteWriter : IDisposable
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            FaultException ??= ex;
             _faulted = true;
+            AppExceptionBoundary.Process.ReportStopped("capture-worker", ex);
         }
     }
 

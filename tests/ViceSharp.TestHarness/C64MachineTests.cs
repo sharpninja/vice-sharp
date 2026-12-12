@@ -194,7 +194,7 @@ public sealed class C64MachineTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: <c>StepInstruction</c> must advance the machine clock
     /// past a single master cycle (a real instruction takes multiple
     /// master cycles to complete).

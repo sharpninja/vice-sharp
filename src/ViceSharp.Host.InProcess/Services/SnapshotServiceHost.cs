@@ -15,6 +15,11 @@ namespace ViceSharp.Host.Services;
 /// architectures with no I/O window) keep the v1 runtime snapshot, where the replay
 /// is exact.
 /// </summary>
+/// <summary>
+/// Handles snapshot requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class SnapshotServiceHost : ISnapshotService
 {
     /// <summary>The v1 runtime-snapshot format id (non-C64 machines; refused on a C64).</summary>
@@ -42,6 +47,9 @@ public sealed class SnapshotServiceHost : ISnapshotService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new CaptureSnapshotResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             if (MachineSnapshotStager.CanSnapshot(session.Machine))
             {
                 var hasClock = session.Machine.Clock is SystemClock;
@@ -73,6 +81,9 @@ public sealed class SnapshotServiceHost : ISnapshotService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new RestoreSnapshotResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var isC64 = MachineSnapshotStager.CanSnapshot(session.Machine);
 
             var hasClock = string.Equals(request.Snapshot.Format, MachineSnapshotStager.FormatV3, StringComparison.Ordinal);

@@ -5,7 +5,7 @@ using Xunit;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// FR/TR/TEST: FR-VIC-CYCLE / TR-LOCKSTEP-VSF-001 / TEST-RUNLOG-PARITY-001.
+/// FR/TR: FR-VIC-CYCLE / TR-LOCKSTEP-VSF-001.
 ///
 /// Managed snapshot-resume CPU state: the managed Mos6502 must accept the .vsf
 /// MAINCPU register file mid-run and resume with VICE's x64sc semantics. The
@@ -20,7 +20,7 @@ namespace ViceSharp.TestHarness;
 public sealed class SnapshotResumeCpuStateTests
 {
     /// <summary>
-    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RUNLOG-PARITY-001.
+    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001.
     /// Use case: LockstepValidator.StageManagedFromNative resumes the managed C64
     /// from a .vsf that VICE wrote inside a raster-poll loop (the READY fixture
     /// stops at "$5766: CMP $D012 / $5769: BNE $5766" with PC=$5769). The managed

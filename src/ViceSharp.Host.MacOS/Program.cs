@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using ViceSharp.Abstractions;
 using AvaloniaApp = ViceSharp.Avalonia.App;
 
 namespace ViceSharp.Host.MacOS;
@@ -14,9 +15,13 @@ namespace ViceSharp.Host.MacOS;
 /// </summary>
 public static class Program
 {
+    /// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage for macOS bootstrap.</summary>
     [STAThread]
-    public static void Main(string[] args) =>
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        AppExceptionBoundary.Process.InstallProcessObservers();
+        AppExceptionBoundary.Process.Run("mac-entry", () => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args));
+    }
 
     /// <summary>
     /// Configures the Avalonia AppBuilder. Kept public + static so the

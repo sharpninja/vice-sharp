@@ -4,7 +4,7 @@ using ViceSharp.Core.FlashCarts;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-CART-001 / AC-CT-05 / TEST-VIC20-CT-05: FE3 flash040 TYPE_B erase
+/// FR-VIC20-005 / TR-VIC20-FLASH-001 / TEST-VIC20-FLASH-001: FE3 flash040 TYPE_B erase
 /// latency and status timing match VICE flash040core.c (AM29F040B).
 /// Use case: chip erase stays in CHIP_ERASE for erase_chip_cycles; sector erase
 /// uses erase_sector_timeout_cycles then erase_sector_cycles per sector.

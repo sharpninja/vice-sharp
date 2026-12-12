@@ -215,7 +215,7 @@ public sealed class SessionPersistence
     }
 
     private static string DefaultDirectory()
-        => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vice");
+        => DesktopStatePaths.Current.SettingsDirectory;
 
     private static string ReadString(Dictionary<string, string> map, string key, string fallback)
         => map.TryGetValue(key, out var value) && value.Length > 0 ? value : fallback;

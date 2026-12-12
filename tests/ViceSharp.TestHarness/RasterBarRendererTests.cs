@@ -11,7 +11,7 @@ using Xunit;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// FR/TR/TEST: FR-VIC-004 / TR-VIC-EDGE-003 / TEST-VICRENDER-001 (PLAN-VICRENDER-001).
+/// FR/TR: FR-VIC-004 / TR-VIC-EDGE-003 (PLAN-VICRENDER-001).
 ///
 /// Cycle-stable raster bars: the demo rewrites $D020 mid-scanline so a single line shows
 /// more than one border colour. The renderer used to sample $D020 once per line (at
@@ -35,7 +35,7 @@ public sealed class RasterBarRendererTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003, TEST: TEST-VICRENDER-001 (PLAN-VICRENDER-001).
+    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003 (PLAN-VICRENDER-001).
     /// Use case: the demo rewrites $D020 mid-scanline so a single border line shows two
     /// colours; the old renderer sampled $D020 once per line at line-wrap and filled the
     /// whole scanline with the last colour, collapsing the bars.
@@ -91,7 +91,7 @@ public sealed class RasterBarRendererTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003, TEST: TEST-VICRENDER-001 (PLAN-VICRENDER-001).
+    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003 (PLAN-VICRENDER-001).
     /// Use case: regression guard for the common case - a border line with no mid-line
     /// $D020 change must still render as one solid colour after the per-cycle border
     /// colour fix (the fast path must be unaffected).
@@ -133,7 +133,7 @@ public sealed class RasterBarRendererTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003, TEST: TEST-VICRENDER-001 (PLAN-VICRENDER-001).
+    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003 (PLAN-VICRENDER-001).
     /// Use case: the actual bug - a $D020 write near the END of a scanline (the
     /// cycle-stable raster handler writes ahead of the beam) must colour the NEXT
     /// scanline, not the current one. The old renderer sampled $D020 once at line-wrap
@@ -193,7 +193,7 @@ public sealed class RasterBarRendererTests
     ];
 
     /// <summary>
-    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003, TEST: TEST-VICRENDER-001 (PLAN-VICRENDER-001).
+    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003 (PLAN-VICRENDER-001).
     /// Use case: demo-level diagnostic (snapshot-gated) - resume the staged
     /// Pieces-of-Light .vsf, capture VICE's per-line border colour across the bar region
     /// (lines 212-246), inject the same t0 into the managed core, run the same span, and
@@ -287,7 +287,7 @@ public sealed class RasterBarRendererTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003, TEST: TEST-VICRENDER-001 (PLAN-VICRENDER-001).
+    /// FR: FR-VIC-004, TR: TR-VIC-EDGE-003 (PLAN-VICRENDER-001).
     /// Use case: EMPIRICAL, non-lossy end-to-end proof (snapshot-gated) - capture VICE's
     /// real per-cycle $D020 timeline for one frame of the live Pieces-of-Light bar
     /// segment from the resumed .vsf, then replay that exact timeline into a fresh

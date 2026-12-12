@@ -7,6 +7,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles media requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class MediaServiceHost : IMediaService
 {
     private readonly EmulatorRuntimeRegistry _registry;
@@ -39,6 +44,9 @@ public sealed class MediaServiceHost : IMediaService
         var payload = File.ReadAllBytes(mediaPath);
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new AttachMediaResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var validationError = ValidateMedia(
                 session,
                 request.Slot,
@@ -84,6 +92,9 @@ public sealed class MediaServiceHost : IMediaService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new DetachMediaResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             if (!session.MediaAttachments.TryGetValue(request.Slot, out var attachment))
                 return ValueTask.FromResult(new DetachMediaResponse(RpcStatus.NotFound($"Media slot '{request.Slot}' is empty."), null));
 
@@ -117,6 +128,9 @@ public sealed class MediaServiceHost : IMediaService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new ListMediaResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), Array.Empty<MediaAttachmentDto>()));
+
             var attachments = session.MediaAttachments
                 .OrderBy(pair => pair.Key)
                 .Select(pair => pair.Value)

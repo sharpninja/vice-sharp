@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// FR: FR-Audio-SID, TR: TR-AUDIO-SPEED-001. VICE ties sound to the limiter's
+/// FR: FR-Audio-SID, TR: TR-SID-RESAMPLE-001. VICE ties sound to the limiter's
 /// relative speed: sound_set_relative_speed (vice sound.c:1799-1817) tracks
 /// vsync's speed percent and re-inits the SID, whose sample step becomes
 /// clkstep = speed_percent/100 * cycles_per_sec / sample_rate (sound.c:1067,
@@ -55,7 +55,7 @@ public sealed class SidRelativeSpeedTests
     }
 
     /// <summary>
-    /// FR: FR-Audio-SID, TR: TR-AUDIO-SPEED-001, TEST: TEST-AUDIO-SPEED-01.
+    /// FR: FR-Audio-SID, TR: TR-SID-RESAMPLE-001, TEST: TEST-AUDIO-SPEED-01.
     /// Use case: one emulated second at 100 percent produces the device rate
     /// in samples; at 200 percent half of it (device drains the same 44100
     /// per wall second, so emulation runs twice as fast); at 50 percent

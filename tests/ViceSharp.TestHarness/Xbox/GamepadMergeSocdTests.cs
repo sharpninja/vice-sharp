@@ -38,7 +38,7 @@ public sealed class GamepadMergeSocdTests
         new(lx, ly, rx, ry, 0.0, 0.0, buttons, 0UL);
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// D-pad + left-stick merge guard.
     /// Use case: the D-pad must OR-merge into the left-stick target on JOY2 so a
     /// player can push the stick right and tap D-pad up for a diagonal, and the
@@ -59,7 +59,7 @@ public sealed class GamepadMergeSocdTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// right-stick routing guard.
     /// Use case: the right stick drives the secondary port (JOY1) only and never
     /// bleeds into the left-stick/D-pad primary port.
@@ -79,7 +79,7 @@ public sealed class GamepadMergeSocdTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// fire-routing guard.
     /// Use case: A must fire the primary port (JOY2) and B the secondary port
     /// (JOY1), each independently, so a player can fire on both ports at once.
@@ -109,7 +109,7 @@ public sealed class GamepadMergeSocdTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// SOCD Up/Down guard.
     /// Use case: the D-pad can create an opposing bit against the stick (stick up
     /// while D-pad down); SOCD-Neutral must run AFTER the merge and clear both, so
@@ -130,7 +130,7 @@ public sealed class GamepadMergeSocdTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// SOCD Left/Right guard.
     /// Use case: same opposing-pair rule on the horizontal axis - stick left while
     /// D-pad right must resolve to neither, not to a jittering left-or-right.
@@ -150,7 +150,7 @@ public sealed class GamepadMergeSocdTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// determinism guard.
     /// Use case: identical (reading, config, prior) MUST yield an identical output
     /// tuple on every call so lockstep replay and snapshot comparison stay
@@ -173,7 +173,7 @@ public sealed class GamepadMergeSocdTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-003
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// no-static-state guard.
     /// Use case: the mapper must hold NO static mutable state (the hysteresis latch
     /// is threaded as a parameter, not a field) so it is thread-safe and

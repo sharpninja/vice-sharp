@@ -5,6 +5,11 @@ using ViceSharp.Core.Input;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles input requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class InputServiceHost : IInputService
 {
     private readonly EmulatorRuntimeRegistry _registry;
@@ -29,14 +34,25 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var appliedToRuntime = ApplyKeyStateToRuntime(session, request.Key, request.IsPressed);
-            session.KeyStates[request.Key] = new KeyStateDto(
+            var key = new KeyStateDto(
                 request.Key,
                 request.IsPressed,
                 appliedToRuntime,
                 request.PhysicalKey,
                 request.Text,
                 request.Modifiers);
+            lock (session.InputCommitSyncRoot)
+            {
+                if (session.IsFaultDetached)
+                    return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
+                session.KeyStates[request.Key] = key;
+            }
+
             return ValueTask.FromResult(new InputCommandResponse(RpcStatus.Ok(), HostProtocolMapper.ToInputStateDto(session)));
         }
     }
@@ -61,7 +77,13 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
+
             ApplyRestoreStateToRuntime(session, pressed);
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
+
             return ValueTask.FromResult(new InputCommandResponse(RpcStatus.Ok(), HostProtocolMapper.ToInputStateDto(session)));
         }
     }
@@ -80,8 +102,18 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var appliedToRuntime = ApplyJoystickStateToRuntime(session, request.Port, request.DirectionMask, request.FireButton);
-            session.JoystickStates[request.Port] = new JoystickStateDto(request.DirectionMask, request.FireButton, appliedToRuntime);
+            lock (session.InputCommitSyncRoot)
+            {
+                if (session.IsFaultDetached)
+                    return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
+                session.JoystickStates[request.Port] = new JoystickStateDto(request.DirectionMask, request.FireButton, appliedToRuntime);
+            }
+
             return ValueTask.FromResult(new InputCommandResponse(RpcStatus.Ok(), HostProtocolMapper.ToInputStateDto(session)));
         }
     }
@@ -97,6 +129,9 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new GetInputStateResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             return ValueTask.FromResult(new GetInputStateResponse(RpcStatus.Ok(), HostProtocolMapper.ToInputStateDto(session)));
         }
     }
@@ -112,6 +147,9 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new ListKeyboardMapsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
+
             var maps = EnumerateKeyboardMaps(session.SelectedKeyboardMapId)
                 .ToArray();
             session.SelectedKeyboardMap ??= maps.FirstOrDefault(map => map.IsSelected) ?? maps.FirstOrDefault();
@@ -136,6 +174,9 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new KeyboardMapResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var selected = request.Payload is { Length: > 0 }
                 ? CreateCustomKeyboardMapDto(request)
                 : EnumerateKeyboardMaps(request.KeyboardMapId).FirstOrDefault(map => string.Equals(map.Id, request.KeyboardMapId, StringComparison.OrdinalIgnoreCase));
@@ -174,13 +215,13 @@ public sealed class InputServiceHost : IInputService
         if (wasPressed == isPressed)
             return true;
 
-        return keyboardInput.SetKeyState(key, isPressed);
+        return keyboardInput.SetKeyState(key, isPressed, session.TryCommitInput);
     }
 
     private static bool ApplyRestoreStateToRuntime(EmulatorRuntimeSession session, bool pressed)
     {
         var keyboardInput = session.Machine.Devices.All.OfType<IMachineKeyboardInput>().FirstOrDefault();
-        return keyboardInput is not null && keyboardInput.SetRestoreState(pressed);
+        return keyboardInput is not null && keyboardInput.SetRestoreState(pressed, session.TryCommitInput);
     }
 
     private static bool ApplyJoystickStateToRuntime(
@@ -194,7 +235,7 @@ public sealed class InputServiceHost : IInputService
             return false;
 
         var controlPort = ToRuntimeControlPort(ResolveRuntimeJoystickPort(session, port));
-        return controlPort != 0 && joystickInput.SetJoystickState(controlPort, directionMask, fireButton);
+        return controlPort != 0 && joystickInput.SetJoystickState(controlPort, directionMask, fireButton, session.TryCommitInput);
     }
 
     private static bool IsJoystickInputPort(InputPort port)

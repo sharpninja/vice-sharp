@@ -6,14 +6,14 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// FR-CPU-004 acceptance tests for the 6510 port at $0000/$0001.
+/// FR-MOS6510-PORT-001 acceptance tests for the 6510 port at $0000/$0001.
 /// Iteration 0. These tests name the requirement under tests/ and assert
 /// the criteria already written in the requirement. They do not add criteria.
 /// </summary>
 public sealed class FrCpu004AcceptanceTests
 {
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Address $0000 is the data direction register. A bit written
     /// as 1 makes the matching $0001 bit an output. VICE stores the whole
     /// byte, including bits 6 and 7.
@@ -39,7 +39,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bits 0-2 of $0001 are LORAM, HIRAM, and CHAREN. Changing
     /// them changes PLA banking for the next CPU read, with no extra delay.
     /// Acceptance: Clearing LORAM makes $A000 read the RAM written under
@@ -65,7 +65,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: The written criterion names bit 3. VICE c64pla.c drives
     /// the cassette motor from bit 5: tapeport_set_motor runs when
     /// ((dir &amp; data) &amp; 0x20) changes, and the motor is on when that
@@ -90,7 +90,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bit 4 reads the cassette switch sense and is active low.
     /// Acceptance: With bit 4 configured as an input, PLAY pressed makes
     /// $0001 bit 4 read 0. PLAY released makes bit 4 read 1.
@@ -113,7 +113,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bit 5 is unused on the C64. As an input it reads the
     /// external pull-up, not the data latch.
     /// Acceptance: After DDR bit 5 is cleared, writing the data latch does
@@ -132,7 +132,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: When a port bit changes from output to input, the pin
     /// keeps the level it was driving and decays toward the pull-up over
     /// approximately 350 microseconds.
@@ -156,7 +156,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bits 6 and 7 float. When either bit changes from output
     /// to input it keeps the level it was driving, then discharges.
     /// Acceptance: Bit 6 driven high still reads 1 on the first sample
@@ -183,7 +183,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: The processor port is what the CPU sees at $0000 and $0001.
     /// The address decoder must not return the RAM byte underneath.
     /// Acceptance: After the RAM byte at $0000 is changed without a port

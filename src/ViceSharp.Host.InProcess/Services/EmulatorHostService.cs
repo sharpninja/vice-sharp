@@ -7,6 +7,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles emulator requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class EmulatorHostService : IEmulatorHost
 {
     private readonly EmulatorRuntimeRegistry _registry;
@@ -68,6 +73,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new GetEmulatorStatusResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             return ValueTask.FromResult(new GetEmulatorStatusResponse(RpcStatus.Ok(), HostProtocolMapper.ToStatusDto(session)));
         }
     }
@@ -119,6 +127,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             return ValueTask.FromResult(ExecuteResetAndAutostartDrive8(session));
         }
     }
@@ -182,6 +193,14 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new LoadProgramResponse(
+                    HostProtocolMapper.MissingSessionStatus(request.SessionId),
+                    0,
+                    0,
+                    false,
+                    null));
+
             var result = PrgMemoryLoader.Load(session.Machine.Bus, prg);
             if (!result.Success)
             {
@@ -216,6 +235,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             if (request.Kind == ResetKind.ResetAndAutostartDrive8)
             {
                 return ValueTask.FromResult(ExecuteResetAndAutostartDrive8(session));
@@ -253,6 +275,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             for (var i = 0; i < request.CycleCount; i++)
                 session.Machine.Clock.Step();
 
@@ -278,6 +303,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             for (var frame = 0; frame < request.FrameCount; frame++)
             {
                 session.Machine.RunFrame();
@@ -307,6 +335,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             return ValueTask.FromResult(new EmulatorCommandResponse(
                 RpcStatus.NotImplemented("Reverse cycle stepping requires bounded execution history and is not available yet."),
                 HostProtocolMapper.ToStatusDto(session)));
@@ -331,6 +362,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             return ValueTask.FromResult(new EmulatorCommandResponse(
                 RpcStatus.NotImplemented("Reverse frame stepping requires bounded execution history and is not available yet."),
                 HostProtocolMapper.ToStatusDto(session)));
@@ -357,6 +391,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             if (request.LimiterRatePercent == 0)
             {
                 var preservedRate = session.LimiterRatePercent > 0 ? session.LimiterRatePercent : 100;
@@ -382,6 +419,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             session.RunState = EmulatorRunState.Stopped;
             session.PowerState = "Off";
         }
@@ -406,6 +446,9 @@ public sealed class EmulatorHostService : IEmulatorHost
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new EmulatorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             session.PowerState = "On";
             session.RunState = runState;
             if (runState == EmulatorRunState.Running)

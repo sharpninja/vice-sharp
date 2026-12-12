@@ -30,7 +30,7 @@ public sealed class FrMem006AcceptanceTests
 
     /// <summary>
     /// FR: FR-MEM-006.
-    /// Use case: $0000 and $0001 are the 6510 port, per FR-CPU-004, not the
+    /// Use case: $0000 and $0001 are the 6510 port, per FR-MOS6510-PORT-001, not the
     /// RAM bytes at those addresses.
     /// Acceptance: Changing only the RAM byte at $0001 leaves the bus read
     /// equal to the processor port.

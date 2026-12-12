@@ -125,7 +125,7 @@ public sealed class EmulationPumpService : IHostedService, IDisposable
 
         _running = true;
         _gate.Start();
-        _workerThread = new Thread(Loop)
+        _workerThread = new Thread(() => AppExceptionBoundary.Process.Run("emulation-worker", Loop))
         {
             IsBackground = true,
             Name = "ViceSharp.Emulation.Pump",

@@ -250,37 +250,30 @@ public sealed class VideoSurface : Control
     /// </summary>
     public bool UpdateFrom(ILocalVideoFrameSource source, string sessionId)
     {
-        try
+        var packed = EnsurePackedScratch(_pixelWidth * _pixelHeight * 4);
+        if (!source.TryCopyFrameInto(sessionId, packed, out var width, out var height, out _))
         {
-            var packed = EnsurePackedScratch(_pixelWidth * _pixelHeight * 4);
-            if (!source.TryCopyFrameInto(sessionId, packed, out var width, out var height, out _))
-            {
-                if (!source.TryGetFrameGeometry(sessionId, out _, out _, out var bytes) || bytes <= 0)
-                    return false;
-                packed = EnsurePackedScratch(bytes);
-                if (!source.TryCopyFrameInto(sessionId, packed, out width, out height, out _))
-                    return false;
-            }
-
-            if (width <= 0 || height <= 0)
+            if (!source.TryGetFrameGeometry(sessionId, out _, out _, out var bytes) || bytes <= 0)
                 return false;
-
-            EnsureBitmap(width, height);
-            using var fb = _bitmap.Lock();
-            unsafe
-            {
-                var destLen = fb.RowBytes * height;
-                var dest = new Span<byte>((void*)fb.Address, destLen);
-                BlitPackedBgra(packed.AsSpan(0, width * height * 4), width, height, dest, fb.RowBytes);
-            }
-
-            InvalidateVisual();
-            return true;
+            packed = EnsurePackedScratch(bytes);
+            if (!source.TryCopyFrameInto(sessionId, packed, out width, out height, out _))
+                return false;
         }
-        catch
-        {
+
+        if (width <= 0 || height <= 0)
             return false;
+
+        EnsureBitmap(width, height);
+        using var fb = _bitmap.Lock();
+        unsafe
+        {
+            var destLen = fb.RowBytes * height;
+            var dest = new Span<byte>((void*)fb.Address, destLen);
+            BlitPackedBgra(packed.AsSpan(0, width * height * 4), width, height, dest, fb.RowBytes);
         }
+
+        InvalidateVisual();
+        return true;
     }
 
     private byte[] EnsurePackedScratch(int byteLength)
@@ -297,23 +290,16 @@ public sealed class VideoSurface : Control
         if (!IsValidFrame(frame))
             return;
 
-        try
+        EnsureBitmap(frame!.Width, frame.Height);
+        using var fb = _bitmap.Lock();
+        unsafe
         {
-            EnsureBitmap(frame!.Width, frame.Height);
-            using var fb = _bitmap.Lock();
-            unsafe
-            {
-                var destLen = fb.RowBytes * frame.Height;
-                var dest = new Span<byte>((void*)fb.Address, destLen);
-                BlitPackedBgra(frame.Bgra, frame.Width, frame.Height, dest, fb.RowBytes);
-            }
+            var destLen = fb.RowBytes * frame.Height;
+            var dest = new Span<byte>((void*)fb.Address, destLen);
+            BlitPackedBgra(frame.Bgra, frame.Width, frame.Height, dest, fb.RowBytes);
+        }
 
-            InvalidateVisual();
-        }
-        catch
-        {
-            // Ignore errors
-        }
+        InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)

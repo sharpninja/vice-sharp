@@ -21,7 +21,7 @@ public sealed class MainWindowMenuTests
     }
 
     /// <summary>
-    /// FR-CAPVID-001 / TR-UIHOTKEY-001 / TEST-UIHOTKEY-001.
+    /// FR-MED-004 / TR-UI-HOTKEY-001 / TEST-UIHOTKEY-001.
     /// Use case: the default muxed video recording toggle must be reachable
     /// without opening the Snapshot menu.
     /// Acceptance: the MP4 + sound menu item exposes Ctrl+Shift+R and still

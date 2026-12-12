@@ -111,7 +111,7 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// 2026-11-23, FR-CPU-003, TR-CYCLE-001, TEST-CPU-001 ac-11.
+    /// 2026-11-23, FR-MOS6510-INTERRUPT-001, TR-CYCLE-001, TEST-CPU-001 ac-11.
     /// Use case: Execute an RTI-only NMI handler and compare the two observed
     /// instruction boundaries to the source-derived x64sc checkpoints.
     /// Acceptance: The handler starts at PC $0800 and S $FC. After RTI,
@@ -144,7 +144,7 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// 2026-11-23, FR-CPU-003, TR-CYCLE-001, TEST-CPU-001 ac-11.
+    /// 2026-11-23, FR-MOS6510-INTERRUPT-001, TR-CYCLE-001, TEST-CPU-001 ac-11.
     /// Use case: Calibrate the measured NMI/RTI checkpoints against the pinned
     /// x64sc NMI dispatch and RTI stack operations before binding to the CPU.
     /// Acceptance: Independent correct checkpoints are accepted. An incorrect

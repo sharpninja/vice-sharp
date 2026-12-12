@@ -7,7 +7,7 @@ using Xunit;
 /// <summary>
 /// PLATFORM-CROSS-001 Phase 1: UWP Xbox host shell scaffold.
 ///
-/// FR: FR-Host-UI-Boundary, TR: TR-Host-Status (cross-platform host parity).
+/// FR: FR-UI-001, TR: TR-HOST-STATUS-001 (cross-platform host parity).
 /// Use case: ViceSharp must be able to ship a UWP-style Xbox host shell that
 /// reuses the existing Avalonia host plus the in-process gRPC host
 /// composition. The shell project itself must not duplicate UI or runtime

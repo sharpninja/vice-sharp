@@ -17,7 +17,7 @@ using Xunit;
 /// Assert.Skip - so it always executes. It EXTENDS <see cref="XboxUwpHeadTests"/> (S4)
 /// without disturbing it.
 ///
-/// FR: FR-Host-UI-Boundary / FR-XBOXUI-*. TR: TR-MVVM-001 (the head consumes the portable
+/// FR: FR-INPROC-001 / FR-XBOXUI-*. TR: TR-MVVM-001 (the head consumes the portable
 /// ViewModels + Input libraries; it never re-implements their logic).
 /// Acceptance:
 ///   TEST-XBOXHEAD-034a: the head csproj now project-references

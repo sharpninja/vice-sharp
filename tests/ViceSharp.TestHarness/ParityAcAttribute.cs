@@ -16,7 +16,7 @@ public enum ParityTag
 }
 
 /// <summary>
-/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001. Binds a test method to
+/// PLAN-VICEPARITY-001 P0-8. Binds a test method to
 /// exactly one acceptance criterion in requirements.yaml and drives the CI
 /// quarantine. Emits traits:
 /// Category=Parity always; Ac=&lt;TestId&gt; always (the coverage manifest key);

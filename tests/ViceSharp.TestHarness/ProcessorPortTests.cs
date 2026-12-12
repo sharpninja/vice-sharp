@@ -78,7 +78,7 @@ public sealed class ProcessorPortTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060538. KERNAL <c>LDA $01</c> at $EA61
     ///   then <c>AND #$10</c> samples cassette sense. VICE
     ///   <c>c64pla_config_changed(..., pullup=0x17)</c> with tape_sense=0

@@ -9,6 +9,12 @@ using ViceSharp.Launcher; // ARCH-TESTBENCH-001 / CLI-LAUNCHER-001: for ViceArgs
 using ViceSharp.Monitor;
 using ViceSharp.RomFetch;
 
+AppExceptionBoundary.Process.InstallProcessObservers();
+return AppExceptionBoundary.Process.Run("console-entry", () => RunConsole(args));
+
+/// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage preserves console exit results.</summary>
+static int RunConsole(string[] args)
+{
 Console.WriteLine("ViceSharp - Commodore 64 Debug Monitor");
 Console.WriteLine("=====================================");
 Console.WriteLine();
@@ -249,6 +255,7 @@ if (exitState?.Requested == true)
 
 Console.WriteLine("Emulation completed successfully!");
 return 0;
+}
 
 [UnconditionalSuppressMessage("Trimming", "IL2026",
     Justification = "AdhocMachineYamlLoader is an opt-in, non-AOT feature; only invoked when --machine-yaml is supplied.")]

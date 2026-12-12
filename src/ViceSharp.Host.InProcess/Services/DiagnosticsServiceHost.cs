@@ -7,6 +7,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Reports host and session diagnostics.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume checks session
+/// ownership while sampling machine status and excludes detached sessions.
+/// </summary>
 public sealed class DiagnosticsServiceHost : IDiagnosticsService
 {
     private const int MinimumWatchIntervalMs = 10;
@@ -32,7 +37,12 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
     public ValueTask<ListSessionsResponse> ListSessionsAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var sessions = _registry.Snapshot().Select(ToSummary).ToArray();
+        var sessions = new List<SessionSummaryDto>();
+        foreach (var session in _registry.Snapshot())
+        {
+            if (GetLiveSummary(session) is { } summary)
+                sessions.Add(summary);
+        }
         return ValueTask.FromResult(new ListSessionsResponse(RpcStatus.Ok(), sessions));
     }
 
@@ -43,10 +53,10 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
         if (string.IsNullOrWhiteSpace(currentSessionId))
             return ValueTask.FromResult(new GetCurrentSessionResponse(RpcStatus.NotFound("No current UI session is registered."), null));
 
-        if (!_registry.TryGet(currentSessionId, out var session))
+        if (!_registry.TryGet(currentSessionId, out var session) || GetLiveSummary(session) is not { } summary)
             return ValueTask.FromResult(new GetCurrentSessionResponse(HostProtocolMapper.MissingSessionStatus(currentSessionId), null));
 
-        return ValueTask.FromResult(new GetCurrentSessionResponse(RpcStatus.Ok(), ToSummary(session)));
+        return ValueTask.FromResult(new GetCurrentSessionResponse(RpcStatus.Ok(), summary));
     }
 
     public ValueTask<PerformanceSnapshotResponse> GetPerformanceSnapshotAsync(
@@ -63,7 +73,16 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
         if (!_registry.TryGet(sessionId, out var session))
             return ValueTask.FromResult(new PerformanceSnapshotResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
 
-        return ValueTask.FromResult(new PerformanceSnapshotResponse(RpcStatus.Ok(), BuildSnapshot(session)));
+        EmulatorStatusDto status;
+        lock (session.SyncRoot)
+        {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new PerformanceSnapshotResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
+
+            status = HostProtocolMapper.ToStatusDto(session);
+        }
+
+        return ValueTask.FromResult(new PerformanceSnapshotResponse(RpcStatus.Ok(), BuildSnapshot(status)));
     }
 
     public async IAsyncEnumerable<PerformanceSnapshotResponse> WatchPerformanceAsync(
@@ -91,11 +110,11 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
         return _diagnosticsState.Snapshot().CurrentSessionId;
     }
 
-    private PerformanceSnapshotDto BuildSnapshot(EmulatorRuntimeSession session)
+    private PerformanceSnapshotDto BuildSnapshot(EmulatorStatusDto status)
     {
         return new PerformanceSnapshotDto(
             BuildHostInfo(),
-            HostProtocolMapper.ToStatusDto(session),
+            status,
             BuildProcessDiagnostics(),
             BuildPumpDiagnostics(),
             _diagnosticsState.ToUiDiagnostics());
@@ -144,6 +163,16 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
             true,
             activeSessionCount,
             DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume samples a
+    /// session only if it survived acquisition of its emulation lock.
+    /// </summary>
+    private static SessionSummaryDto? GetLiveSummary(EmulatorRuntimeSession session)
+    {
+        lock (session.SyncRoot)
+            return session.IsFaultDetached ? null : ToSummary(session);
     }
 
     private static SessionSummaryDto ToSummary(EmulatorRuntimeSession session)

@@ -4,7 +4,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-CPU-001 / AC-CPU-03/04: non-idle workload lockstep ≥2s PAL and NTSC.
+/// AC-CPU-03/04: non-idle workload lockstep ≥2s PAL and NTSC.
 /// KERNAL READY path is non-idle (IRQ, VIA, video programming).
 /// Env: set VICESHARP_LOCKSTEP_2S=1 for full 2s; default runs focused 250k smoke
 /// plus a separate fact that requires 2s when env is set (0 skip when env set).

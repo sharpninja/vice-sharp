@@ -19,7 +19,7 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
 
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: Verify managed 6502 reset state matches the native VICE
     /// reference after both CPUs are reset from identical machine fixtures.
     /// Acceptance: Managed register file (A, X, Y, P, S, PC) is bit-for-bit
@@ -36,7 +36,7 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Step the managed and native 6502 lockstep for the first 64
     /// post-reset cycles and compare register state after each cycle.
     /// Acceptance: Managed CPU state matches native VICE state at every one
@@ -58,7 +58,7 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-DET-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-DET-001.
     /// Use case: Capture a deterministic before/after register trace for the
     /// managed and native CPUs across the first 64 boot cycles so that any
     /// divergence has a side-by-side cycle log for diagnosis.

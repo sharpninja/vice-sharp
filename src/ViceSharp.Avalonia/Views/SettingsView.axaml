@@ -4,216 +4,324 @@
              xmlns:p="using:ViceSharp.Protocol"
              x:Class="ViceSharp.Avalonia.Views.SettingsView"
              x:DataType="vm:AttachPanelViewModel">
-    <!-- FR-UISETTINGS-001 / TR-UIAXAML-VIEWS-001: settings panel as a reusable
-         AXAML UserControl bound to AttachPanelViewModel. -->
+    <!-- FR-UISETTINGS-001 / TR-UIAXAML-VIEWS-001: use Fluent settings cards within the resizable sidebar. -->
     <UserControl.Styles>
-        <Style Selector="TextBlock.section">
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+        <Style Selector="Border.settingsCard">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundBaseLowBrush}" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="12" />
         </Style>
-        <Style Selector="TextBlock.rowlabel">
-            <Setter Property="Width" Value="78" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="VerticalAlignment" Value="Center" />
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+        <Style Selector="TextBlock.settingTitle">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="TextBlock.hint">
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="#B0B8C4" />
+            <Setter Property="Opacity" Value="0.8" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
-        <Style Selector="ComboBox.row">
-            <Setter Property="MinHeight" Value="30" />
-            <Setter Property="FontSize" Value="12" />
+        <Style Selector="Border.settingsCard ComboBox">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Expander.settingsGroup">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
     </UserControl.Styles>
 
-    <ScrollViewer>
-        <StackPanel Margin="10,0,10,10" Spacing="10">
-
-            <StackPanel Spacing="7">
-                <TextBlock Classes="section" Text="Machine" />
-                <ComboBox Classes="row" ItemsSource="{Binding MachineProfiles}"
-                          AutomationProperties.AutomationId="Settings.MachineProfile"
-                          SelectedItem="{Binding SelectedMachineProfile, Mode=TwoWay}"
-                          DisplayMemberBinding="{Binding DisplayName}" />
-                <TextBlock Classes="hint" Text="{Binding SelectedMachineProfile.StatusText}" />
-            </StackPanel>
-
-            <!-- VIC-20 system RAM (xvic -memory): presets + BLK0/1/2/3/5 -->
-            <StackPanel Spacing="7" IsVisible="{Binding IsVic20Selected}">
-                <TextBlock Classes="section" Text="VIC-20 memory (xvic)" />
-                <ComboBox Classes="row" ItemsSource="{Binding Vic20MemoryPresets}"
-                          AutomationProperties.AutomationId="Settings.Vic20MemoryPreset"
-                          SelectedItem="{Binding SelectedVic20MemoryPreset, Mode=TwoWay}" />
-                <WrapPanel Orientation="Horizontal">
-                    <CheckBox Content="BLK0 $0400" AutomationProperties.AutomationId="Settings.Vic20Blk0" IsChecked="{Binding Vic20Blk0, Mode=TwoWay}" Margin="0,0,12,6" />
-                    <CheckBox Content="BLK1 $2000" AutomationProperties.AutomationId="Settings.Vic20Blk1" IsChecked="{Binding Vic20Blk1, Mode=TwoWay}" Margin="0,0,12,6" />
-                    <CheckBox Content="BLK2 $4000" AutomationProperties.AutomationId="Settings.Vic20Blk2" IsChecked="{Binding Vic20Blk2, Mode=TwoWay}" Margin="0,0,12,6" />
-                    <CheckBox Content="BLK3 $6000" AutomationProperties.AutomationId="Settings.Vic20Blk3" IsChecked="{Binding Vic20Blk3, Mode=TwoWay}" Margin="0,0,12,6" />
-                    <CheckBox Content="BLK5 $A000" AutomationProperties.AutomationId="Settings.Vic20Blk5" IsChecked="{Binding Vic20Blk5, Mode=TwoWay}" Margin="0,0,12,6" />
-                </WrapPanel>
-                <TextBlock Classes="hint" Text="Matches xvic -memory none/3k/8k/16k/24k/all or 0,1,2,3,5. Apply + Restart rebuilds the map." />
-            </StackPanel>
-
-            <StackPanel Spacing="7" IsVisible="{Binding IsVic20Selected}">
-                <TextBlock Classes="section" Text="VIC-20 expansion cart" />
-                <ComboBox Classes="row" ItemsSource="{Binding ExpansionCartKinds}"
-                          AutomationProperties.AutomationId="Settings.ExpansionCartKind"
-                          SelectedItem="{Binding SelectedExpansionCartKind, Mode=TwoWay}" />
-                <ComboBox Classes="row" ItemsSource="{Binding ExpansionCartPresets}"
-                          AutomationProperties.AutomationId="Settings.ExpansionCartPreset"
-                          SelectedItem="{Binding SelectedExpansionCartPreset, Mode=TwoWay}" />
-                <CheckBox Content="Write image on detach/exit"
-                          AutomationProperties.AutomationId="Settings.ExpansionCartWriteBack"
-                          IsChecked="{Binding ExpansionCartWriteBack, Mode=TwoWay}" />
-                <Button Content="Build cart image…" Click="OnOpenFlashCartBuilder" HorizontalAlignment="Left" />
-                <TextBlock Classes="hint" Text="FE3 / Ultimem / Mega-Cart: build multi-bank flash/ROM images, or attach a .bin via Cartridge slot. Presets set control registers." />
-            </StackPanel>
-
-            <StackPanel Spacing="7">
-                <TextBlock Classes="section" Text="uIEC / filesystem IEC" />
-                <TextBox Watermark="Host folder or SD mount path"
-                         AutomationProperties.AutomationId="Settings.FileSystemIecRootPath"
-                         Text="{Binding FileSystemIecRootPath, Mode=TwoWay}" />
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Unit" DockPanel.Dock="Left" />
-                    <NumericUpDown Minimum="8" Maximum="11"
-                                   AutomationProperties.AutomationId="Settings.FileSystemIecUnit"
-                                   Value="{Binding FileSystemIecUnit, Mode=TwoWay}" />
-                </DockPanel>
-                <TextBlock Classes="hint" Text="Maps a PC path (including SD card) as a filesystem IEC unit (default 9 so unit 8 stays free for true-drive)." />
-            </StackPanel>
-
-            <StackPanel Spacing="7">
-                <TextBlock Classes="section" Text="Limiter" />
-                <TextBlock FontSize="13" FontWeight="SemiBold"
-                           Text="{Binding LimiterRatePercent, StringFormat='Target {0:0}%'}" />
-                <Slider Minimum="1" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
-                        AutomationProperties.AutomationId="Settings.LimiterRate"
-                        Value="{Binding LimiterRatePercent, Mode=TwoWay}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <ToggleButton Content="Warp (Alt+W)"
-                                  AutomationProperties.AutomationId="Limiter.WarpToggle"
-                                  IsChecked="{Binding IsWarpMode, Mode=TwoWay}"
-                                  Click="OnWarpToggled" />
-                    <Button Content="{Binding SpeedCycleLabel}"
-                            AutomationProperties.AutomationId="Limiter.SpeedCycle"
-                            MinWidth="64"
-                            Click="OnCycleSpeed" />
+    <DockPanel>
+        <!-- FR-SIDEBARUI-001: keep actions reachable and let them wrap as the sidebar narrows. -->
+        <WrapPanel DockPanel.Dock="Bottom" Margin="14,6,8,6" Orientation="Horizontal">
+            <Button Content="Validate" Margin="0,0,6,4" Click="OnValidate"
+                    AutomationProperties.AutomationId="Settings.Validate" />
+            <Button Content="Apply" Margin="0,0,6,4" Click="OnApply"
+                    AutomationProperties.AutomationId="Settings.Apply"
+                    IsEnabled="{Binding HasPendingSettingsChanges}" />
+            <Button Content="Revert" Margin="0,0,6,4" Click="OnRevert"
+                    AutomationProperties.AutomationId="Settings.Revert"
+                    IsEnabled="{Binding HasPendingSettingsChanges}" />
+            <Button Content="Apply + Restart" Margin="0,0,6,4" Click="OnApplyRestart"
+                    AutomationProperties.AutomationId="Settings.ApplyRestart" />
+        </WrapPanel>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="14,12,14,8" Spacing="16" MaxWidth="1040">
+                <TextBlock Text="Settings" FontSize="22" FontWeight="SemiBold"
+                           AutomationProperties.HeadingLevel="1" />
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="section" AutomationProperties.HeadingLevel="2" Text="Machine" />
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Machine profile" />
+                            <ComboBox ItemsSource="{Binding MachineProfiles}"
+                                      AutomationProperties.Name="Machine profile"
+                                      AutomationProperties.AutomationId="Settings.MachineProfile"
+                                      SelectedItem="{Binding SelectedMachineProfile, Mode=TwoWay}"
+                                      DisplayMemberBinding="{Binding DisplayName}" />
+                            <TextBlock Classes="hint" Text="{Binding SelectedMachineProfile.StatusText}" />
+                        </StackPanel>
+                    </Border>
+                    <Expander Classes="settingsGroup" Header="VIC-20 memory"
+                              IsExpanded="True" IsVisible="{Binding IsVic20Selected}">
+                        <StackPanel Spacing="6">
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Memory preset" />
+                                    <ComboBox ItemsSource="{Binding Vic20MemoryPresets}"
+                                              AutomationProperties.Name="Memory preset"
+                                              AutomationProperties.AutomationId="Settings.Vic20MemoryPreset"
+                                              SelectedItem="{Binding SelectedVic20MemoryPreset, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Memory blocks" />
+                                    <TextBlock Classes="hint" Text="Apply + Restart rebuilds the memory map." />
+                                    <StackPanel Spacing="3">
+                                        <ToggleSwitch Content="BLK0 $0400" AutomationProperties.AutomationId="Settings.Vic20Blk0" IsChecked="{Binding Vic20Blk0, Mode=TwoWay}" />
+                                        <ToggleSwitch Content="BLK1 $2000" AutomationProperties.AutomationId="Settings.Vic20Blk1" IsChecked="{Binding Vic20Blk1, Mode=TwoWay}" />
+                                        <ToggleSwitch Content="BLK2 $4000" AutomationProperties.AutomationId="Settings.Vic20Blk2" IsChecked="{Binding Vic20Blk2, Mode=TwoWay}" />
+                                        <ToggleSwitch Content="BLK3 $6000" AutomationProperties.AutomationId="Settings.Vic20Blk3" IsChecked="{Binding Vic20Blk3, Mode=TwoWay}" />
+                                        <ToggleSwitch Content="BLK5 $A000" AutomationProperties.AutomationId="Settings.Vic20Blk5" IsChecked="{Binding Vic20Blk5, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Classes="settingsGroup" Header="VIC-20 expansion cartridge"
+                              IsExpanded="True" IsVisible="{Binding IsVic20Selected}">
+                        <StackPanel Spacing="6">
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Cartridge type" />
+                                    <ComboBox ItemsSource="{Binding ExpansionCartKinds}"
+                                              AutomationProperties.Name="Cartridge type"
+                                              AutomationProperties.AutomationId="Settings.ExpansionCartKind"
+                                              SelectedItem="{Binding SelectedExpansionCartKind, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Cartridge preset" />
+                                    <ComboBox ItemsSource="{Binding ExpansionCartPresets}"
+                                              AutomationProperties.Name="Cartridge preset"
+                                              AutomationProperties.AutomationId="Settings.ExpansionCartPreset"
+                                              SelectedItem="{Binding SelectedExpansionCartPreset, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Cartridge image" />
+                                    <TextBlock Classes="hint" Text="Save cartridge changes when detached or on exit." />
+                                    <ToggleSwitch Content="Write back image"
+                                                  AutomationProperties.AutomationId="Settings.ExpansionCartWriteBack"
+                                                  IsChecked="{Binding ExpansionCartWriteBack, Mode=TwoWay}" />
+                                    <Button Content="Build cart image…" Click="OnOpenFlashCartBuilder" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
-                <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="OrangeRed" TextWrapping="Wrap"
-                           Text="Warp = uncapped speed (same as VICE -warp). The speed button jumps between 100% (sound on) and 200%; past 200% live sound is suspended while the emulator paces to the slider target." />
-                <TextBlock FontSize="13" FontWeight="SemiBold" Text="Pacing strategy" />
-                <ComboBox Classes="row" ItemsSource="{Binding PacingStrategies}"
-                          AutomationProperties.AutomationId="Settings.PacingStrategy"
-                          SelectedItem="{Binding SelectedPacingStrategy, Mode=TwoWay}" />
-                <TextBlock FontSize="11" Foreground="#9AA0A6" TextWrapping="Wrap"
-                           Text="Semaphore: high-res timer releases the worker. VICE: faithful sound back-pressure + vsync." />
+
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="section" AutomationProperties.HeadingLevel="2" Text="Performance" />
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Emulation speed" />
+                            <TextBlock Classes="hint" Text="Warp runs at uncapped speed. Live audio is suspended above 200%." />
+                            <TextBlock Classes="hint" Text="{Binding LimiterRatePercent, StringFormat='Target {0:0}%'}" />
+                            <Slider Minimum="1" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
+                                    AutomationProperties.Name="Target emulation speed"
+                                    AutomationProperties.AutomationId="Settings.LimiterRate"
+                                    Value="{Binding LimiterRatePercent, Mode=TwoWay}" />
+                            <WrapPanel Orientation="Horizontal">
+                                <ToggleButton Content="Warp (Alt+W)"
+                                              AutomationProperties.AutomationId="Limiter.WarpToggle"
+                                              IsChecked="{Binding IsWarpMode, Mode=TwoWay}"
+                                              Margin="0,0,8,4" Click="OnWarpToggled" />
+                                <Button Content="{Binding SpeedCycleLabel}"
+                                        AutomationProperties.Name="Switch between 100 and 200 percent"
+                                        AutomationProperties.AutomationId="Limiter.SpeedCycle"
+                                        Margin="0,0,0,4" MinWidth="64"
+                                        Click="OnCycleSpeed" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Expander Classes="settingsGroup" Header="Advanced pacing">
+                        <StackPanel Spacing="6">
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Pacing strategy" />
+                                    <TextBlock Classes="hint" Text="Semaphore uses a high-resolution timer. VICE uses audio back-pressure and vsync." />
+                                    <ComboBox ItemsSource="{Binding PacingStrategies}"
+                                              AutomationProperties.Name="Pacing strategy"
+                                              AutomationProperties.AutomationId="Settings.PacingStrategy"
+                                              SelectedItem="{Binding SelectedPacingStrategy, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="section" AutomationProperties.HeadingLevel="2" Text="Display" />
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Renderer" />
+                            <ComboBox ItemsSource="{Binding RendererModes}"
+                                      AutomationProperties.Name="Renderer"
+                                      AutomationProperties.AutomationId="Settings.Renderer"
+                                      SelectedItem="{Binding SelectedRenderer, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Scale" />
+                            <ComboBox ItemsSource="{Binding DisplayScales}"
+                                      AutomationProperties.Name="Scale"
+                                      AutomationProperties.AutomationId="Settings.DisplayScale"
+                                      SelectedItem="{Binding SelectedDisplayScale, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Crop" />
+                            <ComboBox ItemsSource="{Binding CropModes}"
+                                      AutomationProperties.Name="Crop"
+                                      AutomationProperties.AutomationId="Settings.CropMode"
+                                      SelectedItem="{Binding SelectedCropMode, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Aspect ratio" />
+                            <ComboBox ItemsSource="{Binding AspectModes}"
+                                      AutomationProperties.Name="Aspect ratio"
+                                      AutomationProperties.AutomationId="Settings.AspectMode"
+                                      SelectedItem="{Binding SelectedAspectMode, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Palette" />
+                            <ComboBox ItemsSource="{Binding PaletteModes}"
+                                      AutomationProperties.Name="Palette"
+                                      AutomationProperties.AutomationId="Settings.Palette"
+                                      SelectedItem="{Binding SelectedPalette, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="section" AutomationProperties.HeadingLevel="2" Text="Audio and input" />
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Audio mode" />
+                            <ComboBox ItemsSource="{Binding AudioModes}"
+                                      AutomationProperties.Name="Audio mode"
+                                      AutomationProperties.AutomationId="Settings.AudioMode"
+                                      SelectedItem="{Binding SelectedAudioMode, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Input mode" />
+                            <ComboBox ItemsSource="{Binding InputModes}"
+                                      AutomationProperties.Name="Input mode"
+                                      AutomationProperties.AutomationId="Settings.InputMode"
+                                      SelectedItem="{Binding SelectedInputMode, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Primary joystick port" />
+                            <ComboBox ItemsSource="{Binding PrimaryJoystickPorts}"
+                                      AutomationProperties.Name="Primary joystick port"
+                                      AutomationProperties.AutomationId="Settings.PrimaryJoystickPort"
+                                      SelectedItem="{Binding SelectedPrimaryJoystickPort, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <ToggleSwitch Content="Swap joystick ports"
+                                      AutomationProperties.AutomationId="Settings.SwapJoystickPorts"
+                                      IsChecked="{Binding SwapJoystickPorts, Mode=TwoWay}" />
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="section" AutomationProperties.HeadingLevel="2" Text="Storage" />
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Resource mode" />
+                            <ComboBox ItemsSource="{Binding ResourceModes}"
+                                      AutomationProperties.Name="Resource mode"
+                                      AutomationProperties.AutomationId="Settings.ResourceMode"
+                                      SelectedItem="{Binding SelectedResourceMode, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Expander Classes="settingsGroup" Header="Filesystem IEC (uIEC)">
+                        <StackPanel Spacing="6">
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="Host folder" />
+                                    <TextBlock Classes="hint" Text="Map a folder or SD card to an IEC device." />
+                                    <TextBox PlaceholderText="Host folder or SD mount path"
+                                             AutomationProperties.Name="Host folder or SD mount path"
+                                             AutomationProperties.AutomationId="Settings.FileSystemIecRootPath"
+                                             Text="{Binding FileSystemIecRootPath, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="settingsCard">
+                                <StackPanel Spacing="7">
+                                    <TextBlock Classes="settingTitle" Text="IEC unit" />
+                                    <TextBlock Classes="hint" Text="Unit 9 leaves unit 8 available for true-drive emulation." />
+                                    <NumericUpDown Minimum="8" Maximum="11"
+                                                   AutomationProperties.Name="Filesystem IEC unit"
+                                                   AutomationProperties.AutomationId="Settings.FileSystemIecUnit"
+                                                   Value="{Binding FileSystemIecUnit, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="section" AutomationProperties.HeadingLevel="2" Text="Persistence" />
+                    <Border Classes="settingsCard">
+                        <ToggleSwitch Content="Save settings on exit"
+                                      AutomationProperties.AutomationId="Settings.SaveSettingsOnExit"
+                                      IsChecked="{Binding SaveSettingsOnExit, Mode=TwoWay}" />
+                    </Border>
+                    <Border Classes="settingsCard">
+                        <StackPanel Spacing="7">
+                            <TextBlock Classes="settingTitle" Text="Session state" />
+                            <TextBlock Classes="hint" Text="Store attached disks and the keyboard map for the next session." />
+                            <ToggleSwitch AutomationProperties.Name="Save session state on exit" Content="Save on exit"
+                                          AutomationProperties.AutomationId="Settings.SaveTransientValuesOnExit"
+                                          IsChecked="{Binding SaveTransientValuesOnExit, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Spacing="6" IsVisible="{Binding HasSettingsValidationResults}">
+                    <TextBlock Classes="section" Text="Validation" />
+                    <ItemsControl ItemsSource="{Binding SettingsValidationResults}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="p:SettingsResourceValidationDto">
+                                <StackPanel Margin="0,0,0,6">
+                                    <TextBlock Classes="settingTitle" Text="{Binding ResourceKey}" />
+                                    <TextBlock Classes="hint" Text="{Binding Message}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Classes="hint" Text="{Binding SettingsStatusText}" />
             </StackPanel>
-
-            <StackPanel Spacing="7">
-                <TextBlock Classes="section" Text="Display" />
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Renderer" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding RendererModes}"
-                              AutomationProperties.AutomationId="Settings.Renderer"
-                              SelectedItem="{Binding SelectedRenderer, Mode=TwoWay}" />
-                </DockPanel>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Scale" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding DisplayScales}"
-                              AutomationProperties.AutomationId="Settings.DisplayScale"
-                              SelectedItem="{Binding SelectedDisplayScale, Mode=TwoWay}" />
-                </DockPanel>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Crop" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding CropModes}"
-                              AutomationProperties.AutomationId="Settings.CropMode"
-                              SelectedItem="{Binding SelectedCropMode, Mode=TwoWay}" />
-                </DockPanel>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Aspect" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding AspectModes}"
-                              AutomationProperties.AutomationId="Settings.AspectMode"
-                              SelectedItem="{Binding SelectedAspectMode, Mode=TwoWay}" />
-                </DockPanel>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Palette" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding PaletteModes}"
-                              AutomationProperties.AutomationId="Settings.Palette"
-                              SelectedItem="{Binding SelectedPalette, Mode=TwoWay}" />
-                </DockPanel>
-            </StackPanel>
-
-            <StackPanel Spacing="7">
-                <TextBlock Classes="section" Text="Audio / Input / Resources" />
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Audio" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding AudioModes}"
-                              AutomationProperties.AutomationId="Settings.AudioMode"
-                              SelectedItem="{Binding SelectedAudioMode, Mode=TwoWay}" />
-                </DockPanel>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Input" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding InputModes}"
-                              AutomationProperties.AutomationId="Settings.InputMode"
-                              SelectedItem="{Binding SelectedInputMode, Mode=TwoWay}" />
-                </DockPanel>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Primary" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding PrimaryJoystickPorts}"
-                              AutomationProperties.AutomationId="Settings.PrimaryJoystickPort"
-                              SelectedItem="{Binding SelectedPrimaryJoystickPort, Mode=TwoWay}" />
-                </DockPanel>
-                <CheckBox Content="Swap joystick ports"
-                          AutomationProperties.AutomationId="Settings.SwapJoystickPorts"
-                          IsChecked="{Binding SwapJoystickPorts, Mode=TwoWay}" />
-                <DockPanel LastChildFill="True">
-                    <TextBlock Classes="rowlabel" Text="Resources" DockPanel.Dock="Left" />
-                    <ComboBox Classes="row" ItemsSource="{Binding ResourceModes}"
-                              AutomationProperties.AutomationId="Settings.ResourceMode"
-                              SelectedItem="{Binding SelectedResourceMode, Mode=TwoWay}" />
-                </DockPanel>
-                <TextBlock Classes="section" Text="Persistence" Margin="0,6,0,0" />
-                <CheckBox Content="Save settings on exit"
-                          AutomationProperties.AutomationId="Settings.SaveSettingsOnExit"
-                          IsChecked="{Binding SaveSettingsOnExit, Mode=TwoWay}" />
-                <CheckBox Content="Save transient values on exit (attached disks, keyboard map)"
-                          AutomationProperties.AutomationId="Settings.SaveTransientValuesOnExit"
-                          IsChecked="{Binding SaveTransientValuesOnExit, Mode=TwoWay}" />
-            </StackPanel>
-
-            <!-- FR-SIDEBARUI-001: action buttons wrap to new rows when the panel is narrow. -->
-            <WrapPanel Orientation="Horizontal">
-                <Button Content="Validate" Padding="9,5" Margin="0,0,6,6" Click="OnValidate"
-                        AutomationProperties.AutomationId="Settings.Validate" />
-                <Button Content="Apply" Padding="9,5" Margin="0,0,6,6" Click="OnApply"
-                        AutomationProperties.AutomationId="Settings.Apply"
-                        IsEnabled="{Binding HasPendingSettingsChanges}" />
-                <Button Content="Revert" Padding="9,5" Margin="0,0,6,6" Click="OnRevert"
-                        AutomationProperties.AutomationId="Settings.Revert"
-                        IsEnabled="{Binding HasPendingSettingsChanges}" />
-                <Button Content="Apply + Restart" Padding="9,5" Margin="0,0,6,6" Click="OnApplyRestart"
-                        AutomationProperties.AutomationId="Settings.ApplyRestart" />
-            </WrapPanel>
-
-            <StackPanel Spacing="5" IsVisible="{Binding HasSettingsValidationResults}">
-                <TextBlock Classes="section" Text="Validation" />
-                <ItemsControl ItemsSource="{Binding SettingsValidationResults}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="p:SettingsResourceValidationDto">
-                            <StackPanel Orientation="Horizontal" Margin="0,1">
-                                <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding ResourceKey}" />
-                                <TextBlock FontSize="12" Text=": " />
-                                <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding Message}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-
-            <TextBlock Classes="hint" Text="{Binding SettingsStatusText}" />
-        </StackPanel>
-    </ScrollViewer>
+        </ScrollViewer>
+    </DockPanel>
 </UserControl>

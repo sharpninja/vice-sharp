@@ -11,7 +11,7 @@ using ViceSharp.Core;
 public sealed class CpuInterruptTests
 {
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: A fresh 6502 with reset vector bytes at $FFFC/$FFFD must
     /// load PC from the vector, clear the stack pointer to $00 and seed P
     /// with the documented post-reset flag bits.
@@ -39,7 +39,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: With the I (interrupt-disable) flag set, asserting an IRQ
     /// must not divert execution: PC stays put and no stack push occurs.
     /// Acceptance: After <c>Irq()</c> on a CPU with <c>P=0x04</c>, PC equals
@@ -63,7 +63,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: With the I flag clear, asserting an IRQ must dispatch through
     /// VICE's 7-cycle x64sc sequence (6510dtvcore.c DO_INTERRUPT + DO_IRQBRK:
     /// two dummy fetches, PCH/PCL/P pushes with B clear, I set with the $FFFE
@@ -123,7 +123,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: An NMI must always push the return PC and jump through the
     /// $FFFA/$FFFB vector regardless of the I flag, then set I to prevent
     /// IRQ recursion inside the handler.
@@ -158,7 +158,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060428. VICE CLI sets OPINFO_ENABLES_IRQ when
     ///   I was set, then <c>interrupt_check_irq_delay</c> refuses to dispatch
     ///   (sets IK_IRQPEND) so the following instruction runs. Managed armed
@@ -217,7 +217,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2093250. VICE RTS() LOADs then CLK_INC, then
     ///   JUMP with no extra CLK; DO_INTERRUPT is paired with FETCH of the
     ///   return insn. Managed <c>_delayNextFetch</c> after RTS is a host tick
@@ -267,7 +267,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2093251. VICE LDA # GET_IMM CLK_INC then INC_PC
     ///   with no extra CLK; the next host tick is DO_INTERRUPT plus FETCH of
     ///   STA ($D1),Y at $EA0C. Managed stayed on opcode $A9 cycle 0 for one
@@ -311,7 +311,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2093252. VICE C64 <c>interrupt_check_irq_delay</c>
     ///   needs <c>irq_delay_cycles &gt;= INTERRUPT_DELAY</c> (2). IRQ that
     ///   arrives on LDA # last CLK increments delay once; DO_INTERRUPT of the
@@ -356,7 +356,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2208208. VICE <c>interrupt_set_irq</c> updates
     ///   <c>irq_clk</c> only when <c>nirq</c> goes 0 to 1. A same-cycle Release
     ///   then Assert (CIA ack then RAISE0) must relatch. Polling

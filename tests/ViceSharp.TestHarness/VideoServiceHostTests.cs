@@ -23,7 +23,7 @@ using Xunit;
 public sealed class VideoServiceHostTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetVideoStatus with a session id that
     /// the host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -46,7 +46,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetFrame with a session id that the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -69,7 +69,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetVideoStatus against a freshly
     /// registered session whose architecture exposes no video chip
     /// (the minimal-host descriptor has no devices); the host must
@@ -99,7 +99,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetFrame against a freshly registered
     /// session whose architecture exposes no video chip. The host must
     /// refuse gracefully rather than allocate or copy a phantom frame
@@ -126,7 +126,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client cancels a GetVideoStatus RPC before the host
     /// has a chance to service it; the host must observe the
     /// cancellation rather than walking the device map.
@@ -153,7 +153,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client cancels a GetFrame RPC before the host has
     /// a chance to service it; the host must observe the cancellation
     /// before any framebuffer copy.
@@ -180,7 +180,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client constructs a <see cref="VideoServiceHost"/>
     /// without supplying a runtime registry (e.g. through a misconfigured
     /// DI container).

@@ -8,7 +8,7 @@ using Xunit;
 public sealed class CpuVisiblePcTimingTests
 {
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: <c>JSR abs</c> spans six bus cycles; the externally
     /// visible PC must reflect the jump target after the high operand byte
     /// is fetched on cycle 7 (post-reset cycle count).
@@ -27,7 +27,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Lockstep diagnostics need to subscribe to CPU subroutine
     /// calls so a KERNAL IEC close call can mark the stable post-load window.
     /// Acceptance: Completing <c>JSR $9000</c> publishes a typed control
@@ -63,7 +63,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: The final operand read of <c>JSR abs</c> must remain a
     /// stealable bus cycle so VIC-II DMA can suspend the CPU at exactly
     /// that point without corrupting the instruction.
@@ -83,7 +83,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Hosted VICE exposes the first <c>JSR()</c> return-address
     /// push at the third post-reset checkpoint for the reset ROM
     /// <c>JSR $FCE2</c> sequence.
@@ -120,7 +120,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2018254. VICE <c>6510dtvcore.c JSR()</c> after
     ///   the 2-byte FETCH is <c>STACK_PEEK()</c> (check_ba dummy stack read,
     ///   no SP change) then <c>CLK_INC</c>, then <c>INC_PC(2)</c> and PUSH.
@@ -158,7 +158,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: VICE's x64sc <c>RTS()</c> performs its stack operations across
     /// consecutive <c>CLK_INC()</c> boundaries.
     /// Acceptance: At the point the managed CPU exposes <c>DebugCycle == 2</c>,
@@ -195,7 +195,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: VICE PLA and PLP execute an unconditional stack peek before
     ///   their pull when the x64sc/xvic hosts define <c>SKIP_CYCLE</c> as zero.
     /// Acceptance: DebugCycle 1 keeps S unchanged for both opcodes; DebugCycle 0
@@ -235,7 +235,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: VICE RTI executes STACK_PEEK before pulling P, PCL, and PCH.
     /// Acceptance: DebugCycle 3 leaves S unchanged; the status pull occurs at
     ///   DebugCycle 2.
@@ -274,7 +274,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: VICE <c>6510dtvcore.c</c> always executes
     ///   <c>STACK_PEEK(); CLK_INC();</c> before the first RTS pull when
     ///   <c>SKIP_CYCLE</c> is zero, including after an implied flag opcode.
@@ -314,7 +314,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2421915. After taken BCS, INY extra CLK is
     ///   VICE FETCH check_ba. Native froze (nY=$01 nPC=$EACC) on a badline
     ///   while managed CompleteDeferred wrote Y (mY=$02 mPC=$EACD) because
@@ -365,7 +365,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2423374. After AND # whose last CLK already
     ///   exported next-PC, VICE BIT GET_ABS+INC_PC is visible on the last
     ///   CLK (nPC=$EAF5 nP=$27). Managed soft-deferred opcode PC and pre-op
@@ -432,7 +432,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4131976. BIT zp after ASL zp whose last CLK
     ///   already exported next-PC. VICE BIT(GET_ZERO)+INC_PC has no extra
     ///   CLK (nPC=$E646). Managed soft-deferred opcode PC (mPC=$E644).
@@ -487,7 +487,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Unstalled KERNAL INY/BNE (and DEY/BPL) taken branch: VICE
     /// BRANCH dummy CLK after INC_PC(2) exports fall-through PC.
     /// Acceptance: After DEY then taken BPL, the final host cycle of BPL
@@ -508,7 +508,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: VICE check_ba/steal_cycles run before FETCH CLK_INC, so a
     /// BA stall mid-BPL must not skip the opcode-PC FETCH clock.
     /// Acceptance: After OnStolenCycle at BPL DebugCycle 1, the next Tick
@@ -532,7 +532,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Unstalled INY/BNE (KERNAL RAMTAS $FD5D) must keep the
     /// existing fall-through export; do not hold opcode PC after implied ops.
     /// Acceptance: Taken BNE after INY ends on fall-through $8005.
@@ -552,7 +552,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: KERNAL <c>LDA $D012</c> after BA steal. Wolf64 sample 2044662:
     ///   native still exports pre-load A on the LDA abs data-read CLK (nA=$06
     ///   mA=$07) while opcode PC holds. Loaded A becomes visible on the last CLK.
@@ -592,7 +592,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2126188. KERNAL SBC then taken BCC then LDA abs
     ///   at $F6BC. VICE FETCH_OPCODE for $AD is 3 CLK (fetch_tab=1) then
     ///   GET_ABS LOAD+CLK_INC. The DebugCycle 1 sample is still FETCH of p2,
@@ -649,7 +649,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060353. Not-taken BNE falls through to LDA abs.
     ///   VICE GET_ABS writes A then CLK_INC, so the data-read CLK already has
     ///   the loaded value. Treating "previous opcode is a branch" as taken-branch
@@ -693,7 +693,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A JSR target begins with a distinct FETCH_OPCODE phase. For STA absolute,
     /// DebugCycle 2 is the third fetch checkpoint in this staged path; ST's
     /// INC_PC and STORE clock follow on the next host tick.
@@ -747,7 +747,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060359. VICE <c>ST()</c> does INC_PC then
     ///   SET_ABS STORE+CLK_INC, so the STA abs write CLK already exports
     ///   opcode+3. After not-taken BNE / LDA abs / AND #, managed held the
@@ -788,7 +788,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060363. VICE JMP() is JUMP with no extra CLK
     ///   after the 3-byte FETCH, so the last JMP CLK exports the target.
     ///   After STA abs in a non-overlapped region, soft-defer kept opcode PC
@@ -833,7 +833,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060383. VICE ST INC_PC then SET_ABS after JMP,
     ///   so STA abs write CLK exports opcode+3 (nPC=$FDF6 mPC=$FDF3).
     /// Acceptance: STA abs DebugCycle 1 after JMP abs is opcode+3.
@@ -867,7 +867,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060513. VICE CP(GET_ABS) does LOAD+CLK_INC
     ///   then flags+INC_PC with no extra CLK, so the last CMP abs CLK still
     ///   has opcode PC and pre-op P (nPC=$F6BF nP=$A4 mPC=$F6C2 mP=$27).
@@ -908,7 +908,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2407022. VICE CP(GET_ABS) LOAD+CLK_INC then
     ///   flags+INC_PC with no extra CLK, so the last CPX abs CLK still has
     ///   opcode PC and pre-op P (nPC=$EB37 nP=$26). Managed fused next-PC
@@ -953,7 +953,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2142604. After taken BCC / LDA abs whose last
     ///   CLK already exported next-PC, VICE CP(GET_ABS) LOAD+CLK_INC then
     ///   flags+INC_PC with no extra CLK. Native last CMP CLK is opcode+3
@@ -1001,7 +1001,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2405677. After taken BCS / INY whose last CLK
     ///   already exported next-PC, VICE CP(GET_IMM)+INC_PC has no extra CLK.
     ///   Native CPY # last CLK is opcode+2 with N set (nPC=$EACF nP=$A4,
@@ -1056,7 +1056,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406986. After fused CPY zp whose last CLK
     ///   already exported next-PC (2406984 nPC=$EAE7), VICE not-taken BEQ
     ///   INC_PC is visible on the last CLK (nPC=$EAE9). Managed held opcode
@@ -1108,7 +1108,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406995. Taken same-page BNE after STY abs
     ///   whose STORE CLK already exported next-PC. VICE BRANCH dummy
     ///   CLK_INC still has fall-through; JUMP has no CLK (nPC=$EAF0).
@@ -1156,7 +1156,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406997. LDY zp directly after taken BNE.
     ///   VICE still exports pre-load Y on the data-read CLK (nY=$10).
     ///   Trail&gt;=1 GET_ZERO fuse (2406973 after JMP) must not fire when
@@ -1200,7 +1200,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2405849. After fused ROL A (last CLK already
     ///   next-PC), VICE ST INC_PC then SET_ABS STORE CLK so the write sample
     ///   exports opcode+3 (nPC=$EADA). Managed held opcode PC (mPC=$EAD7
@@ -1241,7 +1241,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406425. LDA (zp),Y after an insn whose last
     ///   CLK already exported next-PC. VICE GET_IND_Y writes A then CLK_INC,
     ///   so the data-read CLK already has loaded A (nA=$4C). Managed kept
@@ -1293,7 +1293,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4131416. LDA (zp),Y after STY zp. VICE
     ///   GET_IND_Y data-read CLK still has pre-load A (nA=$0D). Managed
     ///   committed A because STY last CLK already exported next-PC
@@ -1340,7 +1340,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4131432. LDA (zp),Y after taken BNE (full-length).
     ///   VICE GET_IND_Y CLK still has opcode PC; SET_NZ+INC_PC have no extra
     ///   CLK. Managed cycle 0 armed deferred NZ, then the next host tick
@@ -1395,7 +1395,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 3029785. LDA (zp),Y after PHA whose last CLK
     ///   already exported next-PC. VICE LD(GET_IND_Y) is LOCAL_SET_NZ then
     ///   INC_PC with no extra CLK, so the last CLK already has Z from the
@@ -1439,7 +1439,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 3029797. ORA abs after not-taken BEQ whose
     ///   last CLK already exported next-PC. VICE ORA(GET_ABS) is
     ///   LOCAL_SET_NZ then INC_PC with no extra CLK (nPC=$EAC4 nP=$24).
@@ -1482,7 +1482,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 3029800. STA abs after fused ORA abs. VICE
     ///   ST is INC_PC then SET_ABS STORE CLK_INC, so the write CLK already
     ///   shows opcode+3 (nPC=$EAC7). Managed held opcode PC (mPC=$EAC4).
@@ -1521,7 +1521,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4132756. After EOR # whose last CLK still
     ///   showed the EOR opcode (nPC=$E68A nA pre-op), VICE STA zp ST is
     ///   INC_PC after the SET_ZERO STORE CLK, so the write CLK still
@@ -1588,7 +1588,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4134474. After STX zp whose last CLK already
     ///   exported next-PC (4134472 nPC=$A494), VICE not-taken BCC BRANCH
     ///   INC_PC(2) is visible on the last CLK (nPC=$A496). Managed held
@@ -1631,7 +1631,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4134557. After not-taken BEQ whose last CLK
     ///   already exported fall-through (4134554 nPC=$A598), VICE BIT zp
     ///   GET_ZERO+INC_PC is visible on the last CLK (nPC=$A59A). Managed
@@ -1671,7 +1671,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 3505560. Wait-loop LDA zp data-read frozen on
     ///   a badline (cycle 1, x=42-54). VICE GET_ZERO is not DO_INTERRUPT;
     ///   after unstall the following STA zp FETCHes (nPC=$E5D1 nS=$F3
@@ -1736,7 +1736,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 3899688. Wait-loop STA zp remaining apply
     ///   frozen on a badline (cycle 1, x=42-54). VICE STORE is not
     ///   DO_INTERRUPT; after unstall STA abs FETCHes (nLastOp=$8D nS=$F3).
@@ -1798,7 +1798,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406964. LDA abs,X after an insn whose last
     ///   CLK already exported next-PC. VICE GET_ABS_X writes A then CLK_INC,
     ///   so the data-read CLK already has loaded A (nA=$EB). Managed kept
@@ -1852,7 +1852,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2571284. LDX abs after LDA zp whose last CLK
     ///   already exported next-PC. VICE GET_ABS writes X then CLK_INC, so
     ///   the data-read CLK already has loaded X (nX=$0E). Managed kept
@@ -1904,7 +1904,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2571293. After STY zp whose last CLK already
     ///   exported next-PC, VICE JSR() does STACK_PEEK CLK then INC_PC(2)+PUSH
     ///   high on the next CLK, so DebugCycle 3 already has PC=opcode+2 and
@@ -1962,7 +1962,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 153101. VICE SET_ABS consumes two operand
     /// FETCH clocks before the store. A following JSR in the retained
     /// non-overlapped region is therefore still on its explicit STACK_PEEK
@@ -2020,7 +2020,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE RTS completes its return JUMP without a clock. A JSR at the return
     /// target then executes both FETCH_OPCODE clocks and STACK_PEEK before its
     /// first return-address push, independent of earlier overlap history.
@@ -2068,7 +2068,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE completes an immediate load's register and flag updates without a
     /// clock, then begins the following FETCH_OPCODE. When RTS returns to LDY #
     /// followed by JSR, that JSR therefore retains its STACK_PEEK at cycle 3.
@@ -2119,7 +2119,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4132742. Taken BVS then INC zp then JSR:
     ///   VICE still STACK_PEEKs at JSR DebugCycle 3 (nPC=$E656 nS=$F3).
     ///   INC after ORA# (no branch lag) then JSR PUSHes (4132037 nS=$F2).
@@ -2171,7 +2171,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2571298. After overlapped JSR JUMP already
     ///   exported the callee PC, VICE TAY writes Y=A and INC_PC on the last
     ///   CLK (nY=$20 nPC=$EA14). Managed soft-deferred in sticky nonOvl
@@ -2218,7 +2218,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2571311. After overlapped JSR JUMP already
     ///   exported the callee PC, VICE LDA zp GET_ZERO writes A then CLK_INC
     ///   (nA=$F0 at $EA24 cycle 1). Managed kept pre-load A in sticky nonOvl
@@ -2273,7 +2273,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2122636. After STA zp that held opcode PC on
     ///   the write CLK (trail==1), VICE LDA zp GET_ZERO still pre-loads A
     ///   (nA=$00). Trail>=2 after a fused STA write commits (2571317 nA=$04).
@@ -2324,7 +2324,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2571317. After LDA zp whose last CLK already
     ///   exported next-PC, STA zp write is also at next-PC (trail>=2). VICE
     ///   GET_ZERO of the following LDA zp commits A on the data-read CLK
@@ -2389,7 +2389,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2799411. After KERNAL IRQ vector FETCH of
     ///   PHA at $FF48, VICE PHA() is PUSH then CLK_INC with no check_ba,
     ///   so the write proceeds during BA (nS=$EF at RasterX 12). Managed
@@ -2426,7 +2426,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2865090. One KERNAL wait-loop iteration is
     ///   VICE LDA zp (3 CLK) + STA zp (3) + STA abs (4) + BEQ dummy (3) =
     ///   13 CLK_INC; JUMP has no CLK. Collapsed second FETCH CLK of LDA zp
@@ -2483,7 +2483,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2865090. Wait-loop STA abs / BEQ taken / LDA zp.
     ///   VICE DO_INTERRUPT before LDA FETCH when DELAYS is set and irq_delay
     ///   is already elapsed (nS=$F2 nLastOp=$1F0). Do not increment irq_delay
@@ -2545,7 +2545,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406973. LDY zp after an insn whose last
     ///   CLK already exported next-PC. VICE LD(reg_y, GET_ZERO, 2) writes
     ///   Y then CLK_INC, so the data-read CLK already has loaded Y
@@ -2599,7 +2599,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406440. After fused CPY # whose last CLK
     ///   already exported next-PC, VICE INY writes Y and INC_PC on the last
     ///   CLK (nY=$2B nPC=$EACD). Managed soft-deferred in nonOvl (mY=$2A
@@ -2644,7 +2644,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2406440. After PLA whose last CLK already
     ///   exported next-PC, VICE INY writes Y and INC_PC on the last CLK
     ///   (nY=$2B nPC=$EACD). Managed soft-deferred (mY=$2A mPC=$EACC).
@@ -2690,7 +2690,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2142608. After CMP abs last CLK already at
     ///   next-PC with Z set, not-taken BNE last CLK is fall-through. VICE TAX
     ///   writes X and INC_PC on the last CLK (nPC=$F6C5 nX=$FF nP=$A5).
@@ -2739,7 +2739,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2142610. After fused TAX last CLK already at
     ///   next-PC, taken BMI FETCH still shows the opcode (2142609 nPC=$F6C5
     ///   cycle=2). VICE BRANCH INC_PC(2) has no extra CLK; the dummy CLK_INC
@@ -2792,7 +2792,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060519. Soft-deferred TAX last CLK still at
     ///   opcode, so taken BMI dummy CLK still exports the BMI opcode
     ///   (nPC=$F6C5). Staging dummy INC_PC for every full-length taken branch
@@ -2843,7 +2843,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2175365. Taken same-page BEQ JUMP is VICE JUMP
     ///   with no CLK; DO_INTERRUPT runs before the target FETCH. Managed
     ///   opened the IRQ sample on that extra JUMP tick, so PCH pushed one CLK
@@ -2914,7 +2914,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 14954. In the STA (zp),Y / INY / taken BNE
     /// loop, the IRQ delay becomes eligible on the branch's final dummy clock.
     /// Native exports the fall-through PC on that clock, then performs the
@@ -2988,7 +2988,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 14977. After the branch-delayed IRQ sequence,
     ///   the handler PHA completes and VICE LDA zp GET_ZERO exposes the loaded
     ///   accumulator on DebugCycle 1. Managed retained the pre-load value.
@@ -3063,7 +3063,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 14997. The IRQ handler's not-taken BEQ is
     ///   followed by JSR while VIC mandatory BA is active. VICE has already
     ///   reached INC_PC plus PUSH high, a write cycle that must proceed.
@@ -3201,7 +3201,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2175368. After taken same-page BEQ, VICE LDA zp
     ///   GET_ZERO last CLK is not DO_INTERRUPT; the next loop iteration samples
     ///   IRQ before STA FETCH (nPC=$E5CF nS=$F2 nLastOp=$A5). Managed either
@@ -3280,7 +3280,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2208208. x64sc <c>irq_delay_cycles</c> is still
     ///   below DELAYS+INTERRUPT_DELAY (2+1) at DO_INTERRUPT before STA FETCH
     ///   (nPC=$E5D1 nS=$F3 nLastOp=$85 nIrqClk=2208210). Managed treated the
@@ -3346,7 +3346,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2208208 root cause. VICE
     ///   <c>interrupt_check_irq_delay</c> (mainc64cpu.c) treats
     ///   <c>OPCODE_DELAYS_INTERRUPT</c> as +1 on the threshold (need
@@ -3410,7 +3410,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2175366. irq_clk latches on STA abs last CLK
     ///   (<c>$8D</c> at <c>$E5D1</c>, mIrqClk=2175360, nIrqClk=2175366 with a
     ///   6-clock pipeline epoch). VICE JUMP has no <c>CLK_INC</c>, so
@@ -3473,7 +3473,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2865090. CIA latches during STA abs STORE
     ///   (cycle 1, mIrqClk=2865084, RasterX 39). VICE irq_clk is set after
     ///   that CLK_INC's interrupt_delay, then BEQ FETCH two CLK_INC plus
@@ -3552,7 +3552,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2224630. irq_clk latches on STA abs cycle 2
     ///   (mIrqClk=2224626). VICE ST is INC_PC (no CLK) then SET_ABS STORE
     ///   CLK_INC; the extra managed cycle-0 apply after the cycle-1 write is
@@ -3627,7 +3627,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2520240. STA abs at $E5D4 on a badline,
     ///   first BA-high cycle (RasterX 55) is VICE SET_ABS STORE CLK_INC.
     ///   DO_INTERRUPT is the next loop before the following FETCH. Elapsed
@@ -3692,7 +3692,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2142523. Unstolen STA abs last CLK is not
     ///   DO_INTERRUPT. Elapsed IRQ is sampled on the next tick before the
     ///   following FETCH (nS=$F2 nLastOp=$8D). Skipping that sample FETCHed
@@ -3746,7 +3746,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2520240. STA abs write cycle stolen on a
     ///   badline. After unstall, native dummy-exports the following BEQ
     ///   (nPC=$E5D6 nS=$F3 nLastOp=$F0). Sampling IRQ as in 2142523 started
@@ -3818,7 +3818,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2520240. STA abs p2 FETCH is VICE
     ///   FETCH_OPCODE check_ba. RasterX 12 is conditional BA (CPU still
     ///   runs: 2145723 nPC advanced). RasterX 13-54 is mandatory BA, so
@@ -3892,7 +3892,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2323177. BEQ FETCH stalled on a badline
     ///   (cycle 2, x=43..54). VICE <c>interrupt_delay</c> still increments
     ///   on stolen CLK, so after unstall <c>irq_delay_cycles</c> is elapsed
@@ -3955,7 +3955,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Upstream VICE performs both FETCH_OPCODE clocks before LDA immediate
     /// updates A. After STA (zp),Y and RTS, the second LDA fetch still exposes
     /// the opcode PC and pre-load A; the next tick commits A and fetches STA.
@@ -4011,7 +4011,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Upstream VICE executes LD's register/flag update and INC_PC after the
     /// absolute-indexed data clock. With no exported next-PC checkpoint left
     /// behind, the following STA (zp),Y has consumed its overlapping first
@@ -4068,7 +4068,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: When a preceding immediate load consumes the overlapping fetch phase,
     /// VICE reaches ST's unclocked INC_PC(2) on STA (zp),Y cycle 4. Branch and
     /// cold-entry paths retain their separate cycle-4 opcode-PC checkpoint.
@@ -4116,7 +4116,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: An early-advanced STA (zp),Y does not retain the held-store phase. Its
     /// following INY therefore completes on the normal final implied checkpoint.
     /// Acceptance: INY updates Y and finishes on the last implied checkpoint after the
@@ -4164,7 +4164,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A fused implied body consumes the overlapping phase before the following
     /// store. VICE therefore reaches STA (zp),Y's unclocked INC_PC at cycle 4.
     /// Acceptance: At cycle 4 after fused INY, STA (zp),Y has advanced its visible PC by
@@ -4214,7 +4214,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A staged store ends the prior implied-fusion chain after its entry phase
     /// is captured. That chain must not survive RTS and force a later held-store
     /// DEY to execute on its final fetch checkpoint.
@@ -4271,7 +4271,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001,
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001,
     /// TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE interrupt_delay dispatches alarms before testing irq_clk and therefore
     /// counts an IRQ edge raised between CPU clocks on the immediately following
@@ -4366,7 +4366,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A soft-deferred implied body commits before the following FETCH_OPCODE.
     /// When that following instruction is LDA immediate, VICE still exports the
     /// LDA opcode PC and pre-load accumulator on its second fetch clock.
@@ -4439,7 +4439,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Consecutive VICE LD(GET_IMM) bodies remain separated by the following
     /// instruction's two FETCH_OPCODE clocks. The second load's final fetch
     /// checkpoint still exposes its opcode PC and pre-load register value.
@@ -4480,7 +4480,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE ST executes INC_PC before its final STORE clock. The following
     /// immediate load therefore retains both FETCH_OPCODE checkpoints before
     /// LD(GET_IMM) updates the destination register.
@@ -4532,7 +4532,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: An unindexed VICE ST path with two exported next-PC checkpoints overlaps
     /// RTS's first FETCH clock. STACK_PEEK is therefore already complete when
     /// DebugCycle 3 exports the first pull.
@@ -4605,7 +4605,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE LD performs its register and flag updates plus INC_PC after the
     /// addressing-mode read clock. One exported next-PC checkpoint overlaps
     /// the following implied instruction's first FETCH clock, so CLC completes
@@ -4655,7 +4655,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE zero-page RMW's dummy and final write clocks consume the following
     /// fetch-only phase. LDA zero-page therefore exposes its loaded A on the
     /// GET_ZERO data-read clock.
@@ -4701,7 +4701,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE zero-page RMW's dummy and final write clocks leave the following
     /// instruction past its fetch-only phase. ADC absolute therefore commits
     /// on its data-read checkpoint instead of adding a synthetic host hold.
@@ -4754,7 +4754,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE zero-page RMW performs its dummy and final write clocks after
     /// INC_PC. Three exported next-PC checkpoints let the following
     /// accumulator ASL execute on its second FETCH_OPCODE clock.
@@ -4802,7 +4802,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE unindexed ST uses INC_PC followed by its write clock. When that
     /// path leaves two next-PC checkpoints, the following implied TAX reaches
     /// its register update and INC_PC on the second FETCH_OPCODE clock.
@@ -4871,7 +4871,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE ST absolute has already exported two next-PC checkpoints when the
     /// following immediate load reaches its second FETCH_OPCODE clock. The
     /// clock therefore also exposes LD(GET_IMM), unlike the one-checkpoint
@@ -4915,7 +4915,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE FETCH_OPCODE performs two clocks before LDA immediate executes.
     /// A not-taken BEQ cannot make the immediate body visible on the second
     /// fetch checkpoint.
@@ -4962,7 +4962,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE uses the same FETCH_OPCODE then LD(GET_IMM) order at a taken
     /// same-page branch target. The second LDA fetch exposes pre-load A and
     /// opcode PC; the following tick commits A without a body-only clock.
@@ -5012,7 +5012,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A taken branch whose preceding store exported two next-PC checkpoints
     /// has already staged fall-through and completed its dummy clock before the
     /// target JUMP. VICE therefore completes target LD(GET_IMM) on its second
@@ -5185,7 +5185,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 85626 follows CPX immediate with a not-taken BCC.
     /// Native VICE still exposes the LDX opcode PC and pre-load X on that
     /// checkpoint; managed must preserve the same fetch phase.
@@ -5228,7 +5228,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060380. After LDA #, VICE JMP last CLK is
     ///   the target (nPC=$FDF3). Soft-defer after an immediate load kept
     ///   the opcode PC.
@@ -5265,7 +5265,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: KERNAL <c>LDA $D012</c> / <c>BNE</c> (Wolf64 sample 2044617).
     /// After LDA last CLK, taken BNE dummy must export fall-through
     /// (opcode+2), not opcode+3.
@@ -5325,7 +5325,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2049502. Taken BNE dummy has already exported
     ///   fall-through. Bad-line <c>IsCpuCycleStolen</c> is false at RasterX 55
     ///   but <c>IsCpuCycleStealMandatory</c> is still true (lagged BA). If
@@ -5375,7 +5375,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4136566. Taken BNE from $A602 to $A5B8
     ///   page-crosses. VICE BRANCH dummy CLK_INC then a second CLK_INC
     ///   (un-fixed PC) both have check_ba; JUMP has no CLK. Native still
@@ -5424,7 +5424,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4138035. LDA abs,X after taken page-cross BNE
     ///   (short lag) on GET_ABS_X last CLK. VICE CLK_INC has check_ba.
     ///   `_pendingDeferredNzUpdateAfterBranch` made CanSteal false so RasterX
@@ -5480,7 +5480,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4138175. After taken page-cross BNE then LDA
     ///   abs,X (short lag) then SEC, VICE SBC abs,Y GET_ABS_Y last CLK still
     ///   has opcode PC and pre-op A (nPC=$A5BC nA=$2C). Managed fused
@@ -5532,7 +5532,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4134660. Same short-lag LDA abs,X / SEC /
     ///   SBC abs,Y path with Y=$03 (no page-cross). VICE fuses GET_ABS_Y+
     ///   SBC+INC_PC (nPC=$A5BF nA=$06).
@@ -5580,7 +5580,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4134601. Same SBC abs,Y after SEC when LDA
     ///   abs,X was reached by fall-through (DEX/INY/INX), Y=0. VICE fuses
     ///   GET_ABS_Y+SBC+INC_PC (nPC=$A5BF nA=$07).
@@ -5621,7 +5621,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4138188. After page-cross SBC abs,Y last-CLK
     ///   hold, not-taken BEQ, CMP#, taken same-page BNE, LDX zp last CLK still
     ///   opcode PC. VICE INC(GET_ZERO)+SET_ZERO_RMW: GET_ZERO CLK_INC still
@@ -5689,7 +5689,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4138251. After taken same-page BNE (full-length
     ///   dummy then JUMP), LDA abs,X GET_ABS_X data-read CLK still has pre-op
     ///   A (nA=$43). Managed committed A=$2C because trail from the BNE dummy
@@ -5738,7 +5738,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4139087. Taken BNE FETCH (cycle 2) frozen
     ///   through bad-line BA (x=41-54). First unstall at x=55 still opcode
     ///   PC (VICE FETCH_OPCODE). Next CLK is BRANCH dummy INC_PC
@@ -5808,7 +5808,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4134626. Taken BPL after LDA abs,Y (unstolen)
     ///   then INY. VICE last CLK still pre-op Y (nY=$01 nPC=$A5F9). Managed
     ///   fused INY (mY=$02 mPC=$A5FA) when JUMP skipped tgtPend after every
@@ -5850,7 +5850,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4146007. LDA abs,Y last CLK then BPL at
     ///   $A5FD. VICE DO_INTERRUPT before BPL FETCH (nS=$F8 nPC=$A5FD
     ///   nLastOp=$B9). Managed FETCHed BPL dummy then JUMP (mPC=$A5F9
@@ -5922,7 +5922,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4147654. After page-cross SBC abs,Y last CLK
     ///   held opcode PC, not-taken BEQ last CLK still opcode (nPC=$A5BF).
     ///   Managed exported fall-through $A5C1.
@@ -5971,7 +5971,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4147669. After INC zp last CLK already at
     ///   next-PC, INY last CLK still pre-op Y and opcode PC (nY=$CD
     ///   nPC=$A5F9). Managed fused INY (mY=$CE mPC=$A5FA). Extra deferred
@@ -6043,7 +6043,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4147669 live lockstep. CLC after fused CMP#
     ///   sticks _fuseImpliedAfterIndyLoad through staged LDX zp / INC zp.
     ///   VICE INY last FETCH CLK still pre-op Y and opcode PC (nY=$CD
@@ -6121,7 +6121,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4150680. Held INY then taken same-page BPL
     ///   frozen at DebugCycle 2 through a badline. Dummy CLK exports
     ///   fall-through; VICE JUMP has no CLK so the last host tick already
@@ -6204,7 +6204,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4150680. LDA abs,Y then taken same-page BPL
     ///   frozen at DebugCycle 2. Dummy CLK exports fall-through; VICE JUMP
     ///   has no CLK so the last host tick already shows the target
@@ -6290,7 +6290,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4150686. After stolen same-page BPL JUMP to
     ///   INY then fused INY, LDA abs,Y data-read is VICE GET_ABS_Y (nA=$4E
     ///   mA=$4F). Blanket trail>=1/implied-previous A-commit moved
@@ -6461,7 +6461,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4134649. Unstolen taken page-cross BNE after
     ///   LDA abs,Y when dummy was collapsed onto the JUMP tick. VICE still
     ///   CLK_INCs the un-fixed PC (nPC=$A604). Staged dummy (4150708) FETCHes
@@ -6515,7 +6515,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4154106. Taken BEQ then STA abs,Y last CLK
     ///   already at next-PC; DEC zp GET_ZERO cycle 2 still has opcode PC and
     ///   pre-op P (nPC=$A60C nP=$23). Managed AdvanceVisiblePc plus NZ
@@ -6569,7 +6569,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2125150. DEC zp after STA abs,Y with no
     ///   taken-branch prefix. Native GET_ZERO cycle 2 already opcode+2
     ///   (nPC=$BEAA). Holding every previous $99 regressed this sample.
@@ -6608,7 +6608,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 4154411. After DEC zp last CLK already at
     ///   next-PC, LDX # GET_IMM last CLK still has opcode PC and pre-op X
     ///   (nPC=$ADA6 nX=$01). Managed fused X+INC_PC (mPC=$ADA8 mX=$00).
@@ -6652,7 +6652,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 snapshot lockstep sample 7. INY / taken same-page
     ///   BNE / STA (zp),Y. VICE FETCH_OPCODE is two CLK at the STA opcode
     ///   PC, then ST INC_PC(2) with no CLK before INT_IND_Y_W. Native second
@@ -6694,7 +6694,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Upstream VICE 6510dtvcore.c executes both FETCH_OPCODE clocks before
     /// ST increments PC and begins INT_IND_Y_W. The second fetch therefore
     /// still exports the opcode PC for every STA (zp),Y predecessor.
@@ -6756,7 +6756,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 13. After INY / taken same-page BNE /
     ///   STA (zp),Y, VICE's final INY sample remains at the INY opcode with
     ///   the pre-operation Y value. The next host tick commits INY and fetches
@@ -6806,7 +6806,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2127622. Taken same-page BNE dummy then JUMP
     ///   (no extra CLK). At RasterX 55 native already FETCHes the target
     ///   ($BEB2). Page-cross extra must not be added.
@@ -6843,7 +6843,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2050006. Taken BNE dummy is still at DebugCycle 1
     ///   (opcode PC) through bad-line BA. At RasterX 55 native exports
     ///   fall-through while mandatory BA lag is still asserted. Force-steal
@@ -6888,7 +6888,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2050510. VICE FETCH_OPCODE for BNE is two
     ///   check_ba+CLK_INC samples at the opcode PC, then BRANCH INC_PC(2)
     ///   and a dummy LOAD+CLK_INC that exports fall-through. A bad-line
@@ -6937,7 +6937,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2050516. After BA consumes the extra BNE FETCH
     ///   CLK, LDA abs last CLK must export next-PC ($FF61), not hold opcode
     ///   ($FF5E).
@@ -7029,7 +7029,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2093352. SystemClock skips the CPU on
     ///   <see cref="ICpuCycleStealer"/> (the lockstep BA path). VICE INC zp
     ///   (6510dtvcore INC + GET_ZERO + SET_ZERO_RMW) does LOCAL_SET_NZ and
@@ -7120,7 +7120,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2142574. KERNAL UDTIM INC $A2 at $F69D already
     ///   exported $F69F on its last CLK. VICE FETCH of BNE is still $F69F.
     ///   Managed dummy-INC_PC on that FETCH ($F6A1) because previous opcode
@@ -7156,7 +7156,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A zero-page INC delayed by BA still sets the phase
     ///   for the following LDA. Native first LDA zp host tick already
     ///   has A=$27 (GET_ZERO). Managed
@@ -7224,7 +7224,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2129142. After BA-stolen zp INC, fused LDA zp
     ///   and fused CMP zp, VICE BRANCH dummy INC_PC is the first host tick of
     ///   taken BCS (nPC=$E6C1 fall-through). Managed FETCH still showed the
@@ -7285,7 +7285,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2122119. Taken BNE then not-taken BPL: VICE
     ///   BRANCH not-taken INC_PC is visible on the last CLK (nPC=$B92B).
     ///   Managed held opcode PC (mPC=$B929).
@@ -7325,7 +7325,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2044582. JMP abs after STA zp that itself
     ///   followed a taken BMI (STA write already at next-PC, trail>=2): VICE
     ///   last JMP CLK already exports the target (nPC=$EA24). Soft-deferring
@@ -7366,7 +7366,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE ST(SET_ABS_X) has exported three next-PC checkpoints before the
     /// following implied body. Its FETCH phase is therefore consumed and INX
     /// must expose its updated register and next PC on the final checkpoint.
@@ -7438,7 +7438,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE GET_ABS performs LOAD on its final clock. When a soft-deferred
     /// immediate load leaves the following absolute load in a non-overlapped
     /// FETCH phase, the data-read checkpoint must still expose pre-load A.
@@ -7494,7 +7494,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE RTS completes its unclocked PC increment after the final stack LOAD.
     /// The following LDA absolute still exposes pre-load A on GET_ABS's
     /// data-read checkpoint even though the managed overlap flags are clear.
@@ -7575,7 +7575,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE JMP performs its unclocked JUMP after the final operand clock.
     /// When that JUMP was soft-deferred, the target STA zero-page begins with
     /// a distinct FETCH and its store checkpoint must still expose opcode PC.
@@ -7631,7 +7631,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: VICE's not-taken BRANCH can prefetch a fall-through RTS, but that fetch
     /// does not turn the preceding immediate compare into an RTS source-clock
     /// overlap. STACK_PEEK remains ahead of the first PULL, so S must not move
@@ -7688,7 +7688,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2109682. VICE RTS() JUMP has no CLK; the next
     ///   mainloop is DO_INTERRUPT then FETCH of the return insn. IRQ delay
     ///   elapsed during RTS, so IRQ dummy/push runs at the return PC (TYA
@@ -7756,7 +7756,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 samples 119162-119181. VICE LDX immediate completes
     ///   after its second FETCH checkpoint, so the following STX zero-page write
     ///   still exports the STX opcode PC. That staged-store chain establishes a
@@ -7843,7 +7843,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 117450. VICE LDY zero-page assigns Y before the
     ///   GET_ZERO CLK_INC, but a preceding STA (zp),Y with only four exported
     ///   next-PC checkpoints has not consumed LDY's following fetch phase.
@@ -7892,7 +7892,7 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 117356. A normal main-loop DO_INTERRUPT sample
     ///   follows STA (zp),Y without a branch JUMP. The pre-fetch checkpoint has
     ///   already exported VICE's second IRQ dummy CLK, so the following clock

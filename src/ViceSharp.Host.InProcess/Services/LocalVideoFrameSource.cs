@@ -13,7 +13,8 @@ public interface ILocalVideoFrameSource
     /// emulation thread's latest published frame directly into <paramref name="destination"/>
     /// (e.g. a WriteableBitmap's locked buffer). Returns false when the session is
     /// unknown, has no video chip, has not yet published a frame, or the destination
-    /// is too small. The UI never touches the emulation lock via this path, so the
+    /// is too small. Only use the destination bytes when this returns true.
+    /// The UI never touches the emulation lock via this path, so the
     /// render pull cannot stall the emulation thread (FR-1132, BUG-THROTTLE-001).
     /// </summary>
     bool TryCopyFrameInto(string sessionId, Span<byte> destination, out int width, out int height, out long cycle);
@@ -45,19 +46,26 @@ public interface ILocalVideoFrameSource
 /// tearing the pull returns the last COMPLETE frame the worker committed at the
 /// video chip's FrameCompleted boundary (<see cref="EmulatorRuntimeSession.CommitFrame"/>).
 /// Until the first frame completes (a freshly created or stopped session) it falls
-/// back to a live snapshot of the chip framebuffer. All copies happen under the
-/// session lock.
+/// back to a live snapshot of the chip framebuffer under the session lock.
 /// </summary>
 public sealed class LocalVideoFrameSource : ILocalVideoFrameSource
 {
     private readonly EmulatorRuntimeRegistry _registry;
+    private readonly Func<int, byte[]> _allocateFrame;
 
     public LocalVideoFrameSource(EmulatorRuntimeRegistry registry)
+        : this(registry, static length => new byte[length])
+    {
+    }
+
+    internal LocalVideoFrameSource(EmulatorRuntimeRegistry registry, Func<int, byte[]> allocateFrame)
     {
         ArgumentNullException.ThrowIfNull(registry);
         _registry = registry;
+        _allocateFrame = allocateFrame;
     }
 
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume rejects a frame from a retired owner.</summary>
     public ValueTask<GetVideoFrameResponse> GetFrameAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
@@ -67,27 +75,27 @@ public sealed class LocalVideoFrameSource : ILocalVideoFrameSource
         if (!_registry.TryGet(sessionId, out var session))
             return ValueTask.FromResult(new GetVideoFrameResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
 
-        var videoChip = session.Machine.Devices.GetByRole(DeviceRole.VideoChip) as IVideoChip;
-        if (videoChip is null)
-            return ValueTask.FromResult(new GetVideoFrameResponse(RpcStatus.Unavailable("The session has no video chip."), null));
-
-        // Allocate the DTO buffer (the gRPC/remote contract returns a byte[]).
-        var frame = new byte[videoChip.FrameBuffer.Length];
-
         // Lock-free: copy the emulation thread's last published frame. Never touches
-        // the emulation lock, so this cannot stall the worker.
-        if (session.TryCopyLatestFrameInto(frame, out var width, out var height, out var cycle))
+        // the live chip or the emulation lock, so this cannot stall the worker.
+        var committedLength = session.CommittedFrameByteLength;
+        if (!session.IsFaultDetached && committedLength > 0)
         {
-            return ValueTask.FromResult(new GetVideoFrameResponse(
-                RpcStatus.Ok(),
-                new VideoFrameDto(width, height, cycle, frame)));
+            var frame = _allocateFrame(committedLength);
+            if (session.TryCopyLatestFrameInto(frame, out var width, out var height, out var cycle))
+                return ValueTask.FromResult(new GetVideoFrameResponse(RpcStatus.Ok(), new VideoFrameDto(width, height, cycle, frame)));
         }
 
-        // No frame published yet (freshly created / stopped session): snapshot the
-        // current live buffer so the caller still gets a valid frame.
+        // A fresh session may have no committed frame. Check retirement under the
+        // session lock before looking up the chip or touching its live framebuffer.
         lock (session.SyncRoot)
         {
-            videoChip.FrameBuffer.CopyTo(frame, 0);
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new GetVideoFrameResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
+
+            if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip videoChip)
+                return ValueTask.FromResult(new GetVideoFrameResponse(RpcStatus.Unavailable("The session has no video chip."), null));
+
+            var frame = videoChip.FrameBuffer.ToArray();
             return ValueTask.FromResult(new GetVideoFrameResponse(
                 RpcStatus.Ok(),
                 new VideoFrameDto(videoChip.FrameWidth, videoChip.FrameHeight, session.Machine.GetState().Cycle, frame)));
@@ -117,11 +125,11 @@ public sealed class LocalVideoFrameSource : ILocalVideoFrameSource
         if (!_registry.TryGet(sessionId, out var session))
             return false;
 
-        if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip video)
-            return false;
-
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached || session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip video)
+                return false;
+
             width = video.FrameWidth;
             height = video.FrameHeight;
             bufferLength = video.FrameBuffer.Length;

@@ -31,7 +31,7 @@ public sealed class GamepadProfileTests
         new(lx, ly, rx, ry, 0.0, 0.0, buttons, 0UL);
 
     /// <summary>
-    /// FR-GAMEPAD-007 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-004
+    /// FR-GAMEPAD-007 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// swap-immune-at-emit guard.
     /// Use case: a "remap" profile that swaps the two ports must move the WHOLE
     /// primary bundle (direction mask AND fire together) to the opposite explicit
@@ -72,7 +72,7 @@ public sealed class GamepadProfileTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-007 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-004
+    /// FR-GAMEPAD-007 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// tuning-profile guard.
     /// Use case: swapping the tuning profile must change the quantization - a
     /// mid-magnitude push that is inside the Default 0.30 deadzone (and so reads as
@@ -103,7 +103,7 @@ public sealed class GamepadProfileTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-004
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// latch-output guard.
     /// Use case: the returned <see cref="MapperState"/> must carry each stick's
     /// PRE-SOCD, pre-D-pad raw converter output so the next frame can resolve
@@ -127,7 +127,7 @@ public sealed class GamepadProfileTests
     }
 
     /// <summary>
-    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-004
+    /// FR-GAMEPAD-006 / TR-GAMEPAD-003 (IMPL-XBOXUWP-009), TEST-GAMEPAD-001
     /// hysteresis-threading guard.
     /// Use case: threading the prior latch back in must preserve per-stick
     /// hysteresis frame to frame - a left stick hovering in the (Release, Activate)

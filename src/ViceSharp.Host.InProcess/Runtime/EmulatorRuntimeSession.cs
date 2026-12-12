@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.VicIi;
 using ViceSharp.Core.Input;
@@ -105,6 +106,23 @@ public sealed class EmulatorRuntimeSession
     public object SyncRoot { get; } = new();
 
     public object InputStateSyncRoot { get; } = new();
+
+    internal object InputCommitSyncRoot { get; } = new();
+
+    /// <summary>
+    /// Indicates that the registry retired this instance after an emulation fault.
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume. The registry writes
+    /// under the emulation lock and the input commit lock. Input preparation
+    /// and device-lock waits happen outside the commit lock.
+    /// </summary>
+    internal volatile bool IsFaultDetached;
+
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume rejects a prepared input effect after retirement.</summary>
+    internal bool TryCommitInput(Func<bool> mutation)
+    {
+        lock (InputCommitSyncRoot)
+            return !IsFaultDetached && mutation();
+    }
 
     public Dictionary<MediaSlot, MediaAttachmentDto> MediaAttachments { get; } = new();
 
@@ -446,6 +464,8 @@ public sealed class EmulatorRuntimeSession
     /// <summary>True once at least one complete frame has been published.</summary>
     public bool HasCommittedFrame => _publishedFrame is not null;
 
+    internal int CommittedFrameByteLength => _publishedFrame?.Length ?? 0;
+
     /// <summary>
     /// Publish a complete video frame for tear-free, lock-free presentation. Called
     /// by the emulation worker at the instant the video chip raises FrameCompleted -
@@ -610,19 +630,28 @@ public sealed class EmulatorRuntimeSession
         int frames;
         lock (_captureSync)
         {
-            sink = DetachVideoLocked(out frames);
+            frames = _videoCapture?.FrameCount ?? 0;
+            sink = DetachVideoLocked();
         }
 
         sink?.Dispose();
         return frames;
     }
 
+    /// <summary>Detach only the video's originating capture, leaving any replacement alone.</summary>
+    internal IVideoCaptureSink? DetachVideoCapture(string captureId)
+    {
+        lock (_captureSync)
+        {
+            return string.Equals(_videoCaptureId, captureId, StringComparison.Ordinal) ? DetachVideoLocked() : null;
+        }
+    }
+
     // Detaches the active video sink + its audio track under _captureSync, returning
     // the sink for the caller to Dispose OFF the lock. Returns null when none active.
-    private IVideoCaptureSink? DetachVideoLocked(out int frames)
+    private IVideoCaptureSink? DetachVideoLocked()
     {
         var sink = _videoCapture;
-        frames = sink?.FrameCount ?? 0;
 
         // Detach the audio track from the tap BEFORE the sink is disposed so no
         // further samples are written into a half-closed ffmpeg recorder.
@@ -716,55 +745,88 @@ public sealed class EmulatorRuntimeSession
     /// </summary>
     public void EndAllCaptures()
     {
+        var faults = EndAllCapturesCollectingFaults();
+        if (faults.Count == 1)
+            ExceptionDispatchInfo.Throw(faults[0]);
+        if (faults.Count > 1)
+            throw new AggregateException("Multiple capture finalizers failed.", faults);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TR-APP-EXCEPTION-002/secondary-faults. Release every detached
+    /// resource and return its original failure in finalization order.
+    /// </summary>
+    internal IReadOnlyList<Exception> EndAllCapturesCollectingFaults()
+    {
         IVideoCaptureSink? sink;
         IAudioRecorder? recorder;
         Stream? stream;
         lock (_captureSync)
         {
-            sink = DetachVideoLocked(out _);
+            sink = DetachVideoLocked();
             (recorder, stream) = DetachAudioLocked();
         }
 
         // FR-MED-002 / FR-MED-003: one failed finalizer must not strand the
         // remaining writer or output stream during close or settings restart.
-        try
+        List<Exception>? faults = null;
+        TryDispose(sink);
+        TryDispose(recorder);
+        TryDispose(stream);
+        return faults is null ? [] : faults;
+
+        void TryDispose(IDisposable? resource)
         {
-            sink?.Dispose();
-        }
-        finally
-        {
-            try { recorder?.Dispose(); }
-            finally { stream?.Dispose(); }
+            try
+            {
+                resource?.Dispose();
+            }
+            catch (Exception fault)
+            {
+                (faults ??= []).Add(fault);
+            }
         }
     }
 
     /// <summary>
     /// Copy the latest published frame into the caller's destination span (e.g. a
     /// WriteableBitmap's locked buffer), with NO allocation and NO lock. Returns
-    /// false when no complete frame has been published yet, or the destination is
-    /// too small. This is the UI's read path: a <see cref="ReadOnlySpan{T}"/> over
+    /// false when retired, when no complete frame has been published yet, or when
+    /// the destination is too small. The caller may use the copied bytes only
+    /// on success. This is the UI's read path: a <see cref="ReadOnlySpan{T}"/> over
     /// the emulation thread's published buffer, copied into the UI's own buffer.
+    /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume checks retirement
+    /// at delivery without acquiring the emulation lock.
     /// </summary>
     public bool TryCopyLatestFrameInto(Span<byte> destination, out int width, out int height, out long cycle)
     {
+        width = 0;
+        height = 0;
+        cycle = 0;
+
+        if (IsFaultDetached)
+            return false;
+
         var published = _publishedFrame; // volatile read (acquire barrier)
         if (published is null)
-        {
-            width = 0;
-            height = 0;
-            cycle = 0;
-            return false;
-        }
-
-        width = _committedWidth;
-        height = _committedHeight;
-        cycle = _committedCycle;
-
-        if (destination.Length < published.Length)
             return false;
 
-        ((ReadOnlySpan<byte>)published).CopyTo(destination);
-        return true;
+        var frameWidth = _committedWidth;
+        var frameHeight = _committedHeight;
+        var frameCycle = _committedCycle;
+        var fits = destination.Length >= published.Length;
+        if (fits)
+            ((ReadOnlySpan<byte>)published).CopyTo(destination);
+
+        // A successful copy is committed at this read of the retirement flag.
+        // Discard bytes and geometry when retirement won the race.
+        if (IsFaultDetached)
+            return false;
+
+        width = frameWidth;
+        height = frameHeight;
+        cycle = frameCycle;
+        return fits;
     }
 
     // Headline speed is emulated MACHINE time (FR-CPUTICK-001: the store's

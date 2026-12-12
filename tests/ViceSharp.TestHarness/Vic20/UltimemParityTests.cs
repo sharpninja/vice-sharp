@@ -4,7 +4,7 @@ using ViceSharp.Core.Vic20;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-CART-001 / AC-CT-06 / TEST-VIC20-CT-06: Ultimem register + bank windows.
+/// FR-VIC20-005 / TEST-VIC20-FLASH-001: Ultimem register + bank windows.
 /// Use case: control registers at $9C00+ select banked BLK windows (VICE ultimem.c).
 /// Acceptance: power-up defaults, register write/read, BLK5 map offset stable.
 /// </summary>

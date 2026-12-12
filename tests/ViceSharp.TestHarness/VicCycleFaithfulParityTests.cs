@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001: FAITHFUL (green-now regression lock)
+/// PLAN-VICEPARITY-001 P0-8: FAITHFUL (green-now regression lock)
 /// parity tests for FR-VIC-CYCLE, FR-VIC-FETCH and FR-VIC-MATRIX-ADDR from
 /// artifacts/vice-parity-requirements/requirements.yaml. One test method per FAITHFUL
 /// acceptance criterion; each method locks the CURRENT managed behavior that already
