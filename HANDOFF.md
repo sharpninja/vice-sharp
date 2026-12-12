@@ -1,6 +1,72 @@
 # ViceSharp handoff
 
-## 2026-10-21T11:22 current handoff pointer
+## 2026-12-12 Phase E handoff
+
+Phase E and VSF Gate 0 are awaiting acceptance. The Codex goal is marked
+`blocked`. Resume from `.worktrees/phase-e-c64` on `codex/phase-e-c64`.
+Its HEAD is `34a630e1693b5fe3b3c79b689098d4bf77c9fa92`, with substantial
+tracked and untracked candidate changes. Preserve that worktree and the
+separate pending changes in the root `develop` checkout at `63711e69`.
+The pinned VICE revision is `cc67418cba58e71d8e70fd353e9de47199ad2075`.
+[Phase E CPU plan](.worktrees/phase-e-c64/docs/plans/PLAN-PHASE-E-CPU-CYCLES.md) ·
+[VSF plan](.worktrees/phase-e-c64/docs/plans/PLAN-VSFLOCKSTEP-001.md) ·
+[Phase E exit criteria](.worktrees/phase-e-c64/docs/receipts/handoff/HANDOFF.lockstep-plan.md#phase-e-c64-half-cycle-lockstep-against-the-immutable-oracle)
+
+### Verified checkpoints
+
+- The latest retained verdict is R2 from November 28. Phase E was
+  **DISAGREE**, with 74.00% accuracy, 98.04% completeness, 37 PASS, 13 FAIL,
+  and 1 UNKNOWN. VSF Gate 0 was independently **DISAGREE**, with 66.67%
+  accuracy, 100.00% completeness, 6 PASS, 3 FAIL, and 0 UNKNOWN. The
+  receipt names each finding and the reviewer session and turn.
+  [R2 verdict](.worktrees/phase-e-c64/docs/receipts/hv/20261128T143655-vice-sharp-phase-e-exit-r2.verdict-summary.md)
+- R2 credited 256 opcode FR/TEST pairs, 1,352 leaves, and the corrected
+  54,213-case opcode cohort. It also credited the later 100,000-clock READY
+  comparisons on both PAL VIC-II variants. The earlier lockstep runs
+  predated the complete opcode cohort and remain a review finding.
+  [Opcode and reset verification](.worktrees/phase-e-c64/docs/plans/PLAN-PHASE-E-CPU-CYCLES.md#per-opcode-verification)
+- The prepared R3 bundle records an earlier candidate with 59,987 ordinary
+  cases. After it was staged, the November 28 analyzer-related changes
+  compiled with zero warnings or errors in the focused run, and
+  `NativeRestoreRegressionTest` passed 50,015 cases with zero failures or
+  skips. Full applicable gate results at the final candidate are still
+  needed.
+  [R3 bundle receipt](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-review-r3-current-evidence.verified.json>) ·
+  [Focused run log](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-analyzer-group-r1.log>) ·
+  [Focused TRX](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-analyzer-group-r1/ViceSharp.TestHarness.trx>)
+
+### Resume here
+
+1. Reconcile the R2 findings against the actual candidate and the prepared
+   R3 evidence. Establish dated pre-edit mock-to-binding evidence for the
+   remaining CPU/chip and VSF cohorts where it exists. Keep the historical
+   opcode and VSF Gate 0 sequence findings explicit and obtain an operator
+   disposition if the required approval sequence cannot be established.
+   Verify that the packed replay covers the full-field reset contract and
+   reconcile the authoritative VSF criteria and current GitHub wiki export.
+   [R3 finding index](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-review-r3-finding-index.json>)
+2. Confirm the complete opcode FR/AC inventory and a 100% passing opcode
+   TDD cohort for the current candidate before any further lockstep runs.
+   Resolve product failures from pinned VICE source and add a regression
+   AC and test to the responsible requirement. Test related fixes as a
+   group. Run the applicable Phase E exit gates once at the final candidate
+   and retain the TRX and raw oracle evidence.
+3. Validate emulator-core changes on Linux. Validate desktop changes on
+   both hosts with host-appropriate integration selection. Use SSH for
+   LEGION2, stage Linux-built Windows binaries there for execution, and
+   keep large Windows outputs on C: or E:.
+4. Submit the current evidence for independent review under the active
+   operator profile. Keep Phase E, Gate 0, and the affected tasks open
+   until the applicable verdicts meet the 98/98 threshold. After Phase E
+   acceptance, perform the DRY audit and remediation before Phase F.
+
+The November 29 cleanup removed 2,486 verified loose copies and retained
+1,133 gzip objects. All 198 indexed next-review inputs under `TestResults`
+remained in place with matching sizes and timestamps.
+[Cleanup receipt](</mnt/dev/local/state/vice-sharp/test-results-gzip-20261129T100050/loose-copy-cleanup.json>) ·
+[Archive index](</mnt/dev/local/state/vice-sharp/test-results-gzip-20261129T100050/files.jsonl>)
+
+## 2026-10-21T11:22 Phase D handoff pointer
 
 The [forward handoff](docs/receipts/handoff/HANDOFF.lockstep-plan.v3.md) records Phase D acceptance at `c6b71cb8` and the remaining Phase E work. `HANDOFF.lockstep-plan.v2.md` is retired and kept as the chronological record. Every entry below this one is historical.
 
