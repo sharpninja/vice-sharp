@@ -80,7 +80,8 @@ internal static class C64ViceSnapshotStateBridge
             || devices.CiaTimerClocks.Length != 4 || devices.CiaTimerClocks.Any(clock => clock != state.Port.Clk)
             || (!devices.CiaPortB.IsDefault && (devices.CiaPortB.Length != 2
                 || devices.CiaPortB.Any(port => ((port.Toggles | port.Pulses) & 0x3F) != 0)))
-            || (!devices.CiaSerial.IsDefault && devices.CiaSerial.Length != 2)
+            || (!devices.CiaSerial.IsDefault && (devices.CiaSerial.Length != 2
+                || devices.CiaSerial.Any(serial => serial.AlarmClock > long.MaxValue)))
             || (!devices.CiaInterrupts.IsDefault && (devices.CiaInterrupts.Length != 2
                 || devices.CiaInterrupts.Any(irq => irq.NextClock > long.MaxValue || irq.LastRead > state.Port.Clk
                     || irq.IdleAlarm > long.MaxValue)))
@@ -207,7 +208,7 @@ internal static class C64ViceSnapshotStateBridge
         if (!devices.CiaTod.IsDefault)
             ApplyCiaTod(target, savedClock, devices.CiaTod[index], destinationPower);
         if (!devices.CiaSerial.IsDefaultOrEmpty)
-            ApplyCiaSerial(target, source.Cra, devices.CiaSerial[index]);
+            ApplyCiaSerial(target, source.Cra, devices.CiaSerial[index], savedClock);
     }
 
     /// <summary>2026-11-28, ac-c64-native-resid-model-boundary. Require the restored reSID model to match the live chip.</summary>
@@ -282,8 +283,10 @@ internal static class C64ViceSnapshotStateBridge
     /// <summary>
     /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-cia-serial.
     /// Seed the CIA's clocked SDR delay lanes from the loaded shifter without a guest write.
+    /// 2026-12-16, ac-c64-native-cia-serial-first-close; TEST-SNP-002/ac-01.
+    /// Rebase the distinct SDR alarm clock to the receiver's local CIA clock.
     /// </summary>
-    internal static void ApplyCiaSerial(Mos6526 target, byte cra, C64NativeCiaSerialContinuation source)
+    internal static void ApplyCiaSerial(Mos6526 target, byte cra, C64NativeCiaSerialContinuation source, long savedClock)
     {
         bool output = (cra & 0x40) != 0;
         target.InjectSdr(source.Sdr);
@@ -297,7 +300,9 @@ internal static class C64ViceSnapshotStateBridge
             Delay = source.Delay,
             ForceFinish = source.ForceFinish,
             CntOutput = source.CntOutput,
-            Valid = source.Buffered
+            Valid = source.Buffered,
+            NativeTiming = true,
+            NativeAlarm = source.AlarmClock is { } alarm ? (long)alarm - savedClock : null
         });
         // ciacore_set_cnt counts both levels. Only rising edges have shifted
         // an input bit into SDR's byte so far.

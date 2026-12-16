@@ -44,8 +44,8 @@ public sealed class C64NativeCiaSerialSnapshotTests
         var board = C64NativeSnapshotRuntimeBindingTests.CreateReadyBoard();
         var cia1 = Assert.IsType<Mos6526>(board.Devices.GetByRole(DeviceRole.Cia1));
         var cia2 = Assert.IsType<Mos6526>(board.Devices.GetByRole(DeviceRole.Cia2));
-        C64ViceSnapshotStateBridge.ApplyCiaSerial(cia1, saved.Cia1.Cra, serial[0]);
-        C64ViceSnapshotStateBridge.ApplyCiaSerial(cia2, saved.Cia2.Cra, serial[1]);
+        C64ViceSnapshotStateBridge.ApplyCiaSerial(cia1, saved.Cia1.Cra, serial[0], (long)saved.Port.Clk);
+        C64ViceSnapshotStateBridge.ApplyCiaSerial(cia2, saved.Cia2.Cra, serial[1], (long)saved.Port.Clk);
         var first = ((byte)0x0b, 4, true, false);
         var second = ((byte)0x03, 4, false, true);
         Assert.Equal(first, cia1.CaptureSerialInput());
@@ -109,7 +109,7 @@ public sealed class C64NativeCiaSerialSnapshotTests
         Assert.Equal(pending ? LastRisePending : Active, actual.Loaded);
         Assert.Equal(pending ? 456L : (long?)null, actual.SavedAlarm);
         var afterFirst = pending
-            ? new SerialState(458, 0xa5, 0, 0x4a00, 0x7000, false, true, true)
+            ? new SerialState(458, 0xa5, 0, 0x4a00, 0x3000, false, true, true)
             : new SerialState(452, 0xa5, 1, 0xa500, 0, false, false, true);
         var afterSecond = new SerialState(pending ? 461 : 503, 0xa5, 0, 0x4a00, 0xf000, false, true, true);
         Assert.Equal(afterFirst, actual.AfterFirstReload);
@@ -158,7 +158,7 @@ public sealed class C64NativeCiaSerialSnapshotTests
     {
         var before = pending ? LastRisePending : Active;
         var middle = pending
-            ? new SerialState(458, 0xa5, 0, 0x4a00, 0x7000, false, true, true)
+            ? new SerialState(458, 0xa5, 0, 0x4a00, 0x3000, false, true, true)
             : new SerialState(452, 0xa5, 1, 0xa500, 0, false, false, true);
         var after = new SerialState(pending ? 461 : 503, 0xa5, 0, 0x4a00, 0xf000, false, true, true);
         var other = new SerialState(after.Clock, 0, 0, 0, 0xf000, false, true, false);

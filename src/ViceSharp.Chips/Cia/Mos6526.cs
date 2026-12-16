@@ -164,12 +164,23 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         SuppressCntInTwoClocks | SuppressCntNextClock;
     private const uint SerialRetainedEvents = CntNextClock | CntNow | SuppressCntNextClock |
         (FinishInTwoClocks << 1) | FinishNow | (CntHistoryHigh & ~CntHistoryNow) | LoadSdrNow;
+    // Pinned VICE core/ciacore.c:77-118. Keep the ready and previously dispatched
+    // lanes in a restored native delay word until the stock alarm shifts them out.
+    private const uint NativeSuppressCntNow = 1u << 6;
+    private const uint NativeFinishInTwoClocks = 1u << 9;
+    private const uint NativeFinishNow = 1u << 11;
+    private const uint NativeLoadSdr = 1u << 19;
+    private const uint NativeSerialEvents = 0x000F0FFF;
+    private const uint NativeSerialClear = 0x00111110;
     private byte _sdr;
     private byte _sdrShiftRegister;
     private int _sdrShiftCount;
     private int _srBits;
     private int _sdrShifter;
     private uint _sdrDelay = CntHistoryHigh;
+    private bool _nativeSerialTiming;
+    private long? _nativeSerialAlarm;
+    private bool _nativeSerialTimerUnderflow;
     private bool _sdrForceFinish;
     private bool _cntOutput = true;
     private bool _sdrValid;
@@ -259,6 +270,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     /// 2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot.
     /// Source-ordered boards close TOD alarms after the CPU access. The chip's
     /// other clock domains still advance through their normal PHI2 paths.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close; TEST-SNP-002/ac-01.
+    /// Run a restored native serial callback at its saved source clock.
+    /// 2026-12-16, ac-c64-native-cia-serial-timer-dispatch. Dispatch a Timer A serial event after its physical underflow closes.
     /// </summary>
     private void TickCore(bool deferIdleAlarm, bool sourceOrderedTod)
     {
@@ -269,16 +283,18 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
 
         TickInterruptAlarms(deferIdleAlarm);
 
-        if ((_sdrDelay & LoadSdrNow) != 0)
+        bool dispatchNativeSerialTimer = _nativeSerialTimerUnderflow;
+        _nativeSerialTimerUnderflow = false;
+        if (!_nativeSerialTiming && (_sdrDelay & LoadSdrNow) != 0)
             LoadSerialShifter();
 
         var timerAUnderflowed = TickTimer(ref _timerA, (_timerA.Control & 0x20) == 0);
         if (timerAUnderflowed)
             UnderflowTimerA();
 
-        var cntHistory = _sdrDelay & CntHistoryHigh;
-        if (_sdrDelay != cntHistory || (cntHistory != 0 && cntHistory != CntHistoryHigh))
-            TickSerialOutput();
+        if (dispatchNativeSerialTimer)
+            QueueTimerSerialEvent();
+        TickSerialAlarm();
 
         // 2026-11-26, FR-CIA-001 ac-timer-b-clock-and-cascade-pipeline.
         // ciacore_intta updates B through the A underflow clock, then queues STEP.
@@ -419,6 +435,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _srBits = 0;
         _sdrShifter = 0;
         _sdrDelay = CntHistoryHigh;
+        _nativeSerialTiming = false;
+        _nativeSerialAlarm = null;
+        _nativeSerialTimerUnderflow = false;
         _sdrForceFinish = false;
         _cntOutput = true;
         _sdrValid = false;
@@ -662,6 +681,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     /// FR-SNP-003. In-progress SP output shift. VICE ciacore saves the
     /// shifter and the bit count. <see cref="InjectSnapshotState"/> does
     /// not carry them, and a fresh CIA would start the byte over.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close.
+    /// Keep the imported native alarm in the same local clock domain as the CIA interrupt state.
+    /// 2026-12-16, ac-c64-native-cia-serial-timer-dispatch. Retain the pending Timer A serial event across rollback.
     /// </summary>
     internal readonly struct SerialOutputReplayState
     {
@@ -676,6 +698,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         public bool ForceFinish { get; init; }
         public bool CntOutput { get; init; }
         public bool Valid { get; init; }
+        public bool NativeTiming { get; init; }
+        public long? NativeAlarm { get; init; }
+        public bool NativeTimerUnderflow { get; init; }
     }
 
     /// <summary>Copies the output shift that <see cref="InjectSerialOutput"/> writes back.</summary>
@@ -691,7 +716,10 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         Delay = _sdrDelay,
         ForceFinish = _sdrForceFinish,
         CntOutput = _cntOutput,
-        Valid = _sdrValid
+        Valid = _sdrValid,
+        NativeTiming = _nativeSerialTiming,
+        NativeAlarm = _nativeSerialAlarm,
+        NativeTimerUnderflow = _nativeSerialTimerUnderflow
     };
 
     /// <summary>Continues an output byte that was mid-shift at capture.</summary>
@@ -708,6 +736,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _sdrForceFinish = state.ForceFinish;
         _cntOutput = state.CntOutput;
         _sdrValid = state.Valid;
+        _nativeSerialTiming = state.NativeTiming;
+        _nativeSerialAlarm = state.NativeAlarm;
+        _nativeSerialTimerUnderflow = state.NativeTimerUnderflow;
     }
 
     /// <summary>
@@ -880,7 +911,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
                 _sdr = value;
                 _registers[0x0C] = value;
                 if ((_timerA.Control & 0x40) != 0)
-                    _sdrDelay |= LoadSdrNextClock;
+                    QueueSerialEvent(LoadSdrNextClock, NativeLoadSdr >> 1);
 
                 break;
                 
@@ -1136,16 +1167,28 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         return underflow;
     }
 
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-timer-dispatch; TEST-SNP-002/ac-01.
+    /// Record the physical underflow separately from the native alarm taking effect on the following source slot.</summary>
     private void UnderflowTimerA()
     {
         _ifr.QueuedUnderflows |= TimerAInterrupt;
+        if (_nativeSerialTiming)
+            _nativeSerialTimerUnderflow = true;
+        else
+            QueueTimerSerialEvent();
+    }
 
+    /// <summary>2026-12-16, ac-c64-native-cia-serial-timer-dispatch. Inspect the shifter and adjacent CNT lanes at the dispatch clock.</summary>
+    private void QueueTimerSerialEvent()
+    {
         // VICE ciacore_intta: output mode (CRA bit 6) advances one
         // half-cycle per Timer A underflow. Input mode is CNT-driven.
         if ((_timerA.Control & 0x40) != 0 && (_srBits != 0 || _sdrValid))
         {
-            var adjacentUnderflow = (_sdrDelay & (CntNextClock | SuppressCntNextClock)) != 0;
-            _sdrDelay |= adjacentUnderflow ? SuppressCntInTwoClocks : CntInTwoClocks;
+            var pendingMask = _nativeSerialTiming ? CntNow | NativeSuppressCntNow : CntNextClock | SuppressCntNextClock;
+            var adjacentUnderflow = (_sdrDelay & pendingMask) != 0;
+            var feed = adjacentUnderflow ? SuppressCntInTwoClocks : CntInTwoClocks;
+            QueueSerialEvent(feed, feed << 1);
         }
     }
 
@@ -1167,18 +1210,50 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
             _sdrValid = true;
     }
 
-    /// <summary>2026-11-24, FR-CIA-005 ac-01/ac-03/ac-06. Advance the serial events and publish IRQ.</summary>
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close. Schedule a serial event at its source cycle.</summary>
+    private void QueueSerialEvent(uint legacyFeed, uint nativeFeed)
+    {
+        _sdrDelay |= _nativeSerialTiming ? nativeFeed : legacyFeed;
+        if (_nativeSerialTiming)
+            _nativeSerialAlarm = _ifr.Clock;
+    }
+
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close. Dispatch and rearm the stock serial alarm.</summary>
+    private void TickSerialAlarm()
+    {
+        uint history = _sdrDelay & CntHistoryHigh;
+        if (!_nativeSerialTiming)
+        {
+            if (_sdrDelay != history || (history != 0 && history != CntHistoryHigh))
+                TickSerialOutput();
+            return;
+        }
+
+        if (_nativeSerialAlarm is not { } alarm || alarm > _ifr.Clock)
+            return;
+
+        if ((_sdrDelay & NativeLoadSdr) != 0)
+            LoadSerialShifter();
+        TickSerialOutput();
+        history = _sdrDelay & CntHistoryHigh;
+        _nativeSerialAlarm = (_sdrDelay & NativeSerialEvents) != 0 || (history != 0 && history != CntHistoryHigh)
+            ? _ifr.Clock + 1 : null;
+    }
+
+    /// <summary>2026-11-24, FR-CIA-005 ac-01/ac-03/ac-06. Advance the serial events and publish IRQ.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close. Retain the exact stock delay lanes in native snapshots.</summary>
     private void TickSerialOutput()
     {
         var finish = 0u;
         if ((_sdrDelay & CntNow) != 0 && AdvanceSerialOutput())
-            finish = FinishInTwoClocks;
+            finish = _nativeSerialTiming ? NativeFinishInTwoClocks : FinishInTwoClocks;
 
-        if ((_sdrDelay & FinishNow) != 0)
+        if ((_sdrDelay & (_nativeSerialTiming ? NativeFinishNow : FinishNow)) != 0)
             LatchInterrupt(0x08);
         AdvanceInterrupts();
 
-        _sdrDelay = (((_sdrDelay | finish) << 1) & SerialRetainedEvents) |
+        uint retained = _nativeSerialTiming ? ~NativeSerialClear : SerialRetainedEvents;
+        _sdrDelay = (((_sdrDelay | finish) << 1) & retained) |
             (_cntOutput ? CntHistoryNow : 0);
     }
 
@@ -1216,12 +1291,12 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     private void ChangeSerialDirection(bool output)
     {
         if (_srBits is > 1 and < 15 || (_srBits == 15 && (_sdrDelay & CntHistoryTwoClocksAgo) == 0))
-            _sdrDelay |= FinishInTwoClocks;
+            QueueSerialEvent(FinishInTwoClocks, NativeFinishInTwoClocks);
 
         if (output)
         {
             if (_sdrForceFinish)
-                _sdrDelay |= FinishInTwoClocks;
+                QueueSerialEvent(FinishInTwoClocks, NativeFinishInTwoClocks);
             _sdrForceFinish = false;
             SerialClockPin = true;
         }
@@ -1235,7 +1310,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _sdrValid = false;
         _sdrTransmitting = false;
         _cntOutput = true;
-        _sdrDelay &= ~SerialCntEvents;
+        _sdrDelay &= ~(_nativeSerialTiming ? 0xffu : SerialCntEvents);
     }
 
     /// <summary>
