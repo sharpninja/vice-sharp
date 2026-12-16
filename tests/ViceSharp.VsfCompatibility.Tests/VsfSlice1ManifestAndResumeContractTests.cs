@@ -20,15 +20,17 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
     // fsdrive_snapshot_read_module) was missing from this list until the D5 real binding (2026-10-21T05:59).
     public static readonly string[] PinnedX64scOrder = ["MAINCPU", "C64", "CIA1", "CIA2", "SID", "DRIVE8", "DRIVE9", "DRIVE10", "DRIVE11", "FSDRIVE", "VIC-II", "C64GLUE", "EVENT", "MEMHACKS", "TAPEPORT", "KEYBOARD", "JOYPORT1", "JOYPORT2", "USERPORT"];
 
-    public sealed record ModuleEntry(string Machine, string Name, string Version, int RestoreOrder, string[] Categories, string NativeExport, string NativeImport, string ManagedRecord, string ManagedAdapter, bool Mandatory, string SourceAnchor);
+    /// <summary>2026-12-16, TEST-SNP-002/ac-06. Keep missing mandatory flags distinct from explicit optional flags.</summary>
+    public sealed record ModuleEntry(string Machine, string Name, string Version, int RestoreOrder, string[] Categories, string NativeExport, string NativeImport, string ManagedRecord, string ManagedAdapter, bool? Mandatory, string SourceAnchor);
     public sealed record FixtureEntry(string Path, string Sha256, long Length, string Machine, string Model, string Command, ulong TriggerClock, ulong WriteClock, string[] RomHashes, string[] MediaHashes);
     public sealed record ContainerFraming(int MagicBytes, int ContainerVersionBytes, int MachineFieldBytes, int CurrentHeaderBytes, int LegacyHeaderBytes);
     public sealed record Manifest(int SchemaVersion, string ViceCommit, string FixtureGeneratorVersion, ContainerFraming Framing, string[] RomAllowlist, FixtureEntry[] Fixtures, ModuleEntry[] Modules);
 
+    /// <summary>2026-12-16, TEST-SNP-002/ac-06. Script the pinned x64sc reader roster with EVENT optional in mode zero.</summary>
     public static Manifest ValidManifest() => new(1, VsfSlice1PrerequisiteContractTests.PinnedSha, "1.0.0", new(19, 2, 16, 58, 37),
         [new string('1', 64), new string('2', 64)],
         [new("fixtures/xvic-pal-100000.vsf", new string('C', 64), 1000, "xvic", "PAL", "cmd", 100000, 100000, [new string('2', 64)], [])],
-        PinnedX64scOrder.Select((n, i) => new ModuleEntry("x64sc", n, "1.0", i, ["deterministic"], n.ToLowerInvariant() + "_snapshot_write_module", n.ToLowerInvariant() + "_snapshot_read_module", "Managed" + n, "Adapter" + n, true, "c64-snapshot.c:121")).ToArray());
+        PinnedX64scOrder.Select((n, i) => new ModuleEntry("x64sc", n, "1.0", i, ["deterministic"], n.ToLowerInvariant() + "_snapshot_write_module", n.ToLowerInvariant() + "_snapshot_read_module", "Managed" + n, "Adapter" + n, !string.Equals(n, "EVENT", StringComparison.Ordinal), "c64-snapshot.c:121")).ToArray());
 
     internal static void AssertManifest(Manifest m, string[] moduleNamesInFixtures)
     {
@@ -58,17 +60,49 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
                 Assert.False(string.IsNullOrWhiteSpace(field), "every schema-1 module field is required");
             Assert.NotEmpty(e.Categories);
         }
-        var x64sc = m.Modules.Where(e => string.Equals(e.Machine, "x64sc", global::System.StringComparison.Ordinal)).OrderBy(e => e.RestoreOrder).Select(e => e.Name).ToArray();
-        Assert.Equal(PinnedX64scOrder, x64sc);
+        AssertX64scTransferMappings(m.Modules);
         foreach (var name in moduleNamesInFixtures) Assert.Contains(m.Modules, e => string.Equals(e.Name, name, global::System.StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-04 and TEST-SNP-002/ac-05 and ac-06.
+    /// Require exactly one mapping for each pinned x64sc reader unit in reader order, with an
+    /// explicit mandatory flag and a populated, non-pending managed record and adapter for required units.
+    /// </summary>
+    internal static void AssertX64scTransferMappings(ModuleEntry[] modules)
+    {
+        var units = modules.Where(unit => string.Equals(unit.Machine, "x64sc", StringComparison.Ordinal))
+            .OrderBy(unit => unit.RestoreOrder).ToArray();
+        Assert.Equal(PinnedX64scOrder, units.Select(unit => unit.Name), StringComparer.Ordinal);
+        foreach (var unit in units)
+        {
+            bool mandatory = !string.Equals(unit.Name, "EVENT", StringComparison.Ordinal);
+            Assert.True(unit.Mandatory == mandatory,
+                $"x64sc reader unit {unit.Name} must explicitly declare mandatory={mandatory}.");
+            if (mandatory)
+            {
+                Assert.True(HasMapping(unit.ManagedRecord), $"x64sc reader unit {unit.Name} needs a managed record.");
+                Assert.True(HasMapping(unit.ManagedAdapter), $"x64sc reader unit {unit.Name} needs a managed adapter.");
+            }
+        }
+
+        static bool HasMapping(string? mapping) =>
+            !string.IsNullOrWhiteSpace(mapping) && !mapping.StartsWith("pending:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-04 and TEST-SNP-002/ac-05 and ac-06.
+    /// Reject a missing or wrong classification for every C64 unit and a missing or duplicated required mapping.
+    /// </summary>
     [Fact]
     public void Manifest_CoversEveryDeterministicModule_and_every_schema_field_is_checked()
     {
         var names = PinnedX64scOrder;
-        AssertManifest(ValidManifest(), names);
+        var valid = ValidManifest();
+        AssertManifest(valid, names);
         void Reject(Func<Manifest, Manifest> mutate) => Assert.ThrowsAny<XunitException>(() => AssertManifest(mutate(ValidManifest()), names));
+        static void RejectMapping(ModuleEntry[] units) =>
+            Assert.ThrowsAny<XunitException>(() => AssertX64scTransferMappings(units));
         Reject(m => m with { SchemaVersion = 2 });
         Reject(m => m with { ViceCommit = "abc" });
         Reject(m => m with { FixtureGeneratorVersion = "" });
@@ -79,8 +113,27 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         Reject(m => m with { Fixtures = [m.Fixtures[0], m.Fixtures[0]] });                           // duplicate fixture
         Reject(m => m with { Fixtures = [m.Fixtures[0] with { WriteClock = 100003 }] });              // not the literal checkpoint
         Reject(m => m with { Fixtures = [m.Fixtures[0] with { RomHashes = [] }] });
-        Reject(m => m with { Modules = m.Modules.Skip(1).ToArray() });                                // missing module (MAINCPU)
-        Reject(m => m with { Modules = [.. m.Modules, m.Modules[0]] });                               // duplicate module
+        for (int index = 0; index < names.Length; index++)
+        {
+            RejectUnit(unit => unit with { Mandatory = !unit.Mandatory });
+            RejectUnit(unit => unit with { Mandatory = null });
+            if (string.Equals(names[index], "EVENT", StringComparison.Ordinal))
+                continue;
+
+            RejectMapping([.. valid.Modules[..index], .. valid.Modules[(index + 1)..]]);
+            RejectMapping([.. valid.Modules, valid.Modules[index]]);
+            RejectUnit(unit => unit with { ManagedRecord = "" });
+            RejectUnit(unit => unit with { ManagedAdapter = "" });
+            RejectUnit(unit => unit with { ManagedRecord = "pending: fixture record" });
+            RejectUnit(unit => unit with { ManagedAdapter = "pending: fixture adapter" });
+
+            void RejectUnit(Func<ModuleEntry, ModuleEntry> mutate)
+            {
+                var units = valid.Modules.ToArray();
+                units[index] = mutate(units[index]);
+                RejectMapping(units);
+            }
+        }
         Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "SID", global::System.StringComparison.Ordinal) ? e with { NativeImport = "" } : e).ToArray() }); // blank edge
         Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "SID", global::System.StringComparison.Ordinal) ? e with { RestoreOrder = 0 } : e).ToArray() }); // restore order drift
         Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "CIA1", global::System.StringComparison.Ordinal) ? e with { Categories = [] } : e).ToArray() });

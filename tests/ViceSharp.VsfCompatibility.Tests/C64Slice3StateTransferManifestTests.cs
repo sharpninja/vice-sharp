@@ -1,6 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using ViceSharp.ViceCompatibility.SnapshotFixtures;
 using static ViceSharp.VsfCompatibility.Tests.VsfSlice1ManifestAndResumeContractTests;
 
 namespace ViceSharp.VsfCompatibility.Tests;
@@ -18,25 +15,14 @@ public sealed class C64Slice3StateTransferManifestTests
     /// TR-LOCKSTEP-VSF-001 and TEST-SNP-002.
     /// Use case: Account for every mandatory C64 unit in the cumulative gate.
     /// Acceptance: Every mandatory C64 reader unit names its managed mapping without a pending placeholder.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-04 and TEST-SNP-002/ac-05 and ac-06.
+    /// Bind the same roster, classification and managed mapping assertions as the scripted manifest test.
     /// </summary>
     [Fact]
     public void C64_manifest_has_no_pending_mandatory_transfer_units()
     {
-        using var document = VsfSlice1RealEvidence.ReadJson(VsfSlice1RealEvidence.ManifestPath);
-        var units = document.RootElement.GetProperty("modules").EnumerateArray()
-            .Where(unit => string.Equals(unit.GetProperty("machine").GetString(), "x64sc", StringComparison.Ordinal) &&
-                unit.GetProperty("mandatory").GetBoolean())
-            .ToArray();
-        Assert.NotEmpty(units);
-        var pending = units.Where(unit =>
-            !HasMapping(unit.GetProperty("managedRecord").GetString()) ||
-            !HasMapping(unit.GetProperty("managedAdapter").GetString()))
-            .Select(unit => unit.GetProperty("name").GetString())
-            .ToArray();
-        Assert.True(pending.Length == 0, "BLOCKED: C64 manifest transfer mappings are still pending for " + string.Join(", ", pending));
-
-        static bool HasMapping(string? mapping) =>
-            !string.IsNullOrWhiteSpace(mapping) && !mapping.StartsWith("pending:", StringComparison.OrdinalIgnoreCase);
+        var manifest = ViceSnapshotStateTransferManifestTests.LoadManifest(VsfSlice1RealEvidence.ManifestPath);
+        AssertX64scTransferMappings(manifest.Modules);
     }
 
     /// <summary>
