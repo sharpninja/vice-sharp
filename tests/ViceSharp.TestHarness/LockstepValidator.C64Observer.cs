@@ -8,6 +8,7 @@ namespace ViceSharp.TestHarness;
 /// ac-03/ac-05 and TEST-VICE-001 ac-04. Compare the observation fields
 /// emitted by pinned x64sc over a fully specified capture window.
 /// </summary>
+/// <remarks>2026-12-12: FR-VICE-001 (ac-03, ac-04); TEST-VICE-001 (ac-03, ac-04); TR-VICE-ORACLE-001 (ac-03, ac-04, ac-05). Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed partial class LockstepValidator
 {
     /// <summary>
@@ -23,6 +24,10 @@ public sealed partial class LockstepValidator
         return CompareC64ObserverRecords(managed, ReadC64ObserverTrace(nativeLogLines), requiredLength);
     }
 
+    /// <summary>Runs the existing ReadC64ObserverTrace contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="nativeLogLines">The existing nativeLogLines input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-VICE-001 (ac-03, ac-04); TEST-VICE-001 (ac-03, ac-04, ac-ordered-reset-bus-extras); TR-CYCLE-001 (ac-03, ac-04, ac-05); TR-VICE-ORACLE-001 (ac-03, ac-04, ac-05, ac-ordered-reset-bus-extras). Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static IEnumerable<C64ObserverRecord> ReadC64ObserverTrace(IEnumerable<string> nativeLogLines)
     {
         long lineNumber = 0;
@@ -30,7 +35,7 @@ public sealed partial class LockstepValidator
         foreach (var line in nativeLogLines)
         {
             lineNumber++;
-            if (!line.StartsWith("VICE_OBS,", StringComparison.Ordinal) && line != "VICE_OBS")
+            if (!line.StartsWith("VICE_OBS,", StringComparison.Ordinal) && !string.Equals(line, "VICE_OBS", global::System.StringComparison.Ordinal))
                 continue;
 
             var (record, error) = DecodeC64ObserverLine(line + "\n");
@@ -47,13 +52,16 @@ public sealed partial class LockstepValidator
     /// x64sc wire fields into the comparison contract. Preserve the
     /// missing data byte on idle PHI2 records.
     /// </summary>
+    /// <param name="line">The existing line input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: TEST-VICE-001 (ac-04). Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     internal static (C64ObserverRecord? Record, string? Error) DecodeC64ObserverLine(string line)
     {
         var (row, error) = ObservationLineCodec.Decode(line, allowMissingIdlePhi2Data: true);
         if (row is null)
             return (null, error);
 
-        var phase = row.Phase == "PHI1" ? ClockPhase.Phi1 : ClockPhase.Phi2;
+        var phase = string.Equals(row.Phase, "PHI1", global::System.StringComparison.Ordinal) ? ClockPhase.Phi1 : ClockPhase.Phi2;
         var access = row.Access switch
         {
             "idle" => C64ObserverAccess.Idle,
@@ -116,6 +124,8 @@ public sealed partial class LockstepValidator
     /// evidence on a real access.
     /// 2026-11-24, TEST-VICE-001 ac-04. Check the observed clocks against
     /// the expected gate for this half-cycle even if the streams agree.
+    /// 2026-11-28, TEST-VICE-001 ac-ordered-reset-bus-extras. Compare additional
+    /// reset transfers in their original order.
     /// </summary>
     private static C64ObserverDifference? CompareC64ObserverRecord(
         int halfCycle, C64ObserverRecord managed, C64ObserverRecord native, ulong expectedClock)
@@ -138,6 +148,9 @@ public sealed partial class LockstepValidator
         var dataRequired = expectedPhase == ClockPhase.Phi1 || managed.Access != C64ObserverAccess.Idle;
         if (managed.Data != native.Data || (dataRequired && managed.Data is null))
             return new(halfCycle, nameof(managed.Data), managed.Data, native.Data);
+        if ((managed.ResetTransfers is not null || native.ResetTransfers is not null) &&
+            !(managed.ResetTransfers ?? []).SequenceEqual(native.ResetTransfers ?? []))
+            return new(halfCycle, nameof(managed.ResetTransfers), managed.ResetTransfers, native.ResetTransfers);
         if (managed.InterruptMask != native.InterruptMask)
             return new(halfCycle, nameof(managed.InterruptMask), managed.InterruptMask, native.InterruptMask);
         if (managed.Stolen != native.Stolen)

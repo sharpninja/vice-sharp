@@ -69,6 +69,7 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
 
         var ranAny = false;
         var anyWarp = false;
+        var allLimitedBehind = true;
         var now = Stopwatch.GetTimestamp();
         var swFreq = Stopwatch.Frequency;
 
@@ -95,19 +96,19 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
                 continue;
             }
 
-            PaceLimited(session, anchor, advance, now, swFreq);
+            allLimitedBehind &= PaceLimited(session, anchor, advance, now, swFreq);
         }
 
         if (!ranAny)
             return false;
 
-        // Limiter on: block (yield) until the next high-resolution tick - never spins.
-        // Warp: pass through without blocking (Wait 0) so it always runs flat out.
-        _tick.Wait(anyWarp ? 0 : (int)WaitTimeoutInterval);
+        // Pinned VICE vsync.c:577–596 only sleeps when emulation time is
+        // ahead. Keep existing back-pressure when any limited guest caught up.
+        _tick.Wait(anyWarp || allLimitedBehind ? 0 : (int)WaitTimeoutInterval);
         return true;
     }
 
-    private static void PaceLimited(
+    private static bool PaceLimited(
         EmulatorRuntimeSession session,
         Anchor anchor,
         Func<EmulatorRuntimeSession, long, long> advance,
@@ -130,9 +131,10 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
             anchor.Primed = true;
         }
 
+        var rate = session.LimiterRatePercent;
         var cyclesToAdvance = ComputeLimitedAdvanceCycles(
             frequencyHz,
-            session.LimiterRatePercent,
+            rate,
             swFreq,
             anchor.AnchorWall,
             anchor.AnchorCycle,
@@ -153,9 +155,22 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
             anchor.AnchorCycle = totalCycles;
         }
 
-        if (cyclesToAdvance > 0)
-            advance(session, cyclesToAdvance);
+        if (cyclesToAdvance <= 0)
+            return false;
+
+        var advanced = advance(session, cyclesToAdvance);
+        return advanced > 0 && !ShouldWaitAtLatestCycle(
+            frequencyHz, rate, swFreq, anchor.AnchorWall, anchor.AnchorCycle,
+            Stopwatch.GetTimestamp(), totalCycles + advanced);
     }
+
+    /// <summary>
+    /// TR-PACESEL-STRAT-001 ac-semaphore-no-wait-while-behind. Use the
+    /// post-advance CPU clock to decide whether throttling is still due.
+    /// </summary>
+    internal static bool ShouldWaitAtLatestCycle(
+        long frequencyHz, double rate, long swFreq, long anchorWall, long anchorCycle, long now, long totalCycles)
+        => ComputeRealtimeDeficit(frequencyHz, rate, swFreq, anchorWall, anchorCycle, now, totalCycles, out _) == 0;
 
     // Pacing math is shared with XboxManagedFrameGate via PacingMath (PLAN-XBOXUWP S2).
     // These thin delegates preserve the internal test surface (SemaphoreEmulationGatePacingTests)

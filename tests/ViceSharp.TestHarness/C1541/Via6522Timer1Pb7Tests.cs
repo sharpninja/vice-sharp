@@ -163,10 +163,9 @@ public sealed class Via6522Timer1Pb7Tests
         via.Tick();
         (via.Read(Base + 0x00) & Pb7).Should().Be(Pb7);
 
-        // In one-shot mode T1 stops, so additional ticks must not re-toggle
-        // PB7. Even if T1 were re-triggered the spec says one-shot PB7 stays
-        // high after the first underflow; we check the simpler post-underflow
-        // case here.
+        // FR-VIA-001 ac-t1-one-shot-keeps-counting (2026-11-27):
+        // T1 keeps counting after the one-shot alarm disarms. Subsequent
+        // wraps leave PB7 high until another high-byte start.
         for (int i = 0; i < 20; i++) via.Tick();
         (via.Read(Base + 0x00) & Pb7).Should().Be(Pb7);
     }

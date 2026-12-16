@@ -23,6 +23,12 @@ public interface IMachineProfile
     /// <summary>Video timing family.</summary>
     VideoStandard VideoStandard { get; }
 
+    /// <summary>
+    /// 2026-11-26, FR-CIA-002 ac-02. Model-specific CIA TOD power frequency,
+    /// when the family supplies one.
+    /// </summary>
+    int? CiaTodPowerFrequencyHz => null;
+
     /// <summary>CPU cycles per raster line.</summary>
     int CyclesPerLine { get; }
 
@@ -61,13 +67,4 @@ public interface IMachineProfile
 
     /// <summary>True when cartridge insertion is part of the model's normal boot path.</summary>
     bool CartridgeBootExpected { get; }
-}
-
-/// <summary>
-/// Architecture descriptor with a concrete model profile.
-/// </summary>
-public interface IProfiledArchitectureDescriptor : IArchitectureDescriptor
-{
-    /// <summary>Concrete machine profile for this descriptor.</summary>
-    IMachineProfile MachineProfile { get; }
 }

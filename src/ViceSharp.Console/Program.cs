@@ -19,17 +19,19 @@ string? romPath = null;
 string? machineYamlPath = null;
 string? exportMachinesDir = null;
 
+// 2026-12-12, FR-CFG-001/ac-02: make the existing ordinal option matching
+// and current-culture cycle parsing explicit without changing CLI behavior.
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] == "--cycles" && i + 1 < args.Length)
+    if (string.Equals(args[i], "--cycles", StringComparison.Ordinal) && i + 1 < args.Length)
     {
-        cycles = int.Parse(args[++i]);
+        cycles = int.Parse(args[++i], System.Globalization.CultureInfo.CurrentCulture);
     }
-    else if (args[i] == "--trace" && i + 1 < args.Length)
+    else if (string.Equals(args[i], "--trace", StringComparison.Ordinal) && i + 1 < args.Length)
     {
         traceFile = args[++i];
     }
-    else if (args[i] == "--roms" && i + 1 < args.Length)
+    else if (string.Equals(args[i], "--roms", StringComparison.Ordinal) && i + 1 < args.Length)
     {
         romPath = args[++i];
     }
@@ -198,7 +200,7 @@ if (!string.IsNullOrEmpty(parsed.AutostartPrg) && File.Exists(parsed.AutostartPr
             }
             if (machine.Devices.All.OfType<Mos6502>().FirstOrDefault() is { } cpu)
             {
-                cpu.PC = load;
+                cpu.SetNextInstructionAddress(load);
                 Console.WriteLine($"[ARCH-TESTBENCH-001] PRG dispatch PC set to ${load:X4}");
             }
             Console.WriteLine($"[ARCH-TESTBENCH-001] PRG loaded for autostart (per mon_file.c / autostart patterns)");

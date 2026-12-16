@@ -381,7 +381,7 @@ public sealed class VideoSurfaceIntegrationTests
     }
 
     /// <summary>
-    /// FR: FR-VIC-002, FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-VIC-002, FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: After the BASIC ROM prints READY., every glyph in the
     /// rendered frame buffer must come from the character ROM at the
     /// expected screen position with the expected foreground/background
@@ -438,7 +438,7 @@ public sealed class VideoSurfaceIntegrationTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-001, FR: FR-VIC-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, FR: FR-VIC-002, TR: TR-CYCLE-001.
     /// Use case: After READY., the BASIC input cursor in screen RAM
     /// must alternate between blank ($20) and reverse blank ($A0) as
     /// BASIC's cursor blink ISR ticks.

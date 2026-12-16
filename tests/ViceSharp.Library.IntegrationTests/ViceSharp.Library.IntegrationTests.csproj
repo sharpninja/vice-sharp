@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -10,18 +9,23 @@
     <IsAotCompatible>false</IsAotCompatible>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
   </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\..\src\ViceSharp.Library.ViewModels\ViceSharp.Library.ViewModels.csproj" />
     <ProjectReference Include="..\..\src\ViceSharp.RomM\ViceSharp.RomM.csproj" />
   </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
-
+  <!-- 2026-12-13: Global4.3/4.6. Only pure helper source links are shared; no unit-test assembly or attributed test class reference. -->
+  <ItemGroup>
+    <Compile Include="../ViceSharp.Library.Tests/Adapter/FakeRomMHandler.cs" Link="Shared/Adapter/FakeRomMHandler.cs" />
+    <Compile Include="../ViceSharp.Library.Tests/Adapter/RomMFixtures.cs" Link="Shared/Adapter/RomMFixtures.cs" />
+    <Compile Include="../ViceSharp.Library.Tests/Browse/FakeMachineProvider.cs" Link="Shared/Browse/FakeMachineProvider.cs" />
+    <Compile Include="../ViceSharp.Library.Tests/Browse/FakeGameLauncher.cs" Link="Shared/Browse/FakeGameLauncher.cs" />
+  </ItemGroup>
 </Project>

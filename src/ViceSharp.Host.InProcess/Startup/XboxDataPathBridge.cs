@@ -15,6 +15,7 @@ namespace ViceSharp.Host.Startup;
 /// untouched: the bridge only ever influences it through the
 /// <c>VICESHARP_ROM_PATH</c> environment variable it reads.
 /// </summary>
+/// <remarks>2026-12-12, FR-INP-006 ac-9. Mechanical analyzer repair preserves the existing declarations, operation order, defaults and public contracts; no acceptance claim.</remarks>
 public static class XboxDataPathBridge
 {
     /// <summary>
@@ -55,7 +56,7 @@ public static class XboxDataPathBridge
         Environment.SetEnvironmentVariable(DataRootEnvironmentVariable, root);
 
         // (3) Route ViceSettings' config directory to the same writable root when a builder is given.
-        cfg?.AddInMemoryCollection(new Dictionary<string, string?>
+        cfg?.AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             [ViceConfigLocator.ConfigDirectoryKey] = root,
         });

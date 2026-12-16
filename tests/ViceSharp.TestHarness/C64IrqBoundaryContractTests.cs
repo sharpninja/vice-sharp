@@ -5,12 +5,20 @@ using static ViceSharp.TestHarness.C64ObserverAccess;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// 2026-11-24, FR-CPU-003, TR-CYCLE-001 ac-04, TEST-CPU-001 ac-12.
+/// 2026-11-24, FR-MOS6510-INTERRUPT-001, TR-CYCLE-001 ac-04, TEST-CPU-001 ac-12.
 /// Independent fixtures distinguish the one-shot CIA IRQ on the LDA
 /// operand clock from the earlier IRQ that displaces the following NOP.
 /// </summary>
+/// <remarks>2026-12-12: FR-MOS6510-INTERRUPT-001 (ac-04); TEST-CPU-001 (ac-04, ac-12); TR-CYCLE-001 (ac-04). Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class C64IrqBoundaryContractTests
 {
+    /// <summary>Retains the existing Access contract declaration and behavior.</summary>
+    /// <param name="Clock">The existing Clock input.</param>
+    /// <param name="Kind">The existing Kind input.</param>
+    /// <param name="Address">The existing Address input.</param>
+    /// <param name="Data">The existing Data input.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-INTERRUPT-001 (ac-04); TEST-CPU-001 (ac-04, ac-12); TR-CYCLE-001 (ac-04). Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct Access(ulong Clock, C64ObserverAccess Kind, ushort Address, byte Data);
 
     private readonly record struct Observation(long HalfCycle, Access Bus, bool Irq)
@@ -22,7 +30,7 @@ public sealed class C64IrqBoundaryContractTests
     }
 
     /// <summary>
-    /// 2026-11-24, FR-CPU-003 and TEST-CPU-001 ac-12.
+    /// 2026-11-24, FR-MOS6510-INTERRUPT-001 and TEST-CPU-001 ac-12.
     /// Use case: Compare the early and late IRQ around an immediate LDA.
     /// Acceptance: Accept both pinned witnesses and reject incorrect IRQ, bus, and accumulator observations.
     /// </summary>

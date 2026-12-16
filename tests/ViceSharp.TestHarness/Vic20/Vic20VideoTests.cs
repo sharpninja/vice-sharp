@@ -2,6 +2,8 @@ namespace ViceSharp.TestHarness.Vic20;
 
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Vic;
+using ViceSharp.Core;
+using ViceSharp.Core.Vic20;
 using Xunit;
 
 /// <summary>
@@ -9,6 +11,67 @@ using Xunit;
 /// </summary>
 public sealed class Vic20VideoTests
 {
+    /// <summary>
+    /// 2026-11-27, FR-VIC20-001 ac-vici-light-pen-latches.
+    /// Stock VIC-I serves light-pen latches independently of the register image.
+    /// </summary>
+    [Theory]
+    [InlineData("vic20")]
+    [InlineData("vic20ntsc")]
+    public void Light_pen_reads_use_latches_separate_from_register_writes(string model)
+    {
+        var machine = MachineTestFactory.CreateVic20Machine(model);
+        var vic = Assert.IsType<Mos6561>(machine.Devices.GetByRole(DeviceRole.VideoChip));
+        Assert.Equal(0x57, machine.Bus.Read(0x9006));
+        Assert.Equal(0xEA, machine.Bus.Read(0x9007));
+
+        machine.Bus.Write(0x9006, 0x12);
+        machine.Bus.Write(0x9007, 0x34);
+        var registerImage = Assert.IsType<byte[]>(vic.CaptureVideoLockstepState().Regs);
+        Assert.Equal(0x12, registerImage[6]);
+        Assert.Equal(0x34, registerImage[7]);
+        Assert.Equal(0x57, machine.Bus.Read(0x9006));
+        Assert.Equal(0xEA, machine.Bus.Read(0x9007));
+    }
+
+    /// <summary>
+    /// 2026-11-27, FR-VIC20-002 ac-vici-fetch-physical-open-bus.
+    /// The board's VIC-I fetch path uses a private physical map and video bus latches.
+    /// </summary>
+    [Theory]
+    [InlineData("vic20")]
+    [InlineData("vic20ntsc")]
+    public void Video_fetch_uses_physical_regions_and_its_own_open_bus(string model)
+    {
+        var machine = MachineTestFactory.CreateVic20Machine(model);
+        var vic = Assert.IsType<Mos6561>(machine.Devices.GetByRole(DeviceRole.VideoChip));
+        var ram = Assert.IsType<Vic20SystemRam>(machine.Devices.GetByRole(DeviceRole.SystemRam));
+        var bus = Assert.IsType<BasicBus>(machine.Bus);
+        var color = Assert.IsType<Vic20ColorRam>(bus.FindAddressSpace<Vic20ColorRam>());
+        var chargen = Assert.IsType<RomDevice>(machine.Devices.GetByRole(DeviceRole.ChargenRom));
+
+        ram.RestoreNativeRam(Vic20RamBlocks.Blk0, new byte[0x10000]);
+        ram.Write(0x0407, 0x71);
+        ram.Write(0x0008, 0xA7);
+        ram.Write(0x1009, 0x3B);
+        color.Span[7] = 0x09;
+        color.Span[8] = 0x03;
+        color.Span[9] = 0x0C;
+        color.Span[10] = 0x04;
+        bus.AdoptVic20BusLatches(0x72, 0xBD, 0x06);
+
+        Assert.Equal((Data: (byte)0xB4, Color: (byte)0x09), vic.FetchVideoMemory(0x0407, 0x9601));
+        Assert.Equal(0xB4, bus.VBusLastData);
+        Assert.Equal(0x09, bus.Vic20VideoBusHigh);
+        Assert.Equal((Data: (byte)0xA7, Color: (byte)0x03), vic.FetchVideoMemory(0x0008, 0x9601));
+        Assert.Equal((Data: (byte)0x3B, Color: (byte)0x0C), vic.FetchVideoMemory(0x1009, 0x9601));
+        Assert.Equal((Data: chargen.Peek(0x800A), Color: (byte)0x04), vic.FetchVideoMemory(0x800A, 0x9601));
+        Assert.Equal((Data: (byte)0x04, Color: (byte)0x04), vic.FetchVideoMemory(0x940A, 0x9601));
+        Assert.Equal(0x72, bus.LastBusValue);
+        Assert.Equal(0x04, bus.VBusLastData);
+        Assert.Equal(0x04, bus.Vic20VideoBusHigh);
+    }
+
     [Fact]
     public void ResolveScreenBase_MatchesViceFormula_UnexpandedReadyLayout()
     {

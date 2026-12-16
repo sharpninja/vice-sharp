@@ -213,7 +213,7 @@ Scope: layer-1+
 - The Lorenz test suite passes at 100% (same pass rate as VICE x64sc).
 - The VICE cycle-exact test programs (e.g., those in the VICE test suite repository) produce identical output.
 - Raster effects that depend on sub-cycle timing (FLI, AGSP, sprite stretching) work correctly.
-**Covered by:** FR: FR-BACKFILL-VIDEO-001, FR-CIA-001, FR-CIA-002, FR-CIA-003, FR-CIA-004, FR-CIA-005, FR-CIA-006, FR-CIA-007, FR-CPU-001, FR-CPU-002, FR-CPU-003, FR-CPU-004, FR-CPU-005, FR-CRT-001, FR-CRT-002, FR-CRT-003, FR-CRT-004, FR-CRT-005, FR-DRV-001, FR-DRV-002, FR-DRV-003, FR-DRV-004, FR-DRV-005, FR-DRV-006, FR-INP-001, FR-INP-002, FR-INP-003, FR-INP-004, FR-INP-005, FR-INP-006, FR-MEM-001, FR-MEM-002, FR-MEM-003, FR-MEM-004, FR-MEM-005, FR-MEM-006, FR-TAP-001, FR-TAP-002, FR-TAP-003, FR-TAP-004, FR-TAP-005, FR-VIA-001, FR-VIA-002, FR-VIA-003, FR-VIA-004, FR-VIA-005, FR-VIC-001, FR-VIC-002, FR-VIC-003, FR-VIC-004, FR-VIC-005, FR-VIC-006, FR-VIC-007, FR-VIC-008, FR-VIC-009, FR-VIC-010, FR-VIC20-003, FR-VIC20-004; TEST: TEST-VIC-CHECKPOINT-001, TEST-VIC-RC-001, TEST-CIA-001, TEST-X64SC-LOCKSTEP-001, TEST-CPU-001, TEST-CRT-001, TEST-DRV-001, TEST-INPUT-001, TEST-MEM-001, TEST-TAP-001, TEST-TAPE-RAMP-001, TEST-TAPE-SENSE-001, TEST-VIA-001, TEST-VIC-001, TEST-VIC20-001
+**Covered by:** FR: FR-BACKFILL-VIDEO-001, FR-CIA-001, FR-CIA-002, FR-CIA-003, FR-CIA-004, FR-CIA-005, FR-CIA-006, FR-CIA-007, FR-MOS6510-ISA-001, FR-MOS6510-TIMING-001, FR-MOS6510-INTERRUPT-001, FR-MOS6510-PORT-001, FR-CPU-005, FR-CRT-001, FR-CRT-002, FR-CRT-003, FR-CRT-004, FR-CRT-005, FR-DRV-001, FR-DRV-002, FR-DRV-003, FR-DRV-004, FR-DRV-005, FR-DRV-006, FR-INP-001, FR-INP-002, FR-INP-003, FR-INP-004, FR-INP-005, FR-INP-006, FR-MEM-001, FR-MEM-002, FR-MEM-003, FR-MEM-004, FR-MEM-005, FR-MEM-006, FR-TAP-001, FR-TAP-002, FR-TAP-003, FR-TAP-004, FR-TAP-005, FR-VIA-001, FR-VIA-002, FR-VIA-003, FR-VIA-004, FR-VIA-005, FR-VIC-001, FR-VIC-002, FR-VIC-003, FR-VIC-004, FR-VIC-005, FR-VIC-006, FR-VIC-007, FR-VIC-008, FR-VIC-009, FR-VIC-010, FR-VIC20-003, FR-VIC20-004; TEST: TEST-VIC-CHECKPOINT-001, TEST-VIC-RC-001, TEST-CIA-001, TEST-X64SC-LOCKSTEP-001, TEST-CPU-001, TEST-CRT-001, TEST-DRV-001, TEST-INPUT-001, TEST-MEM-001, TEST-TAP-001, TEST-TAPE-RAMP-001, TEST-TAPE-SENSE-001, TEST-VIA-001, TEST-VIC-001, TEST-VIC20-001
 **Status:** pending
 Scope: layer-1+
 **Acceptance Criteria:**
@@ -251,9 +251,9 @@ Determinism is a foundational requirement for: (1) snapshot-based replay (FR-SNP
 
 ### Technical Specification
 
-1. **No Floating-Point in Emulation Core:** The emulation core (CPU, VIC-II, CIA, SID oscillator/envelope) shall use only integer arithmetic. Floating-point is permitted only in the audio output resampling stage (post-SID, not part of the emulated state).
-2. **No Uninitialized State:** All state variables are explicitly initialized. RAM initialization follows the known C64 power-on pattern (alternating $00/$FF blocks).
-3. **No Random Number Generation:** The emulation core does not use `System.Random` or any PRNG. All "random" behavior comes from the emulated hardware state (e.g., SID noise LFSR, uninitialized RAM patterns).
+1. **Arithmetic:** The emulation core uses integer arithmetic. Floating-point is permitted for post-SID audio resampling and the pinned VICE C64 RAM initialization calculation for geometric bit spacing (`log1p`). The latter must produce the pinned integer bit positions for the same input samples and RAM-fill configuration.
+2. **No Uninitialized State:** All state variables are explicitly initialized. C64 RAM starts from the pinned VICE base pattern and applies its configured seeded bit flips.
+3. **Deterministic Hardware Randomness:** For C64 behaviors that consume the pinned x64sc random stream, use its explicitly seeded PCG algorithm and native draw order. Preserve the exact continuation state in snapshots and replay. Other hardware randomness follows its emulated state (for example, the SID noise LFSR). `System.Random` and unrelated PRNGs remain prohibited in the emulation core.
 4. **Deterministic Tick Order:** Devices are ticked in a fixed, documented order within each clock phase. The order does not change based on runtime conditions.
 5. **No Thread-Dependent State:** The emulation core runs on a single thread. There are no data races, lock-dependent ordering, or thread-pool scheduling dependencies.
 6. **Platform-Independent Arithmetic:** All integer operations produce identical results on x86, x64, and ARM64. No reliance on platform-specific overflow behavior beyond what C# guarantees.
@@ -266,6 +266,7 @@ Determinism is a foundational requirement for: (1) snapshot-based replay (FR-SNP
 4. Video frame checksums (CRC32 of raw pixel data) match for every frame between two runs of the same replay.
 5. Audio sample checksums match for every audio buffer between two runs of the same replay.
 6. Determinism is verified mechanically by the `Category=Determinism` bit-exact replay suites (run by the Nuke `DeterminismTest` target, e.g. `SidDeterminismTests`) plus the cycle-exact lockstep comparison gates against VICE `x64sc` and VSF baselines (Nuke `ParityTest` target).
+7. **Pinned VICE random stream:** With identical seed and configuration, C64 startup reproduces pinned x64sc RAM bytes and the ordered hardware-random draws. Warm reset retains RAM and the stream without consuming startup draws. Power cycling applies the pinned RAM fill at the current stream position. Restoring a snapshot and replaying the same inputs reproduces the subsequent draws, reset RAM and observable machine state, including processor-port effects.
 
 ### Verification Method
 
@@ -288,7 +289,7 @@ Determinism is a foundational requirement for: (1) snapshot-based replay (FR-SNP
 
 - SID filter computation uses fixed-point arithmetic (Q16.16) in the emulation core; float conversion happens only at the audio output boundary.
 - The frame buffer stores raw pixel indices (palette indices), not RGB values, until the output stage.
-- RAM initialization pattern is configurable but defaults to the documented C64 power-on pattern for deterministic cold starts.
+- The C64 cold-start reference uses the pinned VICE RAM pattern and seeded bit flips. Retain the initial seed and RAM-fill configuration for from-reset replay, and restore the saved stream state for snapshot replay.
 **Covered by:** FR: FR-CFG-003, FR-CFG-005, FR-CFG-007, FR-PRF-001, FR-PRF-002, FR-PRF-003, FR-PRF-004, FR-PRF-005, FR-PRF-006, FR-PRF-007, FR-PRF-008, FR-SNP-001, FR-SNP-002; TEST: TEST-CFG-001, TEST-CLI-LAUNCHER-001, TEST-HOST-001, TEST-X64SC-LOCKSTEP-001, TEST-UIDROP-002, TEST-PRF-001, TEST-SNP-001
 **Status:** in_progress
 Scope: layer-1+
@@ -299,6 +300,7 @@ Scope: layer-1+
 - [ ] Video frame checksums (CRC32 of raw pixel data) match for every frame between two runs of the same replay.
 - [ ] Audio sample checksums match for every audio buffer between two runs of the same replay.
 - [ ] Determinism is verified mechanically by the `Category=Determinism` bit-exact replay suites (run by the Nuke `DeterminismTest` target, e.g. `SidDeterminismTests`) plus the cycle-exact lockstep comparison gates against VICE `x64sc` and VSF baselines (Nuke `ParityTest` target).
+- [ ] With identical seed and configuration, C64 startup reproduces pinned x64sc RAM bytes and the ordered hardware-random draws. Warm reset retains RAM and the stream without consuming startup draws. Power cycling applies the pinned RAM fill at the current stream position. Restoring a snapshot and replaying the same inputs reproduces the subsequent draws, reset RAM and observable machine state, including processor-port effects.
 
 ## TR-DRV-EDGE-001
 

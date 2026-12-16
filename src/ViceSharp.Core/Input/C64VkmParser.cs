@@ -3,6 +3,7 @@ using System.Text;
 
 namespace ViceSharp.Core.Input;
 
+/// <remarks>Analyzer repair context (2026-12-12): FR-INP-006 ac-7. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class C64VkmParser
 {
     public static C64VkmParseResult Load(string path)
@@ -67,7 +68,8 @@ public static class C64VkmParser
         ParserState state,
         HashSet<string> includeStack)
     {
-        switch (tokens[0].ToUpperInvariant())
+        var directive = tokens[0].ToUpperInvariant();
+        switch (directive)
         {
             case "!CLEAR":
                 state.Builder.Clear();
@@ -93,6 +95,17 @@ public static class C64VkmParser
                 state.Builder.Remove(tokens[1]);
                 break;
 
+            default:
+                ParseModifierDirective(directive, tokens, path, lineNumber, state);
+                break;
+        }
+    }
+
+    /// <summary>2026-12-12: factor modifier directives while retaining their original callbacks and fallback diagnostic.</summary>
+    private static void ParseModifierDirective(string directive, string[] tokens, string path, int lineNumber, ParserState state)
+    {
+        switch (directive)
+        {
             case "!LSHIFT":
                 ParseModifierLocation(tokens, path, lineNumber, state, keyCode => state.LeftShift = keyCode);
                 break;

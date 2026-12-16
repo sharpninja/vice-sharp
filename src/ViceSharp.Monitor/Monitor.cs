@@ -4,6 +4,9 @@ using ViceSharp.Abstractions;
 
 namespace ViceSharp.Monitor;
 
+/// <remarks>2026-12-12, FR-MON-001: retain this existing public API for compatibility.</remarks>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MON-003 ac-08. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0049", Justification = "2026-12-12, FR-MON-001: The existing public ViceSharp.Monitor.Monitor type and namespace are compatibility contracts; renaming either would break consumers. Compatibility-only exception preserving the existing public contract; no behavior change.")]
 public sealed class Monitor : IMonitor
 {
     private static readonly ConditionalWeakTable<IMachine, WatchList> WatchLists = new();
@@ -71,7 +74,7 @@ public sealed class Monitor : IMonitor
 
     private string Step(string[] parts)
     {
-        int count = parts.Length > 1 && int.TryParse(parts[1], out var c) ? c : 1;
+        int count = parts.Length > 1 && int.TryParse(parts[1], CultureInfo.CurrentCulture, out var c) ? c : 1;
         var results = new List<string>();
         for (int i = 0; i < count; i++)
         {
@@ -105,7 +108,7 @@ public sealed class Monitor : IMonitor
     private string DumpMemory(string[] parts)
     {
         ushort addr = 0;
-        if (parts.Length > 1) ushort.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr);
+        if (parts.Length > 1 && !ushort.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr)) addr = 0;
         var lines = new List<string>();
         for (int l = 0; l < 8; l++)
         {
@@ -348,7 +351,7 @@ public sealed class Monitor : IMonitor
         switch (watch.Kind)
         {
             case WatchKind.Register:
-                return FormatScalar(ReadRegister(watch.Register), watch.Format, watch.Register == "PC");
+                return FormatScalar(ReadRegister(watch.Register), watch.Format, string.Equals(watch.Register, "PC", StringComparison.Ordinal));
             case WatchKind.Memory:
                 return FormatScalar(ReadWatchByte(watch.Start), watch.Format, word: false);
             case WatchKind.Range:
@@ -641,8 +644,8 @@ public sealed class Monitor : IMonitor
     private string Disassemble(string[] parts)
     {
         ushort addr = _machine.GetState().PC;
-        if (parts.Length > 1) ushort.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr);
-        int count = parts.Length > 2 && int.TryParse(parts[2], out var c) ? c : 8;
+        if (parts.Length > 1 && !ushort.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr)) addr = 0;
+        int count = parts.Length > 2 && int.TryParse(parts[2], CultureInfo.CurrentCulture, out var c) ? c : 8;
         var lines = Disassemble(addr, count)
             .Select(entry => $"{entry.Address:X4}  {BitConverter.ToString(entry.Bytes).Replace("-", " ")} {entry.Text}");
         return string.Join("\n", lines);

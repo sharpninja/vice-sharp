@@ -23,6 +23,7 @@ using Xunit;
 /// prior-not-set &amp;&amp; current-set. LeftTrigger hold-to-warp uses hysteresis
 /// (activate &gt;= 0.6, release &lt;= 0.4).
 /// </remarks>
+/// <remarks>2026-12-12: TEST-SYSBTN-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxSystemButtonsBindingTests
 {
@@ -253,6 +254,7 @@ public sealed class XboxSystemButtonsBindingTests
     /// Acceptance: no method declared on <see cref="XboxSystemButtons"/> carries a
     /// <c>DllImport</c> or <c>LibraryImport</c> attribute.
     /// </summary>
+    /// <remarks>2026-12-12: FR-SYSBTN-001; TEST-SYSBTN-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void Evaluator_DeclaresNoPInvoke()
@@ -263,7 +265,7 @@ public sealed class XboxSystemButtonsBindingTests
         foreach (var method in methods)
         {
             Assert.Null(method.GetCustomAttribute<DllImportAttribute>());
-            Assert.DoesNotContain(method.GetCustomAttributes(), a => a.GetType().Name == "LibraryImportAttribute");
+            Assert.DoesNotContain(method.GetCustomAttributes(), a => string.Equals(a.GetType().Name, "LibraryImportAttribute", global::System.StringComparison.Ordinal));
         }
     }
 }

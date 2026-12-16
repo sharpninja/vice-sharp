@@ -68,12 +68,13 @@ public sealed class Vic20HalfCycleComparatorContractTests
         Assert.ThrowsAny<XunitException>(() => AssertEqualStatesMatch(falsePositive));
     }
 
+    /// <remarks>2026-12-12: FR-SNP-005 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-08, ac-09). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void Every_field_of_the_phase_4_set_is_compared_in_order_and_the_first_difference_wins()
     {
         var fields = new[] { "A", "X", "Y", "S", "P", "PC", "Opcode", "MicroOpPhase", "HasBusEvent", "BusAddress", "BusData", "BusAccess", "IsDummy", "IrqStage", "NmiStage", "BaState" };
         Assert.Equal(16, fields.Length);
-        Assert.Equal(fields.Length, fields.Distinct().Count());
+        Assert.Equal(fields.Length, fields.Distinct(StringComparer.Ordinal).Count());
         Assert.True(Array.IndexOf(fields, "BusAddress") > Array.IndexOf(fields, "PC"));
     }
 }

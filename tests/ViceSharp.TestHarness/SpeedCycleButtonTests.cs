@@ -18,6 +18,7 @@ using Xunit;
 /// enabled (200 is the live-audio boundary, not past it). Dragging the
 /// slider past 200 suspends the SID host-side and the label reads "100%".
 /// </summary>
+/// <remarks>2026-12-12, TR-AUDIO-SPEED-001 debounced-rate-change. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class SpeedCycleButtonTests
 {
     /// <summary>
@@ -36,7 +37,7 @@ public sealed class SpeedCycleButtonTests
         var raised = 0;
         vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(AttachPanelViewModel.SpeedCycleLabel))
+            if (global::System.String.Equals(e.PropertyName, nameof(AttachPanelViewModel.SpeedCycleLabel), global::System.StringComparison.Ordinal))
                 raised++;
         };
 

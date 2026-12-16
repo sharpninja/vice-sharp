@@ -14,6 +14,8 @@ using Xunit;
 /// Named palette ids exist. Palette files, frame boundaries, and capture
 /// metadata do not.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-CFG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: FR-CFG-003/ac-01, FR-CFG-003/ac-02, FR-CFG-003/ac-03, FR-CFG-003/ac-04, TEST-CFG-001/ac-1. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class FrCfg003AcceptanceTests
 {
     /// <summary>
@@ -23,6 +25,8 @@ public sealed class FrCfg003AcceptanceTests
     /// Acceptance: Apply sends the discovered file id, not the generic
     /// "vice" fallback.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: TEST-CFG-001/ac-1, FR-CFG-003/ac-01. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task PaletteFile_CanBeDiscoveredAndSelected()
     {
@@ -61,6 +65,8 @@ public sealed class FrCfg003AcceptanceTests
     /// Acceptance: After apply of a missing file, the sent palette id is
     /// still pepto and the status text reports the failure.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: TEST-CFG-001/ac-1, FR-CFG-003/ac-02. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task InvalidPaletteFile_DoesNotReplaceTheActivePalette()
     {
@@ -107,6 +113,9 @@ public sealed class FrCfg003AcceptanceTests
     /// Acceptance: The host apply request says the palette waits for the
     /// next frame.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-CFG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: TEST-CFG-001/ac-1, FR-CFG-003/ac-03. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task PaletteChange_AppliesAtAFrameBoundary()
     {
@@ -120,7 +129,7 @@ public sealed class FrCfg003AcceptanceTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(RpcStatusCode.Ok, response.Status.Code);
-        Assert.NotEqual("pepto", session.DisplaySettings.Palette);
+        Assert.NotEqual("pepto", session.DisplaySettings.Palette, global::System.StringComparer.Ordinal);
         Assert.False(session.DisplayAppliedAtFrameBoundary);
         session.ApplyFrameBoundarySettings();
         Assert.Equal("pepto", session.DisplaySettings.Palette);
@@ -134,6 +143,7 @@ public sealed class FrCfg003AcceptanceTests
     /// Acceptance: A ViceSharp.Core.Media frame type exposes a palette id.
     /// 2026-11-23, dispose the capture writer before removing its scratch files.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: TEST-CFG-001/ac-1, FR-CFG-003/ac-04. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void CapturedFrames_IncludePaletteMetadata()
     {
@@ -160,6 +170,8 @@ public sealed class FrCfg003AcceptanceTests
     /// the settings request and, after a frame-boundary apply, the rendered
     /// border pixel is that red. A named palette sends no color payload.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: TEST-CFG-001/ac-1, FR-CFG-003/ac-01, FR-CFG-003/ac-04. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task PaletteFile_ColorsReachTheRenderer()
     {
@@ -205,6 +217,13 @@ public sealed class FrCfg003AcceptanceTests
         }
     }
 
+    /// <summary>Preserves the original AssertPaletteRejected test or fixture sequence.</summary>
+    /// <param name="vm">The original vm test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="sent">The original sent test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="colorRows">The original colorRows test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-CFG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify palette discovery and selection, invalid-file diagnostics without replacement, frame-boundary application, capture metadata and renderer color delivery. Current effective canonical context: TEST-CFG-001/ac-1, FR-CFG-003/ac-01. Scope: Each method covers its named palette case; passing-source or an AcceptanceTests class name does not establish acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     private static async Task AssertPaletteRejected(AttachPanelViewModel vm, UpdateSettingsRequest? sent, int colorRows)
     {
         var directory = Path.Combine(Path.GetTempPath(), "vicesharp-count-palette-" + Guid.NewGuid().ToString("N"));
@@ -213,11 +232,11 @@ public sealed class FrCfg003AcceptanceTests
         var lines = new string[colorRows];
         for (var i = 0; i < colorRows; i++)
             lines[i] = "00 00 00";
-        await File.WriteAllLinesAsync(file, lines, TestContext.Current.CancellationToken);
+        await (File.WriteAllLinesAsync(file, lines, TestContext.Current.CancellationToken)).ConfigureAwait(true);
         try
         {
             vm.SelectedPalette = file;
-            await vm.ApplySettingsAsync(restartRequired: false, TestContext.Current.CancellationToken);
+            await (vm.ApplySettingsAsync(restartRequired: false, TestContext.Current.CancellationToken)).ConfigureAwait(true);
             Assert.Equal("pepto", sent!.Display!.Palette);
             Assert.Contains("palette", vm.SettingsStatusText, StringComparison.OrdinalIgnoreCase);
         }

@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 2026-11-24, Phase E Step 1: share native observation framing with the C64 test harness. -->
+    <Compile Include="../Shared/ObservationLineCodec.cs" Link="ObservationLineCodec.cs" />
+    <Compile Include="../Shared/ObservationWireRecord.cs" Link="ObservationWireRecord.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="NSubstitute" />
+    <Using Include="Xunit" />
+    <None CopyToOutputDirectory="PreserveNewest" Include="../ViceSharp.NativeClockProbe.Tests/Fixtures/*.c" Link="Fixtures/%(Filename)%(Extension)" />
+    <None Include="../../tools/immutable-vice/clock-observer.c" Link="Fixtures/clock-observer.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/clock-gate.c" Link="Fixtures/clock-gate.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/clock-gate.h" Link="Fixtures/clock-gate.h" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/gate-observer.c" Link="Fixtures/gate-observer.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/bus-observer.c" Link="Fixtures/bus-observer.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/bus-adapter.c" Link="Fixtures/bus-adapter.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/clock-observer-x64sc.c" Link="Fixtures/clock-observer-x64sc.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/obs-emitter.c" Link="Fixtures/obs-emitter.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/obs-emitter.h" Link="Fixtures/obs-emitter.h" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/obs-fields.h" Link="Fixtures/obs-fields.h" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/snapshot-observer.c" Link="Fixtures/snapshot-observer.c" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/snapshot-observer.h" Link="Fixtures/snapshot-observer.h" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../tools/immutable-vice/snapshot-checkpoint.c" Link="Fixtures/snapshot-checkpoint.c" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 2026-11-26, TR-LOCKSTEP-VSF-001 ac-02. Compile the runtime driver against the actual export ABI. -->
+    <None Include="../../native/vice-shim.h" Link="Fixtures/vice-shim.h" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../native/vice-snapshot-runtime.h" Link="Fixtures/vice-snapshot-runtime.h" CopyToOutputDirectory="PreserveNewest" />
+    <None CopyToOutputDirectory="PreserveNewest" Include="../ViceSharp.NativeClockProbe.Tests/Fixtures/*.h" Link="Fixtures/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: Preserve namespace and fixture identities using explicit source links; no unit-assembly reference or rooted source metadata. -->
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/BusAdapterRealProcessTests.cs" Link="BusAdapterRealProcessTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/BusObserverImplementationTests.cs" Link="BusObserverImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/BusObserverRowsImplementationTests.cs" Link="BusObserverRowsImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/ClockGateImplementationTests.cs" Link="ClockGateImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/ClockHookImplementationTests.cs" Link="ClockHookImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/ClockHookX64scImplementationTests.cs" Link="ClockHookX64scImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/ObsEmitterImplementationTests.cs" Link="ObsEmitterImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/SnapshotCheckpointImplementationTests.cs" Link="SnapshotCheckpointImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/SnapshotObserverImplementationTests.cs" Link="SnapshotObserverImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/StdioAdapterRealBindingTests.cs" Link="StdioAdapterRealBindingTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/StdioAdapterRealProcessTests.cs" Link="StdioAdapterRealProcessTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/StealCyclesImplementationTests.cs" Link="StealCyclesImplementationTests.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/CompiledCFixture.cs" Link="CompiledCFixture.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/CompiledBusProbe.cs" Link="CompiledBusProbe.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/StreamCopy.cs" Link="StreamCopy.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/BusAdapterFixtures.cs" Link="BusAdapterFixtures.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/StdioAdapterFixtures.cs" Link="StdioAdapterFixtures.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/RealStdioFixtures.cs" Link="RealStdioFixtures.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/CompiledCFixture.Invocation.cs" Link="CompiledCFixture.Invocation.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/BusObserverContractTests.Shared.cs" Link="Contracts/BusObserverContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/BusObserverRowsContractTests.Shared.cs" Link="Contracts/BusObserverRowsContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/ClockGateContractTests.Shared.cs" Link="Contracts/ClockGateContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/ClockHookContractTests.Shared.cs" Link="Contracts/ClockHookContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/ClockHookX64scContractTests.Shared.cs" Link="Contracts/ClockHookX64scContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/ObsEmitterContractTests.Shared.cs" Link="Contracts/ObsEmitterContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/SnapshotCheckpointContractTests.Shared.cs" Link="Contracts/SnapshotCheckpointContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/SnapshotObserverContractTests.Shared.cs" Link="Contracts/SnapshotObserverContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/StealCyclesContractTests.Shared.cs" Link="Contracts/StealCyclesContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/NativeSnapshotRuntimeContractTests.Shared.cs" Link="Contracts/NativeSnapshotRuntimeContractTests.Shared.cs" />
+    <Compile Include="../ViceSharp.NativeClockProbe.Tests/Contracts/ObservationTraceValidationTests.Shared.cs" Link="Contracts/ObservationTraceValidationTests.Shared.cs" />
+  </ItemGroup>
+</Project>

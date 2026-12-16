@@ -18,9 +18,10 @@ using ViceSharp.Protocol;
 using GrpcContracts = ViceSharp.Protocol.Grpc;
 using Xunit;
 
+/// <remarks>2026-12-12, FR-CFG-003 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
+/// <remarks>2026-12-13: Retains the remaining unit cases after environmental case separation; original assertion and requirement context remain unchanged.</remarks>
 public sealed class ProtocolHostIntegrationTests
-{
-    /// <summary>
+{    /// <summary>
     /// FR: FR-HOST-001, TR: TR-GRPC-BOUNDARY-001.
     /// Use case: A client asks the EmulatorHost service to create a new
     /// emulator session and then to step one frame on that session.
@@ -136,7 +137,7 @@ public sealed class ProtocolHostIntegrationTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(RpcStatusCode.Ok, profiles.Status.Code);
-        Assert.Contains(profiles.Profiles, profile => profile.Id == "c64c" && profile.Machine == "x64sc");
+        Assert.Contains(profiles.Profiles, profile => global::System.String.Equals(profile.Id, "c64c", global::System.StringComparison.Ordinal) && global::System.String.Equals(profile.Machine, "x64sc", global::System.StringComparison.Ordinal));
         Assert.Equal(RpcStatusCode.Ok, settings.Status.Code);
         Assert.NotNull(settings.Settings);
         Assert.Equal(MinimalHostArchitectureDescriptor.ArchitectureId, settings.Settings.ProfileId);
@@ -145,7 +146,7 @@ public sealed class ProtocolHostIntegrationTests
         Assert.Equal(125, updated.Settings.Limiter.RatePercent);
         Assert.False(updated.Settings.Limiter.IsEnabled);
         Assert.Equal(settings.Settings.Display, updated.Settings.Display);
-        Assert.Contains(updated.Diagnostics, diagnostic => diagnostic.Setting == "display" && !diagnostic.AppliedLive);
+        Assert.Contains(updated.Diagnostics, diagnostic => global::System.String.Equals(diagnostic.Setting, "display", global::System.StringComparison.Ordinal) && !diagnostic.AppliedLive);
         ApplySettingsAtFrameBoundary(registry, created.SessionId);
         var afterFrame = await settingsService.GetSettingsAsync(new SessionRequest(created.SessionId), TestContext.Current.CancellationToken);
         Assert.Equal(RpcStatusCode.Ok, afterFrame.Status.Code);
@@ -158,8 +159,8 @@ public sealed class ProtocolHostIntegrationTests
         Assert.Equal("keyboard-only", updated.Settings.Input.Mode);
         Assert.Equal("muted", updated.Settings.Audio!.Mode);
         Assert.Equal("configured-paths", updated.Settings.Resources!.Mode);
-        Assert.Contains(updated.Diagnostics, diagnostic => diagnostic.Setting == "limiter.ratePercent" && diagnostic.AppliedLive);
-        Assert.Contains(updated.Diagnostics, diagnostic => diagnostic.Setting == "profile" && diagnostic.RestartRequired);
+        Assert.Contains(updated.Diagnostics, diagnostic => global::System.String.Equals(diagnostic.Setting, "limiter.ratePercent", global::System.StringComparison.Ordinal) && diagnostic.AppliedLive);
+        Assert.Contains(updated.Diagnostics, diagnostic => global::System.String.Equals(diagnostic.Setting, "profile", global::System.StringComparison.Ordinal) && diagnostic.RestartRequired);
         // LimiterEnabled=false signals warp mode by emitting LimiterRatePercent=0
         // so the status bar can show "WARP" (rate 0 triggers the warp display path).
         Assert.Equal(0, status.EmulatorStatus!.LimiterRatePercent);
@@ -218,7 +219,7 @@ public sealed class ProtocolHostIntegrationTests
         Assert.False(updated.Settings.Display.ShowBorder);
         Assert.Equal(InputPort.Joystick1, updated.Settings.Input.PrimaryJoystickPort);
         Assert.Contains(updated.Diagnostics, diagnostic =>
-            diagnostic.Setting == "profile" &&
+            global::System.String.Equals(diagnostic.Setting, "profile", global::System.StringComparison.Ordinal) &&
             diagnostic.AppliedLive &&
             !diagnostic.RestartRequired);
         Assert.DoesNotContain(updated.Diagnostics, diagnostic => diagnostic.RestartRequired);
@@ -350,7 +351,7 @@ public sealed class ProtocolHostIntegrationTests
             x.State.FireButton);
         Assert.Equal(RpcStatusCode.Ok, key.Status.Code);
         Assert.NotNull(key.InputState);
-        Assert.Contains(key.InputState.Keys, x => x.Key == "Space" && x.IsPressed);
+        Assert.Contains(key.InputState.Keys, x => global::System.String.Equals(x.Key, "Space", global::System.StringComparison.Ordinal) && x.IsPressed);
     }
 
     /// <summary>
@@ -637,25 +638,25 @@ public sealed class ProtocolHostIntegrationTests
     public async Task EmulatorHost_ResetAndAutostartDrive8RequiresAttachedRuntimeDisk()
     {
         var registry = new EmulatorRuntimeRegistry();
-        var machine = MachineTestFactory.CreateC64Machine();
-        var session = new EmulatorRuntimeSession("test-session", machine.Architecture, machine);
+        var session = MachineTestFactory.CreateC64RuntimeSession();
+        var machine = session.Machine;
         registry.Add(session);
         var emulatorHost = new EmulatorHostService(registry, new DefaultEmulatorRuntimeFactory());
         var mediaService = new MediaServiceHost(registry);
 
         var missingDisk = await emulatorHost.ResetAndAutostartDrive8Async(
-            new ResetAndAutostartDrive8Request("test-session"),
+            new ResetAndAutostartDrive8Request(session.SessionId),
             TestContext.Current.CancellationToken);
         var attached = await mediaService.AttachMediaAsync(
             new AttachMediaRequest(
-                "test-session",
+                session.SessionId,
                 MediaSlot.Drive8,
                 string.Empty,
                 "demo.d64",
                 Payload: CreateLoadableD64Image()),
             TestContext.Current.CancellationToken);
         var unsupportedAutostart = await emulatorHost.ResetAndAutostartDrive8Async(
-            new ResetAndAutostartDrive8Request("test-session"),
+            new ResetAndAutostartDrive8Request(session.SessionId),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(RpcStatusCode.FailedPrecondition, missingDisk.Status.Code);
@@ -675,7 +676,7 @@ public sealed class ProtocolHostIntegrationTests
         for (var frame = 0; frame < 520; frame++)
         {
             lastStep = await emulatorHost.StepFrameAsync(
-                new StepFrameRequest("test-session"),
+                new StepFrameRequest(session.SessionId),
                 TestContext.Current.CancellationToken);
             loadedProgram |= BasicAutostartProgramLoaded(machine);
             observedRunCommand |= ScreenContains(machine, [18, 21, 14]);
@@ -689,63 +690,6 @@ public sealed class ProtocolHostIntegrationTests
         Assert.True(observedRunCommand, "ResetAndAutostartDrive8 should type RUN after loading the first D64 PRG.");
         Assert.NotNull(lastStep?.EmulatorStatus);
         Assert.Equal(string.Empty, lastStep.EmulatorStatus.LastHostAutomationError);
-    }
-
-    /// <summary>
-    /// FR: FR-DRV-005, FR-HOST-006; TR: TR-HOST-STATUS-001; TEST-DRV-001.
-    /// Use case: ResetAndAutostartDrive8 must read the PRG from the runtime
-    /// drive after media has been attached, not by re-reading the original
-    /// host D64 file.
-    /// Acceptance: Moving the original D64 file after attach does not break
-    /// autostart; stepping the emulated machine still loads the first PRG from
-    /// the runtime drive.
-    /// </summary>
-    [Fact]
-    public async Task EmulatorHost_ResetAndAutostartDrive8ReadsRuntimeDiskOverIecBus()
-    {
-        var registry = new EmulatorRuntimeRegistry();
-        var machine = MachineTestFactory.CreateC64Machine();
-        // The C64 build wires its drives to its always-on IEC bus, so monitor
-        // that bus (the drives are already connected) rather than a separate one.
-        var iecBus = machine.Devices.All.OfType<IecBusDevice>().Single().Bus;
-        var monitor = new IecBusActivityMonitor(iecBus);
-        var session = new EmulatorRuntimeSession("test-session", machine.Architecture, machine, monitor);
-        registry.Add(session);
-        var emulatorHost = new EmulatorHostService(registry, new DefaultEmulatorRuntimeFactory());
-        var mediaService = new MediaServiceHost(registry);
-        var diskPath = Path.Combine(Path.GetTempPath(), $"vicesharp-{Guid.NewGuid():N}.d64");
-        var movedPath = diskPath + ".moved";
-        await File.WriteAllBytesAsync(diskPath, CreateLoadableD64Image(), TestContext.Current.CancellationToken);
-
-        var attached = await mediaService.AttachMediaAsync(
-            new AttachMediaRequest("test-session", MediaSlot.Drive8, diskPath, "demo.d64"),
-            TestContext.Current.CancellationToken);
-        File.Move(diskPath, movedPath);
-        var autostart = await emulatorHost.ResetAndAutostartDrive8Async(
-            new ResetAndAutostartDrive8Request("test-session"),
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(RpcStatusCode.Ok, attached.Status.Code);
-        Assert.True(attached.Attachment!.AppliedToRuntime);
-        Assert.Equal(RpcStatusCode.Ok, autostart.Status.Code);
-        Assert.NotNull(autostart.EmulatorStatus);
-
-        EmulatorCommandResponse? lastStep = autostart;
-        var loadedProgram = false;
-        for (var frame = 0; frame < 520; frame++)
-        {
-            lastStep = await emulatorHost.StepFrameAsync(
-                new StepFrameRequest("test-session"),
-                TestContext.Current.CancellationToken);
-            loadedProgram |= BasicAutostartProgramLoaded(machine);
-            if (loadedProgram)
-            {
-                break;
-            }
-        }
-
-        Assert.NotNull(lastStep?.EmulatorStatus);
-        Assert.True(loadedProgram, "ResetAndAutostartDrive8 should use the runtime D64 attachment after the source file is moved.");
     }
 
     /// <summary>
@@ -801,12 +745,12 @@ public sealed class ProtocolHostIntegrationTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, profiles.Status.Code);
-        Assert.Contains(profiles.Profiles, profile => profile.Id == "c64gs");
+        Assert.Contains(profiles.Profiles, profile => global::System.String.Equals(profile.Id, "c64gs", global::System.StringComparison.Ordinal));
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, updated.Status.Code);
         Assert.Equal(150, updated.Settings.Limiter.RatePercent);
         Assert.True(updated.Settings.Limiter.IsEnabled);
         Assert.Equal("host", updated.Settings.Display.Renderer);
-        Assert.Contains(updated.Diagnostics, diagnostic => diagnostic.Setting == "display" && !diagnostic.AppliedLive);
+        Assert.Contains(updated.Diagnostics, diagnostic => global::System.String.Equals(diagnostic.Setting, "display", global::System.StringComparison.Ordinal) && !diagnostic.AppliedLive);
         ApplySettingsAtFrameBoundary(host.Services.GetRequiredService<EmulatorRuntimeRegistry>(), created.SessionId);
         var afterFrame = await settingsClient.GetSettingsAsync(new GrpcContracts.SessionRequest { SessionId = created.SessionId },
             cancellationToken: TestContext.Current.CancellationToken);
@@ -819,7 +763,7 @@ public sealed class ProtocolHostIntegrationTests
         Assert.Equal("keyboard-only", updated.Settings.Input.Mode);
         Assert.Equal("muted", updated.Settings.Audio.Mode);
         Assert.Equal("configured-paths", updated.Settings.Resources.Mode);
-        Assert.Contains(updated.Diagnostics, diagnostic => diagnostic.Setting == "profile" && diagnostic.RestartRequired);
+        Assert.Contains(updated.Diagnostics, diagnostic => global::System.String.Equals(diagnostic.Setting, "profile", global::System.StringComparison.Ordinal) && diagnostic.RestartRequired);
     }
 
     /// <summary>
@@ -933,7 +877,7 @@ public sealed class ProtocolHostIntegrationTests
 
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, settings.Status.Code);
         Assert.Contains(settings.Diagnostics, diagnostic =>
-            diagnostic.Setting == "input.joystickRouting" &&
+            global::System.String.Equals(diagnostic.Setting, "input.joystickRouting", global::System.StringComparison.Ordinal) &&
             diagnostic.AppliedLive &&
             !diagnostic.RestartRequired);
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, joystick.Status.Code);
@@ -1006,22 +950,7 @@ public sealed class ProtocolHostIntegrationTests
             new GrpcContracts.DetachMediaRequest { SessionId = created.SessionId, Slot = GrpcContracts.MediaSlot.Drive8 },
             cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, disk.Status.Code);
-        Assert.Equal(GrpcContracts.MediaSlot.Drive8, disk.Attachment.Slot);
-        Assert.Equal("demo.d64", disk.Attachment.DisplayName);
-        Assert.True(disk.Attachment.IsReadOnly);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, tape.Status.Code);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, cartridge.Status.Code);
-        Assert.True(cartridge.Attachment.AppliedToRuntime);
-        Assert.Contains(listed.Attachments, attachment => attachment.Slot == GrpcContracts.MediaSlot.Drive8);
-        Assert.Contains(listed.Attachments, attachment => attachment.Slot == GrpcContracts.MediaSlot.Tape);
-        Assert.Contains(listed.Attachments, attachment => attachment.Slot == GrpcContracts.MediaSlot.Cartridge);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, autostart.Status.Code);
-        Assert.True(autostart.EmulatorStatus.HostAutomationActive);
-        Assert.Equal("C64 BASIC drive 8 autostart", autostart.EmulatorStatus.HostAutomationDescription);
-        Assert.Equal(string.Empty, autostart.EmulatorStatus.LastHostAutomationError);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, ejected.Status.Code);
-        Assert.False(ejected.Attachment.IsAttached);
+        AssertGrpcPayloadAttachments(disk, tape, cartridge, listed, autostart, ejected);
     }
 
     /// <summary>
@@ -1265,141 +1194,6 @@ public sealed class ProtocolHostIntegrationTests
 
         Assert.Equal(RpcStatusCode.InvalidArgument, attached.Status.Code);
         Assert.False(cartridgePort.IsCartridgeAttached);
-    }
-
-    /// <summary>
-    /// FR: FR-HOST-002, TR: TR-GRPC-BOUNDARY-001.
-    /// Use case: The HostProtocolClient must be able to attach media to
-    /// the runtime by sending the file contents inline over gRPC rather
-    /// than relying on a shared filesystem path.
-    /// Acceptance: Attaching media via inline payload returns Ok and the
-    /// host registers the attachment with the runtime.
-    /// </summary>
-    [Fact]
-    public async Task GrpcHostProtocolClient_AttachesMediaPayloadWithoutSharedFilePath()
-    {
-        await using var host = await InProcessGrpcHost.StartAsync(TestContext.Current.CancellationToken);
-        using var client = new GrpcHostProtocolClient(host.Endpoint);
-        var clientOnlyPath = Path.Combine("Z:\\client-only", "demo.d64");
-
-        var response = await client.AttachMediaAsync(
-            MediaSlot.Drive8,
-            clientOnlyPath,
-            isReadOnly: true,
-            CreateD64Image(),
-            "demo.d64",
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(RpcStatusCode.Ok, response.Status.Code);
-        Assert.NotNull(response.Attachment);
-        Assert.Equal("demo.d64", response.Attachment.DisplayName);
-        Assert.True(response.Attachment.IsReadOnly);
-        Assert.NotEqual(clientOnlyPath, response.Attachment.FilePath);
-        Assert.True(File.Exists(response.Attachment.FilePath));
-    }
-
-    /// <summary>
-    /// FR: FR-HOST-001, FR: FR-HOST-003, FR: FR-HOST-005, TR: TR-GRPC-BOUNDARY-001.
-    /// Use case: Walk the generated gRPC clients through Input, Snapshot,
-    /// Video and Capture commands to confirm the entire service surface
-    /// can be driven end-to-end over a single channel.
-    /// Acceptance: Every Input, Snapshot, Video and Capture RPC returns
-    /// Ok over the generated gRPC client and the returned payloads
-    /// match the runtime state.
-    /// </summary>
-    [Fact]
-    public async Task GrpcServices_RoundTripInputSnapshotVideoAndCaptureCommands()
-    {
-        using var host = await CreateGrpcHostAsync();
-        using var httpClient = CreateGrpcHttpClient(host);
-        using var channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpClient = httpClient });
-        var hostClient = new GrpcContracts.EmulatorHost.EmulatorHostClient(channel);
-        var inputClient = new GrpcContracts.InputService.InputServiceClient(channel);
-        var videoClient = new GrpcContracts.VideoService.VideoServiceClient(channel);
-        var snapshotClient = new GrpcContracts.SnapshotService.SnapshotServiceClient(channel);
-        var captureClient = new GrpcContracts.CaptureService.CaptureServiceClient(channel);
-
-        var created = await hostClient.CreateSessionAsync(
-            new GrpcContracts.CreateEmulatorSessionRequest(),
-            cancellationToken: TestContext.Current.CancellationToken);
-        var key = await inputClient.SetKeyStateAsync(
-            new GrpcContracts.SetKeyStateRequest
-            {
-                SessionId = created.SessionId,
-                Key = "Space",
-                IsPressed = true,
-                PhysicalKey = "Space",
-                Text = " ",
-                Modifiers = 1
-            },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var joystick = await inputClient.SetJoystickStateAsync(
-            new GrpcContracts.SetJoystickStateRequest
-            {
-                SessionId = created.SessionId,
-                Port = GrpcContracts.InputPort.Joystick2,
-                DirectionMask = 0x11,
-                FireButton = true
-            },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var videoStatus = await videoClient.GetVideoStatusAsync(
-            new GrpcContracts.SessionRequest { SessionId = created.SessionId },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var frame = await videoClient.GetFrameAsync(
-            new GrpcContracts.SessionRequest { SessionId = created.SessionId },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var snapshot = await snapshotClient.CaptureSnapshotAsync(
-            new GrpcContracts.SessionRequest { SessionId = created.SessionId },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var restored = await snapshotClient.RestoreSnapshotAsync(
-            new GrpcContracts.RestoreSnapshotRequest { SessionId = created.SessionId, Snapshot = snapshot.Snapshot },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var capture = await captureClient.StartCaptureAsync(
-            new GrpcContracts.StartCaptureRequest
-            {
-                SessionId = created.SessionId,
-                Kind = GrpcContracts.CaptureKind.Screenshot,
-                TargetPath = Path.Combine(Path.GetTempPath(), $"vice-sharp-{Guid.NewGuid():N}.bmp")
-            },
-            cancellationToken: TestContext.Current.CancellationToken);
-        var stopped = await captureClient.StopCaptureAsync(
-            new GrpcContracts.StopCaptureRequest { SessionId = created.SessionId, CaptureId = capture.Capture.CaptureId },
-            cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, key.Status.Code);
-        Assert.Contains(key.InputState.Keys, state =>
-            state.Key == "Space" &&
-            state.IsPressed &&
-            state.AppliedToRuntime &&
-            state.PhysicalKey == "Space" &&
-            state.Text == " " &&
-            state.Modifiers == 1);
-        AssertGrpcKeyStateDrivesCiaMatrix(host, created.SessionId);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, joystick.Status.Code);
-        Assert.Contains(joystick.InputState.Joysticks, state =>
-            state.Port == GrpcContracts.InputPort.Joystick2 &&
-            state.State.FireButton &&
-            state.State.AppliedToRuntime);
-        AssertGrpcJoystickStateDrivesCiaPortA(host, created.SessionId);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, videoStatus.Status.Code);
-        Assert.NotNull(videoStatus.VideoStatus);
-        if (videoStatus.VideoStatus.IsAvailable)
-        {
-            Assert.Equal(GrpcContracts.RpcStatusCode.Ok, frame.Status.Code);
-            Assert.NotNull(frame.Frame);
-            Assert.NotEmpty(frame.Frame.Bgra);
-        }
-        else
-        {
-            Assert.Equal(GrpcContracts.RpcStatusCode.Unavailable, frame.Status.Code);
-        }
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, snapshot.Status.Code);
-        Assert.NotEmpty(snapshot.Snapshot.Payload);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, restored.Status.Code);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, capture.Status.Code);
-        Assert.True(capture.Capture.IsActive);
-        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, stopped.Status.Code);
-        Assert.False(stopped.Capture.IsActive);
     }
 
     /// <summary>
@@ -1798,5 +1592,80 @@ public sealed class ProtocolHostIntegrationTests
             machine.Bus.Peek(0x0805) == 0x99 &&
             machine.Bus.Peek(0x002D) == 0x0D &&
             machine.Bus.Peek(0x002E) == 0x08;
+    }
+
+    /// <summary>2026-12-12, FR-CFG-003 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertGrpcPayloadAttachments(GrpcContracts.AttachMediaResponse disk, GrpcContracts.AttachMediaResponse tape, GrpcContracts.AttachMediaResponse cartridge, GrpcContracts.ListMediaResponse listed, GrpcContracts.EmulatorCommandResponse autostart, GrpcContracts.DetachMediaResponse ejected)
+    {
+
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, disk.Status.Code);
+        Assert.Equal(GrpcContracts.MediaSlot.Drive8, disk.Attachment.Slot);
+        Assert.Equal("demo.d64", disk.Attachment.DisplayName);
+        Assert.True(disk.Attachment.IsReadOnly);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, tape.Status.Code);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, cartridge.Status.Code);
+        Assert.True(cartridge.Attachment.AppliedToRuntime);
+        Assert.Contains(listed.Attachments, attachment => attachment.Slot == GrpcContracts.MediaSlot.Drive8);
+        Assert.Contains(listed.Attachments, attachment => attachment.Slot == GrpcContracts.MediaSlot.Tape);
+        Assert.Contains(listed.Attachments, attachment => attachment.Slot == GrpcContracts.MediaSlot.Cartridge);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, autostart.Status.Code);
+        Assert.True(autostart.EmulatorStatus.HostAutomationActive);
+        Assert.Equal("C64 BASIC drive 8 autostart", autostart.EmulatorStatus.HostAutomationDescription);
+        Assert.Equal(string.Empty, autostart.EmulatorStatus.LastHostAutomationError);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, ejected.Status.Code);
+        Assert.False(ejected.Attachment.IsAttached);
+
+    }
+
+    /// <summary>2026-12-12, FR-CFG-003 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    /// <remarks><para>2026-12-12, FR-HOST-004/ac-01, FR-HOST-004/ac-02 and TR-GRPC-BOUNDARY-001/tr-grpc-boundary-ac-1: correct the borrowed host formal to IHost, matching CreateGrpcHostAsync and the existing runtime assertion helpers. The caller still owns its using lifetime; assertion bodies, inputs, order and DTO checks are unchanged. This type-only maintenance makes no acceptance claim.</para></remarks>
+    /// <param name="host">The started IHost borrowed synchronously from the caller; this helper neither replaces nor disposes it.</param>
+    /// <param name="created">The original session-creation response identifying the runtime session inspected by the assertions.</param>
+    /// <param name="key">The original generated-client keyboard-command response.</param>
+    /// <param name="joystick">The original generated-client joystick-command response.</param>
+    /// <param name="videoStatus">The original video-availability response selecting the existing frame assertions.</param>
+    /// <param name="frame">The original frame response retained for available and unavailable video paths.</param>
+    /// <param name="snapshot">The original captured snapshot response and payload.</param>
+    /// <param name="restored">The original snapshot-restore response.</param>
+    /// <param name="capture">The original start-capture response.</param>
+    /// <param name="stopped">The original stop-capture response.</param>
+    private static void AssertGrpcServiceRoundTrip(IHost host, GrpcContracts.CreateEmulatorSessionResponse created, GrpcContracts.InputCommandResponse key, GrpcContracts.InputCommandResponse joystick, GrpcContracts.GetVideoStatusResponse videoStatus, GrpcContracts.GetVideoFrameResponse frame, GrpcContracts.CaptureSnapshotResponse snapshot, GrpcContracts.RestoreSnapshotResponse restored, GrpcContracts.StartCaptureResponse capture, GrpcContracts.StopCaptureResponse stopped)
+    {
+
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, key.Status.Code);
+        Assert.Contains(key.InputState.Keys, state =>
+            global::System.String.Equals(state.Key, "Space", global::System.StringComparison.Ordinal) &&
+            state.IsPressed &&
+            state.AppliedToRuntime &&
+            global::System.String.Equals(state.PhysicalKey, "Space", global::System.StringComparison.Ordinal) &&
+            global::System.String.Equals(state.Text, " ", global::System.StringComparison.Ordinal) &&
+            state.Modifiers == 1);
+        AssertGrpcKeyStateDrivesCiaMatrix(host, created.SessionId);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, joystick.Status.Code);
+        Assert.Contains(joystick.InputState.Joysticks, state =>
+            state.Port == GrpcContracts.InputPort.Joystick2 &&
+            state.State.FireButton &&
+            state.State.AppliedToRuntime);
+        AssertGrpcJoystickStateDrivesCiaPortA(host, created.SessionId);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, videoStatus.Status.Code);
+        Assert.NotNull(videoStatus.VideoStatus);
+        if (videoStatus.VideoStatus.IsAvailable)
+        {
+            Assert.Equal(GrpcContracts.RpcStatusCode.Ok, frame.Status.Code);
+            Assert.NotNull(frame.Frame);
+            Assert.NotEmpty(frame.Frame.Bgra);
+        }
+        else
+        {
+            Assert.Equal(GrpcContracts.RpcStatusCode.Unavailable, frame.Status.Code);
+        }
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, snapshot.Status.Code);
+        Assert.NotEmpty(snapshot.Snapshot.Payload);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, restored.Status.Code);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, capture.Status.Code);
+        Assert.True(capture.Capture.IsActive);
+        Assert.Equal(GrpcContracts.RpcStatusCode.Ok, stopped.Status.Code);
+        Assert.False(stopped.Capture.IsActive);
+
     }
 }

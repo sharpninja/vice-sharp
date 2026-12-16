@@ -9,6 +9,7 @@ namespace ViceSharp.Library.Tests.Covers;
 /// FR-ROMM-COVER-001 (AC-COVER-02/03/04). Use case: covers are cached, fetches are gated and cancellable,
 /// and a failed fetch yields a placeholder rather than throwing.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class CoverCacheTests
 {
@@ -61,7 +62,7 @@ public sealed class CoverCacheTests
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 
-        Func<Task> act = async () => await cache.GetAsync(new CoverRef(null, "/p"), cts.Token);
+        Func<Task> act = async () => await (cache.GetAsync(new CoverRef(null, "/p"), cts.Token)).ConfigureAwait(true);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 

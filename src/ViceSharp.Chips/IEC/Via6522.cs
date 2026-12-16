@@ -16,7 +16,7 @@ namespace ViceSharp.Chips.IEC;
 /// input/output callbacks. Shift register modes, CB1/CB2 handshake, and
 /// latched-input quirks land in later slices.
 /// </summary>
-public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
+public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
 {
     private const ushort DefaultBaseAddress = 0x0000;
     private const ushort DefaultMirrorSize = 0x0010;
@@ -66,11 +66,20 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
     private byte _portBOutput;
     private byte _ddra;
     private byte _ddrb;
+    // FR-VIA-003 ac-native-port-flag-acknowledge. The pinned build keeps the
+    // serialized latch bytes but reads live pins with MYVIA_NEED_LATCHING disabled.
+    private byte _inputLatchA;
+    private byte _inputLatchB;
 
     private ushort _t1Counter;
     private ushort _t1Latch;
     private ushort _t2Counter;
     private bool _t1Running;
+    /// <summary>
+    /// 2026-11-27, FR-VIA-001 ac-t1-one-shot-keeps-counting.
+    /// One-based count phase after the one-shot alarm, or zero before the alarm.
+    /// </summary>
+    private int _t1AfterAlarmPhase;
     private bool _t2Running;
     /// <summary>
     /// VICE continuous T1 period is (latch + 2): N..0 then one phi2 before
@@ -165,14 +174,28 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
     /// <summary>Port A external input function.</summary>
     public Func<byte>? PortAInput { get; set; }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-vic20-true-drive-iec. Allow the board to
+    /// synchronize an external device before a guest port read. Peeks observe only.
+    /// </summary>
+    internal Action? PortAReading { get; set; }
+
     /// <summary>Port B external input function.</summary>
     public Func<byte>? PortBInput { get; set; }
 
     /// <summary>Fires after Port A output bits change.</summary>
     public Action<byte>? PortAOutputChanged { get; set; }
 
+    /// <summary>Read PRA combined with inverted DDRA for output callbacks.</summary>
+    internal byte PublishedPortAPins => ComposePortPins(_portAOutput, _ddra);
+
     /// <summary>Fires after Port B output bits change.</summary>
     public Action<byte>? PortBOutputChanged { get; set; }
+
+    /// <summary>
+    /// Notify connected hardware of a mapped peripheral control write before committing the register.
+    /// </summary>
+    internal Action<byte>? PeripheralControlWriting { get; set; }
 
     /// <inheritdoc />
     public void Reset()
@@ -187,6 +210,9 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
         _t1BusVisible = 0xFFFF;
         _t2BusVisible = 0xFFFF;
         _t1Running = false;
+        _t1AfterAlarmPhase = 0;
+        _restoredTimers = null;
+        _restoredBusOpen = false;
         _t2Running = false;
         _t1ZeroStatePending = false;
         _sr = 0;
@@ -220,31 +246,12 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
         {
             case 0x00: // ORB / IRB
                 {
+                    AcknowledgePortB();
                     var input = PortBInput?.Invoke() ?? 0xFF;
                     return ComposePortBRead(input);
                 }
             case 0x01: // ORA / IRA - clears CA1/CA2 in IFR
-                _ifr &= unchecked((byte)~0x03);
-                RefreshIrq();
-                // Handshake output mode (PCR bits 3..1 = 100): an ORA / IRA
-                // read drives CA2 low; the line stays low until the next CA1
-                // active edge restores it. Symmetric with CB2's ORB-write
-                // handshake.
-                if (GetCa2Mode() == Ca2ModeHandshakeOut)
-                    _ca2State = false;
-                // Pulse output mode (PCR bits 3..1 = 101): an ORA / IRA read
-                // drives CA2 low for exactly one phi2 cycle. The pulse
-                // counter is decremented in Tick(); when it hits zero the
-                // line is automatically restored high.
-                else if (GetCa2Mode() == Ca2ModePulseOut)
-                {
-                    _ca2State = false;
-                    _ca2PulseRemaining = 1;
-                }
-                {
-                    var input = PortAInput?.Invoke() ?? 0xFF;
-                    return (byte)((_portAOutput & _ddra) | (input & (byte)~_ddra));
-                }
+                return CompleteReadPhase28();
             case 0x02: return _ddrb;
             case 0x03: return _ddra;
             case 0x04: // T1C-L: read low + clear T1 flag
@@ -258,16 +265,21 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
             case 0x08: // T2C-L: read low + clear T2 flag
                 _ifr &= unchecked((byte)~IfrTimer2);
                 RefreshIrq();
-                return (byte)(_t2BusVisible & 0xFF);
-            case 0x09: return (byte)(_t2BusVisible >> 8);
+                return (byte)(ReadTimer2BusCounter() & 0xFF);
+            case 0x09: return (byte)(ReadTimer2BusCounter() >> 8);
             case 0x0A:
                 // Reading SR clears the SR IFR flag and rearms an 8-bit shift
                 // transfer for the active mode (common 6522 idiom for chained
                 // shift-in operations).
                 _ifr &= unchecked((byte)~IfrSr);
                 RefreshIrq();
-                _srShiftCount = 0;
-                _srShifting = GetShiftMode() != 0;
+                if (_restoredTimers.HasValue)
+                    RearmRestoredShift();
+                else
+                {
+                    _srShiftCount = 0;
+                    _srShifting = GetShiftMode() != 0;
+                }
                 return _sr;
             case 0x0B: return _acr;
             case 0x0C: return _pcr;
@@ -275,6 +287,7 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
             case 0x0E: return (byte)(_ier | 0x80);
             case 0x0F: // ORA no-handshake
                 {
+                    PortAReading?.Invoke();
                     var input = PortAInput?.Invoke() ?? 0xFF;
                     return (byte)((_portAOutput & _ddra) | (input & (byte)~_ddra));
                 }
@@ -289,27 +302,10 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
         switch (reg)
         {
             case 0x00:
-                _portBOutput = value;
-                PortBOutputChanged?.Invoke(ComposePortPins(_portBOutput, _ddrb));
-                // Handshake output mode (PCR bits 7..5 = 100): an ORB write
-                // drives CB2 low; the line stays low until the next CB1
-                // active edge restores it. This is the canonical 6522 write-
-                // handshake protocol used by boards that wire CB1/CB2.
-                if (GetCb2Mode() == Cb2ModeHandshakeOut)
-                    _cb2State = false;
-                // Pulse output mode (PCR bits 7..5 = 101): an ORB write
-                // drives CB2 low for exactly one phi2 cycle. The pulse
-                // counter is decremented in Tick(); when it hits zero the
-                // line is automatically restored high.
-                else if (GetCb2Mode() == Cb2ModePulseOut)
-                {
-                    _cb2State = false;
-                    _cb2PulseRemaining = 1;
-                }
+                ApplyWritePhase8(ref @value);
                 break;
             case 0x01:
-                _ifr &= unchecked((byte)~0x03);
-                RefreshIrq();
+                AcknowledgePortA();
                 _portAOutput = value;
                 PortAOutputChanged?.Invoke(ComposePortPins(_portAOutput, _ddra));
                 break;
@@ -322,128 +318,128 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
                 PortAOutputChanged?.Invoke(ComposePortPins(_portAOutput, _ddra));
                 break;
             case 0x04:
-                _t1Latch = (ushort)((_t1Latch & 0xFF00) | value);
+                SetTimer1Latch((ushort)((_t1Latch & 0xFF00) | value));
                 break;
             case 0x05:
-                _t1Latch = (ushort)((value << 8) | (_t1Latch & 0x00FF));
-                _t1Counter = _t1Latch;
-                // Same-cycle CPU read after T1H write sees the loaded value
-                // (VICE store at current rclk; no CLK_INC between write and a
-                // following read in the same instruction is rare, but bus
-                // visible must track the write).
-                _t1BusVisible = _t1Latch;
-                _t1Running = true;
-                _t1ZeroStatePending = false;
-                // PB7 timer mode init: ACR bit 7 = 1 + bit 6 = 0 (one-shot)
-                // drives PB7 low at T1 start; the bit returns high on the
-                // first underflow. Continuous mode leaves the toggle state
-                // alone (it free-runs from prior underflows).
-                if ((_acr & AcrT1Pb7Mask) != 0 && (_acr & AcrT1ContinuousMask) == 0)
-                    _pb7TimerToggle = false;
-                _ifr &= unchecked((byte)~IfrTimer1);
-                RefreshIrq();
+                ApplyWritePhase7(ref @value);
                 break;
             case 0x06:
-                _t1Latch = (ushort)((_t1Latch & 0xFF00) | value);
+                SetTimer1Latch((ushort)((_t1Latch & 0xFF00) | value));
                 break;
             case 0x07:
-                _t1Latch = (ushort)((value << 8) | (_t1Latch & 0x00FF));
+                SetTimer1Latch((ushort)((value << 8) | (_t1Latch & 0x00FF)));
                 _ifr &= unchecked((byte)~IfrTimer1);
                 RefreshIrq();
                 break;
             case 0x08:
-                _t2Counter = (ushort)((_t2Counter & 0xFF00) | value);
-                _t2BusVisible = _t2Counter;
+                WriteTimer2Low(value);
                 break;
             case 0x09:
-                _t2Counter = (ushort)((value << 8) | (_t2Counter & 0x00FF));
-                _t2BusVisible = _t2Counter;
-                _t2Running = true;
-                _ifr &= unchecked((byte)~IfrTimer2);
-                RefreshIrq();
+                WriteTimer2High(value);
                 break;
             case 0x0A:
-                _sr = value;
-                // Arm a fresh 8-bit shift transfer. Active phi2 in/out modes
-                // will start shifting on the next Tick; inert modes (000) just
-                // hold the byte.
-                _srShiftCount = 0;
-                _srShifting = GetShiftMode() != 0;
-                _ifr &= unchecked((byte)~IfrSr);
-                RefreshIrq();
+                WriteShiftRegister(value);
                 break;
             case 0x0B:
-                {
-                    var prevMode = GetShiftMode();
-                    _acr = value;
-                    var newMode = GetShiftMode();
-                    if (newMode != prevMode)
-                    {
-                        // Mode change rearms the shift state machine for the
-                        // new direction (or disables it for mode 000).
-                        _srShiftCount = 0;
-                        _srShifting = newMode != 0;
-                    }
-                }
+                ApplyWritePhase11(ref @value);
                 break;
             case 0x0C:
-                _pcr = value;
-                // Apply CB2 output modes immediately on PCR change. Manual
-                // low/high latch the pin to a static level; handshake and
-                // pulse output modes idle the pin high until the next ORB
-                // write (or external CB1 stimulus) drives the handshake.
-                // Input modes leave _cb2State untouched so any prior level
-                // persists until a TriggerCb2 edge arrives.
-                switch (GetCb2Mode())
-                {
-                    case Cb2ModeManualLow:
-                        _cb2State = false;
-                        break;
-                    case Cb2ModeManualHigh:
-                        _cb2State = true;
-                        break;
-                    case Cb2ModeHandshakeOut:
-                    case Cb2ModePulseOut:
-                        _cb2State = true; // idle high until ORB write triggers the handshake
-                        break;
-                }
-                // Apply CA2 output modes on the same PCR write (bits 3..1).
-                // Mirrors the CB2 handling: manual low/high latch directly,
-                // handshake / pulse idle high until an ORA read drives the
-                // handshake, and input modes leave _ca2State alone.
-                switch (GetCa2Mode())
-                {
-                    case Ca2ModeManualLow:
-                        _ca2State = false;
-                        break;
-                    case Ca2ModeManualHigh:
-                        _ca2State = true;
-                        break;
-                    case Ca2ModeHandshakeOut:
-                    case Ca2ModePulseOut:
-                        _ca2State = true; // idle high until ORA read triggers the handshake
-                        break;
-                }
+                // The board observes the write at the source clock before the PCR is replaced.
+                ApplyWritePhase4(ref @value);
                 break;
             case 0x0D:
-                if ((value & IfrAny) == 0)
-                {
-                    _ifr &= (byte)~(value & 0x7F);
-                    RefreshIrq();
-                }
-                break;
             case 0x0E:
-                if ((value & IfrAny) != 0)
-                    _ier |= (byte)(value & 0x7F);
-                else
-                    _ier &= (byte)~(value & 0x7F);
-                RefreshIrq();
+                WriteInterruptRegister(reg, value);
                 break;
             case 0x0F:
                 _portAOutput = value;
-                PortAOutputChanged?.Invoke((byte)(_portAOutput & _ddra));
+                // Viacore publishes the same effective pins via either PRA address.
+                PortAOutputChanged?.Invoke(PublishedPortAPins);
                 break;
         }
+    }
+
+    /// <summary>Reload Timer 2, start counting, and acknowledge its IRQ in the existing order.</summary>
+    /// <remarks>2026-12-12, FR-VIA-001/ac-08 and ac-t2-native-cascaded-underflow: retain live and restored high-byte start behavior.</remarks>
+    /// <param name="value">Timer 2 high byte from the guest store.</param>
+    private void WriteTimer2High(byte value)
+    {
+        _t2Counter = (ushort)((value << 8) | (_restoredTimers?.Timer2LatchLow ?? (byte)_t2Counter));
+        _t2BusVisible = _t2Counter;
+        _t2Running = true;
+        ReloadRestoredTimer2(value);
+        _ifr &= unchecked((byte)~IfrTimer2);
+        RefreshIrq();
+    }
+
+    /// <summary>Apply the distinct IFR acknowledgement or IER set/clear operation.</summary>
+    /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001/ac-04: factor existing interrupt state updates without changing IRQ refresh order.</remarks>
+    /// <param name="register">Original IFR or IER register number, respectively $0D or $0E.</param>
+    /// <param name="value">Original guest byte containing flag bits and the IER set/clear selector.</param>
+    private void WriteInterruptRegister(byte register, byte value)
+    {
+        if (register == 0x0D)
+        {
+            if ((value & IfrAny) == 0)
+            {
+                _ifr &= (byte)~(value & 0x7F);
+                RefreshIrq();
+            }
+            return;
+        }
+        if ((value & IfrAny) != 0)
+            _ier |= (byte)(value & 0x7F);
+        else
+            _ier &= (byte)~(value & 0x7F);
+        RefreshIrq();
+    }
+
+    /// <summary>Write the restored low latch or live Timer 2 counter through the existing path.</summary>
+    /// <remarks>2026-12-12, FR-VIA-001/ac-t2-native-cascaded-underflow: retain independent restored latch and bus-visible counter state.</remarks>
+    /// <param name="value">Timer 2 low byte from the guest store.</param>
+    private void WriteTimer2Low(byte value)
+    {
+        if (_restoredTimers is { } timers)
+        {
+            _restoredTimers = timers with { Timer2LatchLow = value };
+            return;
+        }
+        _t2Counter = (ushort)((_t2Counter & 0xFF00) | value);
+        _t2BusVisible = _t2Counter;
+    }
+
+    /// <summary>Store a shift byte, rearm the current mode, and acknowledge the prior shift interrupt.</summary>
+    /// <remarks>2026-12-12, FR-VIA-002/ac-01 and ac-native-shift-half-phase: preserve the existing live/restored rearm and IRQ order.</remarks>
+    /// <param name="value">New shift-register byte.</param>
+    private void WriteShiftRegister(byte value)
+    {
+        _sr = value;
+        // Active phi2 modes begin the fresh eight-bit transfer on the next Tick.
+        if (_restoredTimers.HasValue)
+            RearmRestoredShift();
+        else
+        {
+            _srShiftCount = 0;
+            _srShifting = GetShiftMode() != 0;
+        }
+        _ifr &= unchecked((byte)~IfrSr);
+        RefreshIrq();
+    }
+
+    /// <summary>2026-11-27, FR-VIA-003 ac-native-port-flag-acknowledge. ORA leaves independently latched CA2 pending.</summary>
+    private void AcknowledgePortA()
+    {
+        var acknowledged = IfrCa1 | ((_pcr & 0x0A) == 0x02 ? 0 : IfrCa2);
+        _ifr = (byte)(_ifr & ~acknowledged);
+        RefreshIrq();
+    }
+
+    /// <summary>2026-11-27, FR-VIA-003 ac-native-port-flag-acknowledge. ORB leaves independently latched CB2 pending.</summary>
+    private void AcknowledgePortB()
+    {
+        var acknowledged = IfrCb1 | ((_pcr & 0xA0) == 0x20 ? 0 : IfrCb2);
+        _ifr = (byte)(_ifr & ~acknowledged);
+        RefreshIrq();
     }
 
     /// <inheritdoc />
@@ -493,76 +489,20 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
             if (_ca2PulseRemaining == 0)
                 _ca2State = true;
         }
-        if (_cb2PulseRemaining > 0)
-        {
-            _cb2PulseRemaining--;
-            if (_cb2PulseRemaining == 0)
-                _cb2State = true;
-        }
+        ApplyTickPhase36();
 
-        if (_t1Running)
-        {
-            // VICE viacore.c continuous T1 period is (latch+2): N..0, FFFF, reload.
-            // One-shot fires on the 0 sample (N+1); free-run spends one extra
-            // phi2 in the 0/FFFF state before reload so periods do not drift
-            // early vs xvic (c=577679 nIrqClk lag with N+1 free-run).
-            var t1Continuous = (_acr & AcrT1ContinuousMask) != 0;
-            if (_t1ZeroStatePending)
-            {
-                _t1ZeroStatePending = false;
-                _ifr |= IfrTimer1;
-                RefreshIrq();
-                if ((_acr & AcrT1Pb7Mask) != 0)
-                {
-                    if (t1Continuous)
-                        _pb7TimerToggle = !_pb7TimerToggle;
-                    else
-                        _pb7TimerToggle = true;
-                }
-                if (t1Continuous)
-                    _t1Counter = _t1Latch;
-                else
-                    _t1Running = false;
-            }
-            else if (_t1Counter == 0)
-            {
-                if (t1Continuous)
-                {
-                    // Free-run: hold 0 for one phi2, fire+reload next tick.
-                    _t1ZeroStatePending = true;
-                }
-                else
-                {
-                    // One-shot: fire on the 0 sample (N+1 from load).
-                    _ifr |= IfrTimer1;
-                    RefreshIrq();
-                    if ((_acr & AcrT1Pb7Mask) != 0)
-                        _pb7TimerToggle = true;
-                    _t1Running = false;
-                }
-            }
-            else
-            {
-                _t1Counter--;
-            }
-        }
+        if (_restoredTimers is null)
+            TickShiftRegister();
+    }
 
-        // T2 is one-shot (no free-run): fire on the 0 sample (N+1).
-        if (_t2Running && (_acr & AcrT2PulseCountMask) == 0)
-        {
-            if (_t2Counter == 0)
-            {
-                _ifr |= IfrTimer2;
-                RefreshIrq();
-                _t2Running = false;
-            }
-            else
-            {
-                _t2Counter--;
-            }
-        }
-
-        TickShiftRegister();
+    /// <summary>
+    /// 2026-11-27, FR-VIA-001 ac-t1-one-shot-keeps-counting.
+    /// Drop the one-shot alarm at zero and retain the separate counter phase.
+    /// </summary>
+    private void DisarmTimer1Alarm()
+    {
+        _t1Running = false;
+        _t1AfterAlarmPhase = _t1Latch + 1;
     }
 
     /// <summary>
@@ -589,6 +529,7 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
         {
             _t2Counter--;
         }
+        PreserveRestoredTimer2Pulse();
     }
 
     /// <summary>
@@ -621,6 +562,7 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
     /// <param name="rising">True for a low-to-high transition; false for high-to-low.</param>
     public void TriggerCb1(bool rising)
     {
+        UpdateRestoredCb1Input(rising);
         var activeEdgeIsRising = (_pcr & PcrCb1ActiveEdgeMask) != 0;
         if (rising == activeEdgeIsRising)
         {
@@ -643,7 +585,7 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
     {
         var mode = GetCb2Mode();
         // Output modes (100..111) ignore externally-driven edges.
-        if (mode >= Cb2ModeHandshakeOut)
+        if (_restoredTimers.HasValue ? !UpdateRestoredCb2Input(rising) : mode >= Cb2ModeHandshakeOut)
             return;
         // Edge direction for input modes is encoded in PCR bit 6 (mode bit 1):
         // 0 = negative/falling active (modes 000/001), 1 = positive/rising
@@ -804,7 +746,8 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
         }
     }
 
-    private void RefreshIrq()
+    /// <summary>2026-11-27, FR-VIA-001 ac-t2-native-cascaded-underflow. Keep the actual source stamp when an alarm supplies it.</summary>
+    private void RefreshIrq(long? sourceClock = null)
     {
         var pending = (byte)(_ifr & _ier & 0x7F);
         var shouldAssert = pending != 0;
@@ -815,13 +758,253 @@ public sealed class Via6522 : IClockedDevice, IAddressSpace, IInterruptSource
 
         if (shouldAssert && !_irqAsserted)
         {
-            _irqLine.Assert(this);
+            if (sourceClock is { } clock)
+                _irqLine.Assert(this, clock);
+            else
+                _irqLine.Assert(this);
             _irqAsserted = true;
         }
         else if (!shouldAssert && _irqAsserted)
         {
-            _irqLine.Release(this);
+            if (sourceClock is { } clock)
+                _irqLine.Release(this, clock);
+            else
+                _irqLine.Release(this);
             _irqAsserted = false;
+        }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Write operations and their original early-return boundary.</summary>
+    private void ApplyWritePhase4(ref byte @value)
+    {
+        PeripheralControlWriting?.Invoke(value);
+                _pcr = value;
+                // Apply CB2 output modes immediately on PCR change. Manual
+                // low/high latch the pin to a static level; handshake and
+                // pulse output modes idle the pin high until the next ORB
+                // write (or external CB1 stimulus) drives the handshake.
+                // Input modes leave _cb2State untouched so any prior level
+                // persists until a TriggerCb2 edge arrives.
+                switch (GetCb2Mode())
+                {
+                    case Cb2ModeManualLow:
+                        _cb2State = false;
+                        break;
+                    case Cb2ModeManualHigh:
+                        _cb2State = true;
+                        break;
+                    case Cb2ModeHandshakeOut:
+                    case Cb2ModePulseOut:
+                        _cb2State = true; // idle high until ORB write triggers the handshake
+                        break;
+                }
+                // Apply CA2 output modes on the same PCR write (bits 3..1).
+                // Mirrors the CB2 handling: manual low/high latch directly,
+                // handshake / pulse idle high until an ORA read drives the
+                // handshake, and input modes leave _ca2State alone.
+                switch (GetCa2Mode())
+                {
+                    case Ca2ModeManualLow:
+                        _ca2State = false;
+                        break;
+                    case Ca2ModeManualHigh:
+                        _ca2State = true;
+                        break;
+                    case Ca2ModeHandshakeOut:
+                    case Ca2ModePulseOut:
+                        _ca2State = true; // idle high until ORA read triggers the handshake
+                        break;
+                }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Write operations and their original early-return boundary.</summary>
+    private void ApplyWritePhase7(ref byte @value)
+    {
+        _t1Latch = (ushort)((value << 8) | (_t1Latch & 0x00FF));
+                _t1Counter = _t1Latch;
+                // Same-cycle CPU read after T1H write sees the loaded value
+                // (VICE store at current rclk; no CLK_INC between write and a
+                // following read in the same instruction is rare, but bus
+                // visible must track the write).
+                _t1BusVisible = _t1Latch;
+                _t1Running = true;
+                _t1AfterAlarmPhase = 0;
+                _t1ZeroStatePending = false;
+                // PB7 timer mode init: ACR bit 7 = 1 + bit 6 = 0 (one-shot)
+                // drives PB7 low at T1 start; the bit returns high on the
+                // first underflow. Continuous mode leaves the toggle state
+                // alone (it free-runs from prior underflows).
+                if ((_acr & AcrT1Pb7Mask) != 0 && (_acr & AcrT1ContinuousMask) == 0)
+                    _pb7TimerToggle = false;
+                ReloadRestoredTimer1();
+                _ifr &= unchecked((byte)~IfrTimer1);
+                RefreshIrq();
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Write operations and their original early-return boundary.</summary>
+    private void ApplyWritePhase8(ref byte @value)
+    {
+        AcknowledgePortB();
+                _portBOutput = value;
+                PortBOutputChanged?.Invoke(ComposePortPins(_portBOutput, _ddrb));
+                // Handshake output mode (PCR bits 7..5 = 100): an ORB write
+                // drives CB2 low; the line stays low until the next CB1
+                // active edge restores it. This is the canonical 6522 write-
+                // handshake protocol used by boards that wire CB1/CB2.
+                if (GetCb2Mode() == Cb2ModeHandshakeOut)
+                    _cb2State = false;
+                // Pulse output mode (PCR bits 7..5 = 101): an ORB write
+                // drives CB2 low for exactly one phi2 cycle. The pulse
+                // counter is decremented in Tick(); when it hits zero the
+                // line is automatically restored high.
+                else if (GetCb2Mode() == Cb2ModePulseOut)
+                {
+                    _cb2State = false;
+                    _cb2PulseRemaining = 1;
+                }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Write operations and their original early-return boundary.</summary>
+    private void ApplyWritePhase11(ref byte @value)
+    {
+        {
+                    var prevMode = GetShiftMode();
+                    if (_restoredTimers.HasValue && ((_acr ^ value) & value & AcrT1Pb7Mask) != 0)
+                        _pb7TimerToggle = true;
+                    SwitchRestoredTimer2Clock(value);
+                    ConfigureRestoredShift(value);
+                    _acr = value;
+                    var newMode = GetShiftMode();
+                    if (_restoredTimers is null && newMode != prevMode)
+                    {
+                        // Mode change rearms the shift state machine for the
+                        // new direction (or disables it for mode 000).
+                        _srShiftCount = 0;
+                        _srShifting = newMode != 0;
+                    }
+                }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    private void ApplyTickPhase12()
+    {
+        var t1Continuous = (_acr & AcrT1ContinuousMask) != 0;
+            if (_t1ZeroStatePending)
+            {
+                _t1ZeroStatePending = false;
+                _ifr |= IfrTimer1;
+                RefreshIrq();
+                if ((_acr & AcrT1Pb7Mask) != 0)
+                {
+                    if (t1Continuous)
+                        _pb7TimerToggle = !_pb7TimerToggle;
+                    else
+                        _pb7TimerToggle = true;
+                }
+                if (t1Continuous)
+                    _t1Counter = _t1Latch;
+                else
+                    DisarmTimer1Alarm();
+            }
+            else if (_t1Counter == 0)
+            {
+                if (t1Continuous)
+                {
+                    // Free-run: hold 0 for one phi2, fire+reload next tick.
+                    _t1ZeroStatePending = true;
+                }
+                else
+                {
+                    // One-shot: fire on the 0 sample (N+1 from load).
+                    _ifr |= IfrTimer1;
+                    RefreshIrq();
+                    if ((_acr & AcrT1Pb7Mask) != 0)
+                        _pb7TimerToggle = true;
+                    DisarmTimer1Alarm();
+                }
+            }
+            else
+            {
+                _t1Counter--;
+            }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Read operations and their original early-return boundary.</summary>
+    private byte CompleteReadPhase28()
+    {
+        AcknowledgePortA();
+                // Handshake output mode (PCR bits 3..1 = 100): an ORA / IRA
+                // read drives CA2 low; the line stays low until the next CA1
+                // active edge restores it. Symmetric with CB2's ORB-write
+                // handshake.
+                if (GetCa2Mode() == Ca2ModeHandshakeOut)
+                    _ca2State = false;
+                // Pulse output mode (PCR bits 3..1 = 101): an ORA / IRA read
+                // drives CA2 low for exactly one phi2 cycle. The pulse
+                // counter is decremented in Tick(); when it hits zero the
+                // line is automatically restored high.
+                else if (GetCa2Mode() == Ca2ModePulseOut)
+                {
+                    _ca2State = false;
+                    _ca2PulseRemaining = 1;
+                }
+                {
+                    PortAReading?.Invoke();
+                    var input = PortAInput?.Invoke() ?? 0xFF;
+                    return (byte)((_portAOutput & _ddra) | (input & (byte)~_ddra));
+                }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    private void ApplyTickPhase36()
+    {
+        if (_cb2PulseRemaining > 0)
+        {
+            _cb2PulseRemaining--;
+            if (_cb2PulseRemaining == 0)
+                _cb2State = true;
+        }
+
+        if (_restoredTimers is { } restored)
+        {
+            TickRestoredTimers(restored);
+        }
+        else if (_t1Running)
+        {
+            // VICE viacore.c continuous T1 period is (latch+2): N..0, FFFF, reload.
+            // One-shot fires on the 0 sample (N+1); free-run spends one extra
+            // phi2 in the 0/FFFF state before reload so periods do not drift
+            // early vs xvic (c=577679 nIrqClk lag with N+1 free-run).
+            ApplyTickPhase12();
+        }
+        else if (_t1AfterAlarmPhase != 0)
+        {
+            // Pinned VICE viacore_t1 reloads even when the one-shot alarm
+            // is disarmed. The extra phase yields $FFFF between zero and N.
+            _t1AfterAlarmPhase = _t1AfterAlarmPhase % (_t1Latch + 2) + 1;
+            _t1Counter = unchecked((ushort)(_t1Latch + 1 - _t1AfterAlarmPhase));
+        }
+
+        // 2026-11-27, FR-VIA-001 criterion 5, Timer 2 one-shot countdown.
+        if (_restoredTimers is null && _t2Running && (_acr & AcrT2PulseCountMask) == 0)
+        {
+            if (_t2Running && _t2Counter == 0)
+            {
+                _ifr |= IfrTimer2;
+                RefreshIrq();
+                _t2Running = false;
+            }
+            if (_t2Running)
+            {
+                _t2Counter = unchecked((ushort)(_t2Counter - 1));
+            }
         }
     }
 }

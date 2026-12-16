@@ -1,4 +1,6 @@
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Cpu;
+using ViceSharp.Core;
 using Xunit;
 using Xunit.Sdk;
 using static ViceSharp.TestHarness.C64ObserverAccess;
@@ -6,7 +8,7 @@ using static ViceSharp.TestHarness.C64ObserverAccess;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// 2026-11-24, FR-CPU-002, TR-CYCLE-001 ac-02/ac-04 and TEST-VICE-001 ac-04.
+/// 2026-11-24, FR-MOS6510-TIMING-001, TR-CYCLE-001 ac-02/ac-04 and TEST-VICE-001 ac-04.
 /// Pin the x64sc JSR bus sequence before and during a VIC-II badline.
 /// Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075, 6510dtvcore.c JSR().
 /// </summary>
@@ -115,6 +117,167 @@ public sealed class C64JsrBusContractTests
             wrong[index] = change(wrong[index]);
             Assert.ThrowsAny<XunitException>(() => AssertJsrWindow(held, wrong));
         }
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05 and TR-CYCLE-001 ac-02/ac-04.
+    /// Use case: Check JSR using pinned rows and a stack double.
+    /// Acceptance: Reject early reads and incorrect PC or SP updates.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Jsr_cpu_gate_assertions_detect_early_reads_and_register_updates(bool held)
+    {
+        var rows = (held ? HeldHighOperand : Uncontended).Split('\n');
+        var mock = rows.Select((line, index) =>
+        {
+            var decoded = LockstepValidator.DecodeC64ObserverLine(line.TrimEnd('\r') + "\n");
+            Assert.Null(decoded.Error);
+            var row = Assert.NotNull(decoded.Record);
+            var pc = held
+                ? index < 3 ? 0x864F : index == 49 ? 0x9000 : 0x8651
+                : index < 3 ? 0x8016 : index == 6 ? 0x9000 : 0x8018;
+            var stack = index < 3 ? 0xF9 : index == 3 ? 0xF8 : 0xF7;
+            C64CpuBusTransfer[] transfers = row.Access == Idle
+                ? []
+                : [new(row.Access == Write, row.Address, Assert.NotNull(row.Data))];
+            return new JsrCpuGate(row.Clock, (ushort)pc, (byte)stack, transfers, row.Access);
+        }).ToArray();
+
+        AssertJsrCpuGates(held, mock);
+        Reject(2, mock[2] with { Stack = 0xF8 });
+        Reject(2, mock[2] with { ReportedAccess = Read });
+        Reject(3, mock[3] with { Pc = mock[0].Pc });
+        Reject(3, mock[3] with { ReportedAccess = Dummy });
+        Reject(4, mock[4] with { Transfers = [] });
+        Reject(mock.Length - 2, mock[^2] with { Pc = 0x9000 });
+        Reject(mock.Length - 1, mock[^1] with { Clock = mock[^1].Clock + 1 });
+        if (held)
+        {
+            Reject(5, mock[5] with { Transfers = mock[^2].Transfers });
+            Reject(5, mock[5] with { ReportedAccess = Read });
+            Reject(47, mock[47] with { Stack = 0xF6 });
+        }
+
+        void Reject(int index, JsrCpuGate replacement)
+        {
+            var wrong = (JsrCpuGate[])mock.Clone();
+            wrong[index] = replacement;
+            Assert.ThrowsAny<XunitException>(() => AssertJsrCpuGates(held, wrong));
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-CYCLE-001 ac-04. Stores CPU-side observations with
+    /// the physical bus transfer, CPU-reported access kind and registers
+    /// at clock close. Both sources must agree with the same native gate.
+    /// </summary>
+    private sealed record JsrCpuGate(ulong Clock, ushort Pc, byte Stack, C64CpuBusTransfer[] Transfers,
+        C64ObserverAccess ReportedAccess);
+
+    /// <summary>
+    /// 2026-11-26, TR-CYCLE-001 ac-04. Compares each CPU clock with the
+    /// adjacent VICE transfer and the source-ordered register changes.
+    /// </summary>
+    private static void AssertJsrCpuGates(bool held, IReadOnlyList<JsrCpuGate> actual)
+    {
+        var reference = ExpectedWindow(held).ToArray();
+        var opcode = reference[0].Address;
+        Assert.Equal(reference.Length, actual.Count);
+        for (var i = 0; i < reference.Length; i++)
+        {
+            var expected = reference[i];
+            var row = actual[i];
+            C64CpuBusTransfer[] expectedTransfers = expected.Access == Idle
+                ? []
+                : [new(expected.Access == Write, expected.Address, Assert.NotNull(expected.Data))];
+            var expectedPc = i < 3 ? opcode : i == reference.Length - 1 ? reference[^1].Address : (ushort)(opcode + 2);
+            var pushes = Math.Clamp(i - 2, 0, 2);
+            Assert.Equal(expected.Clock, row.Clock);
+            Assert.Equal(expectedTransfers, row.Transfers);
+            Assert.Equal(expected.Access, row.ReportedAccess);
+            Assert.Equal(expectedPc, row.Pc);
+            Assert.Equal(0xF9 - pushes, row.Stack);
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05 and TR-CYCLE-001 ac-02/ac-04.
+    /// Use case: Run JSR on the clocked CPU with a bus hold.
+    /// Acceptance: Stack writes complete and the stalled read resumes in order.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Staged_jsr_matches_the_free_and_held_cpu_gates(bool held) =>
+        VerifyHardwareGates(held);
+
+    /// <summary>2026-11-28, FR-MOS6510-TIMING-001 ac-05. Share the measured JSR bus and register gates with the baseline cases.</summary>
+    internal static void VerifyHardwareGates(bool held)
+    {
+        var reference = ExpectedWindow(held).ToArray();
+        var source = reference[0].Address;
+        var ram = new SimpleRam();
+        ram.Write(source, 0x20);
+        ram.Write((ushort)(source + 1), 0x00);
+        ram.Write((ushort)(source + 2), 0x90);
+        ram.Write(0x01F9, 0x5A);
+        ram.Write(0x9000, 0xA9);
+        var bus = new BasicBus();
+        bus.RegisterDevice(ram);
+        List<C64CpuBusTransfer> transfers = [];
+        List<Mos6502.BusCycleTransfer> reported = [];
+        var cpu = new Mos6502(new C64CpuBusCapture(bus, transfers.Add)) { PC = source, S = 0xF9 };
+        var clock = new SystemClock();
+        clock.AdoptElapsedCycles((long)reference[0].Clock - 1);
+        clock.Register(new JsrBadlineHold(clock, held));
+        clock.Register(new Mos6502.CycleExecution(cpu, reported.Add));
+
+        List<JsrCpuGate> observed = [];
+        for (var i = 0; i < reference.Length; i++)
+        {
+            clock.Step();
+            Assert.Equal(transfers.Count, reported.Count);
+            var access = Idle;
+            if (reported.Count != 0)
+            {
+                var actual = Assert.Single(reported);
+                var physical = Assert.Single(transfers);
+                Assert.Equal(physical.Address, actual.Address);
+                Assert.Equal(physical.Data, actual.Data);
+                access = actual.Access switch
+                {
+                    Mos6502.BusCycleAccess.Read => Read,
+                    Mos6502.BusCycleAccess.Write => Write,
+                    Mos6502.BusCycleAccess.DummyRead => Dummy,
+                    _ => throw new InvalidOperationException($"Unexpected CPU bus access: {actual.Access}")
+                };
+            }
+            observed.Add(new((ulong)clock.TotalCycles, cpu.PC, cpu.S, [.. transfers], access));
+            transfers.Clear();
+            reported.Clear();
+        }
+
+        AssertJsrCpuGates(held, observed);
+        Assert.Equal(7, cpu.ExecutedCycles);
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-CYCLE-001 ac-02. Replays the observed JSR badline
+    /// requests, including BA low while the second push is still allowed.
+    /// This fixture supplies hold inputs to the real clock dispatch.
+    /// </summary>
+    private sealed class JsrBadlineHold(SystemClock clock, bool enabled) : IClockedDevice, ICpuCycleStealer
+    {
+        public DeviceId Id => new(0xA002);
+        public string Name => "Pinned JSR bus hold";
+        public uint ClockDivisor => 1;
+        public ClockPhase Phase => ClockPhase.Phi1;
+        public bool IsCpuCycleStolen => enabled && clock.TotalCycles is >= 3224 and <= 3226 or 3267;
+        public bool IsCpuCycleStealMandatory => enabled && clock.TotalCycles is >= 3227 and <= 3266;
+        public void Tick() { }
+        public void Reset() { }
     }
 
     private static void AssertJsrWindow(bool held, C64ObserverRecord[] actual)

@@ -18,6 +18,7 @@ using Xunit;
 /// that cancellation tokens are honoured before any synthetic response
 /// is produced.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class DisconnectedHostProtocolClientTests
 {
     /// <summary>
@@ -270,6 +271,8 @@ public sealed class DisconnectedHostProtocolClientTests
     /// (StartAsync) and a representative settings call
     /// (GetSettingsAsync).
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task Methods_ThrowOnCancelledToken()
     {
@@ -278,13 +281,13 @@ public sealed class DisconnectedHostProtocolClientTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.GetStatusAsync(cts.Token));
+            async () => await client.GetStatusAsync(cts.Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.StartAsync(cts.Token));
+            async () => await client.StartAsync(cts.Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.GetSettingsAsync(cts.Token));
+            async () => await client.GetSettingsAsync(cts.Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.GetFrameAsync(cts.Token));
+            async () => await client.GetFrameAsync(cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>

@@ -3,6 +3,9 @@ namespace ViceSharp.TestHarness;
 using System.Text.Json;
 using Xunit;
 
+    /// <summary>Retains the original DebugAttachFilePublisherTests evidence contract.</summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-HOST-DIAG-001, TEST-HOST-DIAG-001, TR-HOST-DIAG-002, TR-HOST-DIAG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify debug-attach JSON schema/process/endpoint/protocol/timestamps, atomic current-session publication and best-effort removal on clean disposal. Current effective canonical context: FR-HOST-DIAG-001/ac-01, FR-HOST-DIAG-001/ac-03, FR-HOST-DIAG-001/ac-05, TEST-HOST-DIAG-001. Scope: File-publisher unit coverage supports discovery and shutdown metadata, not the entire diagnostics service or UI Copy command. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class DebugAttachFilePublisherTests
 {
     /// <summary>
@@ -11,6 +14,8 @@ public sealed class DebugAttachFilePublisherTests
     /// attach without scanning ports.
     /// Acceptance: WriteAsync emits the documented JSON fields.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify debug-attach JSON schema/process/endpoint/protocol/timestamps, atomic current-session publication and best-effort removal on clean disposal. Current effective canonical context: FR-HOST-DIAG-001/ac-01, FR-HOST-DIAG-001/ac-05. Scope: File-publisher unit coverage supports discovery and shutdown metadata, not the entire diagnostics service or UI Copy command. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task WriteAsync_WritesSchemaPidEndpointProtocolAndTimestamps()
     {
@@ -42,6 +47,8 @@ public sealed class DebugAttachFilePublisherTests
     /// must point external tools at the new active session.
     /// Acceptance: UpdateCurrentSessionAsync rewrites currentSessionId.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify debug-attach JSON schema/process/endpoint/protocol/timestamps, atomic current-session publication and best-effort removal on clean disposal. Current effective canonical context: FR-HOST-DIAG-001/ac-03, FR-HOST-DIAG-001/ac-05. Scope: File-publisher unit coverage supports discovery and shutdown metadata, not the entire diagnostics service or UI Copy command. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task UpdateCurrentSession_RewritesCurrentSessionIdAtomically()
     {
@@ -69,6 +76,8 @@ public sealed class DebugAttachFilePublisherTests
     /// Use case: stale attach files must not survive a clean app shutdown.
     /// Acceptance: DisposeAsync deletes the file best-effort.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify debug-attach JSON schema/process/endpoint/protocol/timestamps, atomic current-session publication and best-effort removal on clean disposal. Current effective canonical context: FR-HOST-DIAG-001/ac-05. Scope: File-publisher unit coverage supports discovery and shutdown metadata, not the entire diagnostics service or UI Copy command. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task DisposeAsync_RemovesAttachFileBestEffort()
     {
@@ -112,11 +121,15 @@ public sealed class DebugAttachFilePublisherTests
 
     private sealed class AsyncDisposableAdapter(object target) : IAsyncDisposable
     {
+    /// <summary>Preserves the original DisposeAsync test or fixture sequence.</summary>
+    /// <returns>The unchanged original fixture, observation, or comparison result.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-HOST-DIAG-001, TEST-HOST-DIAG-001, TR-HOST-DIAG-002, TR-HOST-DIAG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify debug-attach JSON schema/process/endpoint/protocol/timestamps, atomic current-session publication and best-effort removal on clean disposal. Current effective canonical context: FR-HOST-DIAG-001/ac-05. Scope: File-publisher unit coverage supports discovery and shutdown metadata, not the entire diagnostics service or UI Copy command. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
         public async ValueTask DisposeAsync()
         {
             var method = target.GetType().GetMethod("DisposeAsync");
             if (method?.Invoke(target, null) is { } result)
-                await DiagnosticsReflectionTestHelpers.AwaitAsync(result);
+                await (DiagnosticsReflectionTestHelpers.AwaitAsync(result)).ConfigureAwait(true);
         }
     }
 }

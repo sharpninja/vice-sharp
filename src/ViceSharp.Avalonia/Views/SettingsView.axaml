@@ -73,7 +73,8 @@
 
             <StackPanel Spacing="7">
                 <TextBlock Classes="section" Text="uIEC / filesystem IEC" />
-                <TextBox Watermark="Host folder or SD mount path"
+                <!-- 2026-12-12, FR-UISETTINGS-001/ac-01: replace the obsolete property with its supported name, retaining placeholder text, binding and automation ID. -->
+                <TextBox PlaceholderText="Host folder or SD mount path"
                          AutomationProperties.AutomationId="Settings.FileSystemIecRootPath"
                          Text="{Binding FileSystemIecRootPath, Mode=TwoWay}" />
                 <DockPanel LastChildFill="True">

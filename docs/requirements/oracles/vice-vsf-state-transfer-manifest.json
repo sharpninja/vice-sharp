@@ -91,7 +91,7 @@
       "length": 1051671,
       "machine": "xvic",
       "model": "vic20",
-      "command": "/home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/bin-linux/xvic-observer -default \u002Blogcolorize -seed 1 -sounddev dummy -directory /home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data -limitcycles 150002 -model vic20 -memory none -logfile /home/sharpninja/github/vice-sharp/artifacts/native-snapshot-fixtures/20261123-d5b-r17-linux-exact-8a17a076/xvic-pal-unexpanded-LAB-OMARCHY-1.stderr.f895603090374c0ca5774e72e8f9a1d9.vice.log",
+      "command": "/home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/bin-linux/xvic-observer -default +logcolorize -seed 1 -sounddev dummy -directory /home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data -limitcycles 150002 -model vic20 -memory none -logfile /home/sharpninja/github/vice-sharp/artifacts/native-snapshot-fixtures/20261123-d5b-r17-linux-exact-8a17a076/xvic-pal-unexpanded-LAB-OMARCHY-1.stderr.f895603090374c0ca5774e72e8f9a1d9.vice.log",
       "triggerClock": 100002,
       "writeClock": 100002,
       "romHashes": [
@@ -112,7 +112,7 @@
       "length": 827287,
       "machine": "xvic",
       "model": "vic20ntsc",
-      "command": "/home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/bin-linux/xvic-observer -default \u002Blogcolorize -seed 1 -sounddev dummy -directory /home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data -limitcycles 150002 -model vic20ntsc -memory none -logfile /home/sharpninja/github/vice-sharp/artifacts/native-snapshot-fixtures/20261123-d5b-r17-linux-exact-8a17a076/xvic-ntsc-unexpanded-LAB-OMARCHY-1.stderr.ba489a6c717144e99fb38e9a8204506e.vice.log",
+      "command": "/home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/bin-linux/xvic-observer -default +logcolorize -seed 1 -sounddev dummy -directory /home/sharpninja/github/vice-sharp/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data -limitcycles 150002 -model vic20ntsc -memory none -logfile /home/sharpninja/github/vice-sharp/artifacts/native-snapshot-fixtures/20261123-d5b-r17-linux-exact-8a17a076/xvic-ntsc-unexpanded-LAB-OMARCHY-1.stderr.ba489a6c717144e99fb38e9a8204506e.vice.log",
       "triggerClock": 100002,
       "writeClock": 100002,
       "romHashes": [
@@ -126,6 +126,159 @@
         "PAYTON-LEGION2"
       ],
       "observerSha256": "C0137FD57A56CD710C9893AB45821DC137AEA04C0A7EFE594E2D1FB5A56D20A7"
+    },
+    {
+      "path": "artifacts/native-snapshot-fixtures/phase-e-stock-media/active-reu1764-c64c.vsf",
+      "sha256": "4C1964D281B240213C0BFF09CF14BA664BC398600F238888114FEDEFC53F5DDB",
+      "length": 453238,
+      "machine": "x64sc",
+      "model": "c64c",
+      "command": "\u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/build-linux/src/x64sc\u0022 \u0022-default\u0022 \u0022-seed\u0022 \u00221\u0022 \u0022+logcolorize\u0022 \u0022-model\u0022 \u0022c64c\u0022 \u0022-sounddev\u0022 \u0022dummy\u0022 \u0022-directory\u0022 \u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data\u0022 \u0022-drive8type\u0022 \u00220\u0022 \u0022-drive9type\u0022 \u00220\u0022 \u0022-drive10type\u0022 \u00220\u0022 \u0022-drive11type\u0022 \u00220\u0022 \u0022-reusize\u0022 \u0022256\u0022 \u0022-reuimage\u0022 \u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/artifacts/native-snapshot-fixtures/phase-e-media-inputs/reu1764-seed.reu\u0022 \u0022+reuimagerw\u0022 \u0022-reu\u0022 \u0022-limitcycles\u0022 \u0022120000\u0022 \u0022+logtofile\u0022 \u0022-moncommands\u0022 \u0022/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-media-pinned-reu-r1/capture.mon\u0022",
+      "triggerClock": 6,
+      "writeClock": 6,
+      "romHashes": [
+        "89878CEA0A268734696DE11C4BAE593EAAA506465D2029D619C0E0CBCCDFA62D",
+        "83C60D47047D7BEAB8E5B7BF6F67F80DAA088B7A6A27DE0D7E016F6484042721",
+        "FD0D53B8480E86163AC98998976C72CC58D5DD8EB824ED7B829774E74213B420"
+      ],
+      "mediaHashes": [
+        "3F3DE0E4609BE9F22AEA36BFFA9AFB2D3601482DB4032BDD53BA9F126326BD9A"
+      ],
+      "host": "LAB-OMARCHY",
+      "captureReceipt": "/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-media-pinned-reu-r1/receipt.json",
+      "headerVariant": "current-58",
+      "modules": [
+        "MAINCPU:1.4:125",
+        "C64MEM:0.1:65577",
+        "C64CART:0.1:88",
+        "REU1764:0.0:262186",
+        "CIA1:2.5:99",
+        "CIA2:2.5:99",
+        "SID:1.5:58",
+        "SIDEXTENDED:1.4:155",
+        "DRIVE8:2.0:167",
+        "DRIVE9:2.0:167",
+        "DRIVE10:2.0:167",
+        "DRIVE11:2.0:167",
+        "FSDRIVE:0.0:280",
+        "VIC-II:1.3:123437",
+        "GLUE:1.0:25",
+        "C64MEMHACKS:0.0:23",
+        "TAPEPORT:1.0:24",
+        "DATASETTE:1.5:100",
+        "KEYBOARD:1.1:118",
+        "JOYPORT0:0.0:23",
+        "JOYSTICK0:1.2:24",
+        "JOYPORT1:0.0:23",
+        "JOYSTICK1:1.2:24",
+        "USERPORT:1.0:24"
+      ]
+    },
+    {
+      "path": "artifacts/native-snapshot-fixtures/phase-e-stock-media/mounted-tap-c64c.vsf",
+      "sha256": "AE69BA8FE182E711484440818012E9817102FAA2E87C30BFB8F53378D2DD10E8",
+      "length": 191191,
+      "machine": "x64sc",
+      "model": "c64c",
+      "command": "\u0022/home/sharpninja/github/vice-sharp/TestResults/phase-e-entry-20261124T141258/reu1764-20261126T135013/native-cassette-stock-r2/x64sc-fixture\u0022 \u0022-default\u0022 \u0022-seed\u0022 \u00221\u0022 \u0022+logcolorize\u0022 \u0022-model\u0022 \u0022c64c\u0022 \u0022-sounddev\u0022 \u0022dummy\u0022 \u0022-directory\u0022 \u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data\u0022 \u0022-drive8type\u0022 \u00220\u0022 \u0022-drive9type\u0022 \u00220\u0022 \u0022-drive10type\u0022 \u00220\u0022 \u0022-drive11type\u0022 \u00220\u0022 \u0022-limitcycles\u0022 \u0022120000\u0022 \u0022+logtofile\u0022 \u0022-moncommands\u0022 \u0022/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-media-pinned-tape-r1/capture.mon\u0022",
+      "triggerClock": 32211,
+      "writeClock": 32211,
+      "romHashes": [
+        "89878CEA0A268734696DE11C4BAE593EAAA506465D2029D619C0E0CBCCDFA62D",
+        "83C60D47047D7BEAB8E5B7BF6F67F80DAA088B7A6A27DE0D7E016F6484042721",
+        "FD0D53B8480E86163AC98998976C72CC58D5DD8EB824ED7B829774E74213B420"
+      ],
+      "mediaHashes": [
+        "D1184BF2EB3A6AE236315EF172DB2E709EC5F77562917FF1239076A19CEB626A"
+      ],
+      "host": "LAB-OMARCHY",
+      "captureReceipt": "/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-media-pinned-tape-r1/receipt.json",
+      "headerVariant": "current-58",
+      "modules": [
+        "MAINCPU:1.4:125",
+        "C64MEM:0.1:65577",
+        "C64CART:0.1:23",
+        "CIA1:2.5:99",
+        "CIA2:2.5:99",
+        "SID:1.5:58",
+        "SIDEXTENDED:1.4:155",
+        "DRIVE8:2.0:167",
+        "DRIVE9:2.0:167",
+        "DRIVE10:2.0:167",
+        "DRIVE11:2.0:167",
+        "NOIMAGE0:1.0:22",
+        "NOIMAGE1:1.0:22",
+        "NOIMAGE2:1.0:22",
+        "NOIMAGE3:1.0:22",
+        "FSDRIVE:0.0:280",
+        "VIC-II:1.3:123437",
+        "GLUE:1.0:25",
+        "C64MEMHACKS:0.0:23",
+        "TAPEPORT:1.0:24",
+        "DATASETTE:1.5:100",
+        "TAPIMAGE:1.0:54",
+        "TAPE:1.0:62",
+        "KEYBOARD:1.1:118",
+        "JOYPORT0:0.0:23",
+        "JOYSTICK0:1.2:24",
+        "JOYPORT1:0.0:23",
+        "JOYSTICK1:1.2:24",
+        "USERPORT:1.0:24"
+      ]
+    },
+    {
+      "path": "artifacts/native-snapshot-fixtures/phase-e-stock-media/mounted-1541-frostpoint-c64c.vsf",
+      "sha256": "4DB767C3155B8E4B128A18B6C0A0DFFBB5E6EC247E567485343896868D7194A6",
+      "length": 785421,
+      "machine": "x64sc",
+      "model": "c64c",
+      "command": "\u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/build-linux/src/x64sc\u0022 \u0022-default\u0022 \u0022-seed\u0022 \u00221\u0022 \u0022+logcolorize\u0022 \u0022-model\u0022 \u0022c64c\u0022 \u0022-directory\u0022 \u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/artifacts/immutable-vice/cc67418cba58e71d8e70fd353e9de47199ad2075/work-linux/vice/data\u0022 \u0022-sounddev\u0022 \u0022wav\u0022 \u0022-soundarg\u0022 \u0022/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-1541-mounted-stock-r2/probe.wav\u0022 \u0022-drive8type\u0022 \u00221541\u0022 \u0022-drive8truedrive\u0022 \u0022-drive9type\u0022 \u00220\u0022 \u0022-drive10type\u0022 \u00220\u0022 \u0022-drive11type\u0022 \u00220\u0022 \u0022-logfile\u0022 \u0022/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-1541-mounted-stock-r2/vice.log\u0022 \u0022-warp\u0022 \u0022-attach8ro\u0022 \u0022-8\u0022 \u0022/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/tests/ViceSharp.TestHarness/Fixtures/D64/frostpoint.d64\u0022 \u0022-initbreak\u0022 \u0022ready\u0022 \u0022-binarymonitoraddress\u0022 \u0022ip4://127.0.0.1:33717\u0022 \u0022-binarymonitor\u0022",
+      "triggerClock": 2142506,
+      "writeClock": 2142506,
+      "romHashes": [
+        "89878CEA0A268734696DE11C4BAE593EAAA506465D2029D619C0E0CBCCDFA62D",
+        "83C60D47047D7BEAB8E5B7BF6F67F80DAA088B7A6A27DE0D7E016F6484042721",
+        "FD0D53B8480E86163AC98998976C72CC58D5DD8EB824ED7B829774E74213B420",
+        "D1D45AFB46FD4E2B48D93CA367B889D75654A3B7ACF73044E51F6D880C09369E"
+      ],
+      "mediaHashes": [
+        "33D8CD0D3E1C7D7D75F73B1265D2A7FC12EEC50F85E63983EC0BE9BEA4ADCECD"
+      ],
+      "host": "LAB-OMARCHY",
+      "captureReceipt": "/mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/native-1541-mounted-stock-r2/receipt.json",
+      "headerVariant": "current-58",
+      "modules": [
+        "MAINCPU:1.4:125",
+        "C64MEM:0.1:65577",
+        "C64CART:0.1:23",
+        "CIA1:2.5:99",
+        "CIA2:2.5:99",
+        "SID:1.5:58",
+        "SIDEXTENDED:1.4:155",
+        "DRIVE8:2.0:167",
+        "DRIVE9:2.0:167",
+        "DRIVE10:2.0:167",
+        "DRIVE11:2.0:167",
+        "DRIVECPU0:1.3:2174",
+        "1541VIA1D0:2.2:50",
+        "VIA2D0:2.2:50",
+        "GCRIMAGE0:3.1:592094",
+        "NOIMAGE1:1.0:22",
+        "NOIMAGE2:1.0:22",
+        "NOIMAGE3:1.0:22",
+        "FSDRIVE:0.0:280",
+        "VIC-II:1.3:123437",
+        "GLUE:1.0:25",
+        "C64MEMHACKS:0.0:23",
+        "TAPEPORT:1.0:24",
+        "DATASETTE:1.5:100",
+        "KEYBOARD:1.1:118",
+        "JOYPORT0:0.0:23",
+        "JOYSTICK0:1.2:24",
+        "JOYPORT1:0.0:23",
+        "JOYSTICK1:1.2:24",
+        "USERPORT:1.0:24"
+      ]
     }
   ],
   "readOrderSources": {
@@ -150,13 +303,18 @@
       ],
       "nativeExport": "maincpu_snapshot_write_module (mainc64cpu.c 887)",
       "nativeImport": "maincpu_snapshot_read_module (mainc64cpu.c 934)",
-      "managedRecord": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.MainCpuFields (clock, A, X, Y, SP, PC, status)",
-      "managedAdapter": "ViceSharp.ViceCompatibility.X64ScSnapshotCompatibility.Normalize (v1.2 and v1.3 to the pinned v1.4 layout)",
+      "managedRecord": "C64ViceSnapshotStateBridge.State.Cpu and State.Port capture the paused native architectural state and CPU pipeline export. X64ScNativeLaunch.MainCpuFields is the launch-time clock and register projection.",
+      "managedAdapter": "X64ScSnapshotCompatibility.Normalize upgrades validated legacy framing. C64ViceSnapshotStateBridge.Apply installs clock, registers, last opcode information, the saved jam latch and the interrupt continuation. The staged CPU uses the receiving core's retained opcode for jammed dispatch. SystemClock preserves the trap-loaded IRQ/NMI bits through the first resumed jammed instruction, acknowledges them at the next boundary and honors saved RESET through the warm reset path.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 121; mainc64cpu.c 883 to 885, 887, 934",
       "testIds": [
         "NativeViceSnapshotLegacyMainCpuCompatibilityTests (LegacyMainCpuContractTests, LegacyMainCpuImplementationTests)",
         "NativeViceSnapshotResumeTests.SnapshotResume_ObserverClockAndPcMatchVsfMainCpu",
+        "C64NativeReadyStateGateTests.PalPublicReadyRestoreMatchesNativeStateOnEveryBusGate",
+        "C64NativeSavedOpcodeTests.Native_public_restore_resumes_the_stock_armed_CLI",
+        "C64NativeHostInterruptResumeTests",
+        "C64NativeReadyStateGateTests.PalPublicReadyRestoreMatchesSavedJamContinuation",
+        "C64NativeReadyStateGateTests.PalPublicReadyRestoreMatchesSavedJamInterruptGuard",
         "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
       ]
     },
@@ -168,7 +326,8 @@
       "snapshotModules": [
         "C64MEM:0.1",
         "C64ROM:0.0 (save_roms only)",
-        "C64CART:0.1"
+        "C64CART:0.1",
+        "REU1764:0.0 (selected 1764 expansion)"
       ],
       "categories": [
         "ram",
@@ -179,8 +338,8 @@
       ],
       "nativeExport": "c64_snapshot_write_module (c64memsnapshot.c 204, cartridge 243)",
       "nativeImport": "c64_snapshot_read_module (c64memsnapshot.c 246, 254, cartridge 310)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64ViceSnapshotStateBridge.State, C64NativeProcessorPort, NativeBoardRomImages and C64NativeReuContinuation",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply maps physical RAM, processor port, optional system ROMs and selected 1764 cartridge.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 122; c64memsnapshot.c 66 to 68, 78, 130, 200 to 202, 204, 243, 246, 254, 310; c64carthooks.c 3285 to 3287, 3289, 3917",
       "testIds": [
@@ -204,12 +363,13 @@
       ],
       "nativeExport": "ciacore_snapshot_write_module (ciacore.c 2221)",
       "nativeImport": "ciacore_snapshot_read_module (ciacore.c 2357)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "NativeCiaState with C64NativeCiaSerialContinuation, C64NativeCiaInterruptContinuation, C64NativeCiaTodContinuation and C64NativeCiaPortB",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply installs CIA1 timers, serial, TOD and IFR; the Datasette supplies FLAG.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 123; ciacore.c 2146 to 2147, 2221, 2357",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeCiaPortBSnapshotTests.Native_public_restore_replays_stock_cia_portb_outputs"
       ]
     },
     {
@@ -229,12 +389,13 @@
       ],
       "nativeExport": "ciacore_snapshot_write_module (ciacore.c 2221)",
       "nativeImport": "ciacore_snapshot_read_module (ciacore.c 2357)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "NativeCiaState with C64NativeCiaSerialContinuation, C64NativeCiaInterruptContinuation, C64NativeCiaTodContinuation and C64NativeCiaPortB",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply installs CIA2 state and its NMI line; NativeIecDriveRestore owns the true-drive continuation.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 124; ciacore.c 2146 to 2147, 2221, 2357",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeCiaPortBSnapshotTests.Native_public_restore_replays_stock_cia_portb_outputs"
       ]
     },
     {
@@ -253,8 +414,8 @@
       ],
       "nativeExport": "sid_snapshot_write_module (sid-snapshot.c 1152, 1172, 1176)",
       "nativeImport": "sid_snapshot_read_module (sid-snapshot.c 1184, 1189, 1193)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "SidNativeSnapshotState and C64NativeSnapshotDevices",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply restores the matching single reSID configuration and saved digital state.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 125; sid-snapshot.c 132, 141 to 142, 935, 939 to 940, 1152, 1184",
       "testIds": [
@@ -271,7 +432,9 @@
         "VDRIVEIMAGE8:2.0 (image attached)",
         "DRIVECPU0:1.3 (true drive emulation)",
         "1541VIA1D0:2.2 (true drive emulation)",
-        "VIA2D0:2.2 (true drive emulation)"
+        "VIA2D0:2.2 (true drive emulation)",
+        "GCRIMAGE0:3.1 (raw mounted medium)",
+        "NOIMAGE0:1.0 (no embedded medium)"
       ],
       "categories": [
         "drive type",
@@ -281,13 +444,17 @@
       ],
       "nativeExport": "drive_snapshot_write_module (drive-snapshot.c 115; per unit 139 to 162, cpu and via modules 245 to 249)",
       "nativeImport": "drive_snapshot_read_module (drive-snapshot.c 309; per unit 333, cpu and via modules 494 to 498, vdrive images 586)",
-      "managedRecord": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.DriveUnit (present, has_tde, has_drives)",
-      "managedAdapter": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.ComputePrecondition (R10 A launch precondition)",
+      "managedRecord": "X64ScNativeLaunch.DriveUnit for launch. C64Native1541CpuContinuation for the paused drive CPU, physical RAM, clock schedule, both VIAs and supported mechanism state.",
+      "managedAdapter": "X64ScNativeLaunch.ComputePrecondition configures the stock load. SnapshotIecDriveReader exports active units. NativeIecDriveRestore.Prepare and PreparedDrive.ApplyDevices bind the matching coordinated 1541 and paused IEC bus. The C64 public raw GCR path admits one mounted unit 8.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 126; drive-snapshot.c 112 to 113, 115, 139 to 162, 245 to 249, 309, 333, 494 to 498, 586, 540 to 550",
       "testIds": [
         "NativeLaunchPreconditionContractTests",
         "NativeLaunchPreconditionImplementationTests",
+        "C64NativeDriveCpuInstallTests",
+        "C64NativeDriveViaInstallTests",
+        "C64NativeDriveMechanismInstallTests",
+        "C64NativeDriveRotationResumeTests",
         "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
       ]
     },
@@ -301,7 +468,8 @@
         "VDRIVEIMAGE9:2.0 (image attached)",
         "DRIVECPU1:1.3 (true drive emulation)",
         "1541VIA1D1:2.2 (true drive emulation)",
-        "VIA2D1:2.2 (true drive emulation)"
+        "VIA2D1:2.2 (true drive emulation)",
+        "NOIMAGE1:1.0 (no embedded medium)"
       ],
       "categories": [
         "drive type",
@@ -311,8 +479,8 @@
       ],
       "nativeExport": "drive_snapshot_write_module (drive-snapshot.c 115; per unit 139 to 162, cpu and via modules 245 to 249)",
       "nativeImport": "drive_snapshot_read_module (drive-snapshot.c 309; per unit 333, cpu and via modules 494 to 498, vdrive images 586)",
-      "managedRecord": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.DriveUnit (present, has_tde, has_drives)",
-      "managedAdapter": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.ComputePrecondition (R10 A launch precondition)",
+      "managedRecord": "X64ScNativeLaunch.DriveUnit for launch. SnapshotIecDriveReader uses C64Native1541CpuContinuation for an active supported unit.",
+      "managedAdapter": "X64ScNativeLaunch.ComputePrecondition configures the stock load. NativeIecDriveRestore.Prepare requires the corresponding coordinated unit and connected IEC interface for an active supported 1541. Unit 9 lacks the separately witnessed mounted unit-8 binding.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 126; drive-snapshot.c 112 to 113, 115, 139 to 162, 245 to 249, 309, 333, 494 to 498, 586",
       "testIds": [
@@ -330,7 +498,8 @@
         "VDRIVEIMAGE10:2.0 (image attached)",
         "DRIVECPU2:1.3 (true drive emulation)",
         "1541VIA1D2:2.2 (true drive emulation)",
-        "VIA2D2:2.2 (true drive emulation)"
+        "VIA2D2:2.2 (true drive emulation)",
+        "NOIMAGE2:1.0 (no embedded medium)"
       ],
       "categories": [
         "drive type",
@@ -340,8 +509,8 @@
       ],
       "nativeExport": "drive_snapshot_write_module (drive-snapshot.c 115; per unit 139 to 162, cpu and via modules 245 to 249)",
       "nativeImport": "drive_snapshot_read_module (drive-snapshot.c 309; per unit 333, cpu and via modules 494 to 498, vdrive images 586)",
-      "managedRecord": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.DriveUnit (present, has_tde, has_drives)",
-      "managedAdapter": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.ComputePrecondition (R10 A launch precondition)",
+      "managedRecord": "X64ScNativeLaunch.DriveUnit for launch. SnapshotIecDriveReader uses C64Native1541CpuContinuation for an active supported unit.",
+      "managedAdapter": "X64ScNativeLaunch.ComputePrecondition configures the stock load. NativeIecDriveRestore.Prepare requires the corresponding coordinated unit and connected IEC interface for an active supported 1541. Unit 10 lacks the separately witnessed mounted unit-8 binding.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 126; drive-snapshot.c 112 to 113, 115, 139 to 162, 245 to 249, 309, 333, 494 to 498, 586",
       "testIds": [
@@ -359,7 +528,8 @@
         "VDRIVEIMAGE11:2.0 (image attached)",
         "DRIVECPU3:1.3 (true drive emulation)",
         "1541VIA1D3:2.2 (true drive emulation)",
-        "VIA2D3:2.2 (true drive emulation)"
+        "VIA2D3:2.2 (true drive emulation)",
+        "NOIMAGE3:1.0 (no embedded medium)"
       ],
       "categories": [
         "drive type",
@@ -369,8 +539,8 @@
       ],
       "nativeExport": "drive_snapshot_write_module (drive-snapshot.c 115; per unit 139 to 162, cpu and via modules 245 to 249)",
       "nativeImport": "drive_snapshot_read_module (drive-snapshot.c 309; per unit 333, cpu and via modules 494 to 498, vdrive images 586)",
-      "managedRecord": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.DriveUnit (present, has_tde, has_drives)",
-      "managedAdapter": "ViceSharp.ViceCompatibility.X64ScNativeLaunch.ComputePrecondition (R10 A launch precondition)",
+      "managedRecord": "X64ScNativeLaunch.DriveUnit for launch. SnapshotIecDriveReader uses C64Native1541CpuContinuation for an active supported unit.",
+      "managedAdapter": "X64ScNativeLaunch.ComputePrecondition configures the stock load. NativeIecDriveRestore.Prepare requires the corresponding coordinated unit and connected IEC interface for an active supported 1541. Unit 11 lacks the separately witnessed mounted unit-8 binding.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 126; drive-snapshot.c 112 to 113, 115, 139 to 162, 245 to 249, 309, 333, 494 to 498, 586",
       "testIds": [
@@ -387,16 +557,18 @@
         "FSDRIVE:0.0"
       ],
       "categories": [
-        "file system drive state"
+        "serial filename workspace and cursor"
       ],
-      "nativeExport": "fsdrive_snapshot_write_module (fsdrive-snapshot.c 52)",
-      "nativeImport": "fsdrive_snapshot_read_module (fsdrive-snapshot.c 79)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "nativeExport": "fsdrive_snapshot_write_module (serial/fsdrive.c 389)",
+      "nativeImport": "fsdrive_snapshot_read_module (serial/fsdrive.c 416)",
+      "managedRecord": "ViceSharp.Chips.Serial.VirtualDriveServer.FilenameState (256-byte Buffer, UInt16 Cursor)",
+      "managedAdapter": "C64ViceSnapshotReader.ReadFsDrive and C64ViceSnapshotStateBridge.Apply to the board\u0027s VirtualDriveServer",
       "mandatory": true,
-      "sourceAnchor": "c64-snapshot.c 127; fsdrive-snapshot.c 48 to 50, 52, 79",
+      "sourceAnchor": "c64-snapshot.c 127; serial/Makefile.am 25; serial/fsdrive.c 385 to 446",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeFsDriveSnapshotTests.Native_public_restore_resumes_stock_filename_buffer",
+        "C64NativeFsDriveSnapshotTests.Native_public_restore_matches_stock_fast_iec_pins"
       ]
     },
     {
@@ -416,12 +588,16 @@
       ],
       "nativeExport": "vicii_snapshot_write_module (viciisc/vicii-snapshot.c 68)",
       "nativeImport": "vicii_snapshot_read_module (viciisc/vicii-snapshot.c 166)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64NativeVicContinuation",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply restores the saved VIC-II registers, raster, fetch and finite drawing state.",
       "mandatory": true,
-      "sourceAnchor": "c64-snapshot.c 128; viciisc/vicii-snapshot.c 64 to 66, 68, 166",
+      "sourceAnchor": "c64-snapshot.c 128; viciisc/vicii-snapshot.c 64 to 66, 68, 166; viciisc/vicii-draw-cycle.c 724 to 843",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeVicCollisionSnapshotTests.Native_public_restore_continues_stock_collision_reads",
+        "C64NativeVicSpriteSnapshotTests.Native_public_restore_continues_stock_sprite_dma",
+        "C64NativeVicLightPenSnapshotTests.Native_public_restore_continues_stock_light_pen",
+        "C64NativeVicDrawSnapshotTests.Native_public_restore_continues_stock_draw_pipeline"
       ]
     },
     {
@@ -437,12 +613,14 @@
       ],
       "nativeExport": "c64_glue_snapshot_write_module (c64gluelogic.c 182)",
       "nativeImport": "c64_glue_snapshot_read_module (c64gluelogic.c 206)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64ViceSnapshotStateBridge.GlueFields and C64MemoryMap.VicBankState",
+      "managedAdapter": "C64ViceSnapshotReader.ReadGlue and C64ViceSnapshotStateBridge.Apply via C64MemoryMap.RestoreNativeVicGlue",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 129; c64gluelogic.c 178 to 180, 182, 206",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeGlueSnapshotTests.Native_public_glue_mos6569",
+        "C64NativeGlueSnapshotTests.Native_public_glue_mos8565"
       ]
     },
     {
@@ -458,10 +636,10 @@
       ],
       "nativeExport": "event_snapshot_write_module (event.c 1138, 1147)",
       "nativeImport": "event_snapshot_read_module (event.c 1028)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "The native public restore uses event mode 0. The optional recording module has no continuation fields on this path.",
+      "managedAdapter": "snapshot-runtime.c passes event mode 0 to machine_read_snapshot. Pinned event_snapshot_read_module returns before opening EVENT for that mode.",
       "mandatory": false,
-      "sourceAnchor": "c64-snapshot.c 130; event.c 1028, 1138, 1147",
+      "sourceAnchor": "c64-snapshot.c 130; event.c 1028 to 1037, 1138, 1147; tools/immutable-vice/snapshot-runtime.c 323",
       "testIds": [
         "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
       ]
@@ -479,8 +657,8 @@
       ],
       "nativeExport": "memhacks_snapshot_write_modules (c64-memory-hacks.c 172)",
       "nativeImport": "memhacks_snapshot_read_modules (c64-memory-hacks.c 211)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64NativeMemoryExpansion",
+      "managedAdapter": "C64MemoryMap.PrepareNativeMemoryExpansion installs the loaded CPU and video mappings for None, C64 256K, Plus60K or Plus256K.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 131; c64-memory-hacks.c 168 to 170, 172, 211",
       "testIds": [
@@ -494,7 +672,9 @@
       "restoreOrder": 15,
       "snapshotModules": [
         "TAPEPORT:1.0",
-        "DATASETTE:1.5"
+        "DATASETTE:1.5",
+        "TAPIMAGE:1.0 (embedded TAP)",
+        "TAPE:1.0 (mounted tape state)"
       ],
       "categories": [
         "tape port device selection",
@@ -502,12 +682,14 @@
       ],
       "nativeExport": "tapeport_snapshot_write_module (tapeport.c 599; datasette.c 1371)",
       "nativeImport": "tapeport_snapshot_read_module (tapeport.c 646, 653; datasette.c 1417)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64NativeTapePort and C64NativeTapeContinuation",
+      "managedAdapter": "NativeDatasetteRestore.Prepare installs the supported C2N selector, STOP, PLAY or RECORD, the embedded TAP and the saved alarms.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 132; tapeport.c 595 to 597, 599, 646, 653; datasette.c 1363 to 1364, 1371, 1417",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeTapePortTests.Native_public_restore_preserves_the_stock_cassette_selection",
+        "C64NativeTapeProjectionTests.Native_public_restore_tracks_the_embedded_tape_slot"
       ]
     },
     {
@@ -523,12 +705,13 @@
       ],
       "nativeExport": "keyboard_snapshot_write_module (keyboard.c 1262)",
       "nativeImport": "keyboard_snapshot_read_module (keyboard.c 1282)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "ViceSharp.Core.Snapshots.C64NativeCia1Input.Rows (eight physical row bytes after validating the reverse column bits)",
+      "managedAdapter": "ViceSharp.Core.Snapshots.C64ViceSnapshotStateBridge.Apply via C64MemoryMap.RestoreKeyboardRows",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 133; keyboard.c 1258 to 1260, 1262, 1282",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "C64NativeInputSnapshotTests.Native_public_restore_matches_stock_cia1_input"
       ]
     },
     {
@@ -546,8 +729,8 @@
       ],
       "nativeExport": "joyport_snapshot_write_module (joyport.c 2077, 2082; joystick.c 2740 to 2743)",
       "nativeImport": "joyport_snapshot_read_module (joyport.c 2116, 2126; joystick.c 2762)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64NativeCia1Input and C64ViceSnapshotStateBridge.State.DigitalPorts",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply restores the independent port 1 None or standard joystick selection and digital bits.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 134; joyport.c 2074 to 2075, 2077, 2082, 2116, 2126; joystick.c 2732 to 2733, 2740 to 2743, 2762",
       "testIds": [
@@ -569,8 +752,8 @@
       ],
       "nativeExport": "joyport_snapshot_write_module (joyport.c 2077, 2082; joystick.c 2740 to 2743)",
       "nativeImport": "joyport_snapshot_read_module (joyport.c 2116, 2126; joystick.c 2762)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "C64NativeCia1Input and C64ViceSnapshotStateBridge.State.DigitalPorts",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply restores the independent port 2 None or standard joystick selection and digital bits.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 135; joyport.c 2074 to 2075, 2077, 2082, 2116, 2126; joystick.c 2732 to 2733, 2740 to 2743, 2762",
       "testIds": [
@@ -590,8 +773,8 @@
       ],
       "nativeExport": "userport_snapshot_write_module (userport.c 1090)",
       "nativeImport": "userport_snapshot_read_module (userport.c 1126)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter, IViceSnapshotMachineAdapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 2 (C64 adapter)",
+      "managedRecord": "UserPortSelection",
+      "managedAdapter": "UserPortBinding.Prepare restores the saved active flag and supported None device.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 136; userport.c 1086 to 1088, 1090, 1126",
       "testIds": [
@@ -614,8 +797,8 @@
       ],
       "nativeExport": "maincpu_snapshot_write_module (mainviccpu.c 714)",
       "nativeImport": "maincpu_snapshot_read_module (mainviccpu.c 756)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "Vic20NativeSnapshotState CPU, pipeline and IRQ deadline",
+      "managedAdapter": "Vic20NativeBoardRestore applies the saved MOS6502 state and pending IRQ or NMI through the VIC-20 board wiring.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 129; mainviccpu.c 710 to 712, 714, 756",
       "testIds": [
@@ -640,8 +823,8 @@
       ],
       "nativeExport": "vic20_snapshot_write_module (vic20memsnapshot.c 322, 97, cartridge 326)",
       "nativeImport": "vic20_snapshot_read_module (vic20memsnapshot.c 332, 140, cartridge 336)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "Vic20NativeSnapshotState physical RAM, Vic20NativeMemory and NativeBoardRomImages",
+      "managedAdapter": "Vic20NativeBoardRestore restores installed memory, system ROM overlays and the supported generic ROM cartridges.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 130; vic20memsnapshot.c 61 to 63, 97, 140, 192, 227, 281, 322, 326, 332, 336; vic20cart.c 1312 to 1314, 1316, 1339, 1499",
       "testIds": [
@@ -663,8 +846,8 @@
       ],
       "nativeExport": "vic_snapshot_write_module (vic-snapshot.c 50)",
       "nativeImport": "vic_snapshot_read_module (vic-snapshot.c 113)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "Vic20NativeVideoContinuation and Vic20NativeVideoAux",
+      "managedAdapter": "Vic20NativeBoardRestore applies noninterlaced VIC-I video, light pen and audio register state.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 131; vic-snapshot.c 45 to 47, 50, 113",
       "testIds": [
@@ -687,8 +870,8 @@
       ],
       "nativeExport": "viacore_snapshot_write_module (viacore.c 1948)",
       "nativeImport": "viacore_snapshot_read_module (viacore.c 2018)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "NativeViaContinuation",
+      "managedAdapter": "Vic20NativeBoardRestore applies timers, shift state and pins through shared Via6522 with VIA1 board wiring.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 132; viacore.c 1908 to 1909, 1948, 2018",
       "testIds": [
@@ -711,8 +894,8 @@
       ],
       "nativeExport": "viacore_snapshot_write_module (viacore.c 1948)",
       "nativeImport": "viacore_snapshot_read_module (viacore.c 2018)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "NativeViaContinuation",
+      "managedAdapter": "Vic20NativeBoardRestore applies timers, shift state and pins through shared Via6522 with VIA2 board wiring.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 133; viacore.c 1908 to 1909, 1948, 2018",
       "testIds": [
@@ -844,8 +1027,8 @@
       ],
       "nativeExport": "fsdrive_snapshot_write_module (fsdrive-snapshot.c 52)",
       "nativeImport": "fsdrive_snapshot_read_module (fsdrive-snapshot.c 79)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "VirtualDriveServer.FilenameState",
+      "managedAdapter": "Vic20NativeBoardRestore restores the saved cursor and filename buffer through the shared serial server.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 135; fsdrive-snapshot.c 48 to 50, 52, 79",
       "testIds": [
@@ -888,8 +1071,8 @@
       ],
       "nativeExport": "tapeport_snapshot_write_module (tapeport.c 599; datasette.c 1371)",
       "nativeImport": "tapeport_snapshot_read_module (tapeport.c 646, 653; datasette.c 1417)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "C64NativeTapePort and C64NativeTapeContinuation",
+      "managedAdapter": "NativeDatasetteRestore.Prepare applies supported C2N tape continuation with VIA1 SENSE and VIA2 READ wiring.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 137; tapeport.c 595 to 597, 599, 646, 653; datasette.c 1363 to 1364, 1371, 1417",
       "testIds": [
@@ -909,8 +1092,8 @@
       ],
       "nativeExport": "keyboard_snapshot_write_module (keyboard.c 1262)",
       "nativeImport": "keyboard_snapshot_read_module (keyboard.c 1282)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "Detached keyboard row and column words",
+      "managedAdapter": "Vic20NativeBoardRestore applies the checked native keyboard matrix through Vic20KeyboardMatrix.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 138; keyboard.c 1258 to 1260, 1262, 1282",
       "testIds": [
@@ -932,8 +1115,8 @@
       ],
       "nativeExport": "joyport_snapshot_write_module (joyport.c 2077, 2082; joystick.c 2740 to 2743)",
       "nativeImport": "joyport_snapshot_read_module (joyport.c 2116, 2126; joystick.c 2762)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "Vic20NativeJoyport",
+      "managedAdapter": "Vic20NativeBoardRestore installs the None or standard joystick selector and the digital input state.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 139; joyport.c 2074 to 2075, 2077, 2082, 2116, 2126; joystick.c 2732 to 2733, 2740 to 2743, 2762",
       "testIds": [
@@ -953,8 +1136,8 @@
       ],
       "nativeExport": "userport_snapshot_write_module (userport.c 1090)",
       "nativeImport": "userport_snapshot_read_module (userport.c 1126)",
-      "managedRecord": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter) owns the managed record",
-      "managedAdapter": "pending: PLAN-VSFLOCKSTEP-001 Slice 4 (VIC-20 adapter)",
+      "managedRecord": "UserPortSelection",
+      "managedAdapter": "UserPortBinding.Prepare restores the saved active flag and supported None device.",
       "mandatory": true,
       "sourceAnchor": "vic20-snapshot.c 140; userport.c 1086 to 1088, 1090, 1126",
       "testIds": [

@@ -24,6 +24,7 @@ using Xunit;
 /// SessionId before/after first call, disposal teardown, and
 /// cancellation flow-through.
 /// </summary>
+/// <remarks>2026-12-12, FR-DRVTRUE-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class GrpcHostProtocolClientTests
 {
     /// <summary>
@@ -68,7 +69,7 @@ public sealed class GrpcHostProtocolClientTests
             using var client = new GrpcHostProtocolClient(host.Endpoint);
 
             var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await client.SetTrueDriveAsync(true, 9, invalid, TestContext.Current.CancellationToken));
+                await client.SetTrueDriveAsync(true, 9, invalid, TestContext.Current.CancellationToken).ConfigureAwait(true));
 
             Assert.Contains("D64 disk image must be", error.Message);
             Assert.True(client.TrueDrive);
@@ -90,7 +91,7 @@ public sealed class GrpcHostProtocolClientTests
             var media = await client.ListMediaAsync(TestContext.Current.CancellationToken);
             Assert.Equal(RpcStatusCode.Ok, media.Status.Code);
             Assert.Contains(media.Attachments, attachment => attachment.Slot == MediaSlot.Drive9
-                && attachment.FilePath == valid && attachment.AppliedToRuntime);
+                && global::System.String.Equals(attachment.FilePath, valid, global::System.StringComparison.Ordinal) && attachment.AppliedToRuntime);
         }
         finally
         {
@@ -123,7 +124,7 @@ public sealed class GrpcHostProtocolClientTests
             using var client = new GrpcHostProtocolClient(host.Endpoint);
 
             var failure = await Assert.ThrowsAsync<RpcException>(async () =>
-                await client.SetTrueDriveAsync(true, 8, path, TestContext.Current.CancellationToken));
+                await client.SetTrueDriveAsync(true, 8, path, TestContext.Current.CancellationToken).ConfigureAwait(true));
 
             Assert.Equal(failureCode, failure.StatusCode);
             Assert.True(client.TrueDrive);
@@ -157,7 +158,7 @@ public sealed class GrpcHostProtocolClientTests
         cancellation.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            await client.SetTrueDriveAsync(false, cancellationToken: cancellation.Token));
+            await client.SetTrueDriveAsync(false, cancellationToken: cancellation.Token).ConfigureAwait(true));
 
         Assert.True(client.TrueDrive);
         Assert.Equal(sessionId, client.SessionId);
@@ -229,7 +230,7 @@ public sealed class GrpcHostProtocolClientTests
         var afterToggle = await client.GetStatusAsync(TestContext.Current.CancellationToken);
         Assert.Equal(RpcStatusCode.Ok, afterToggle.Status.Code);
         Assert.False(string.IsNullOrWhiteSpace(client.SessionId));
-        Assert.NotEqual(firstSession, client.SessionId);
+        Assert.NotEqual(firstSession, client.SessionId, global::System.StringComparer.Ordinal);
         Assert.IsType<CoordinatorMachine>(Assert.Single(host.Registry.Snapshot()).Machine);
     }
 
@@ -419,7 +420,7 @@ public sealed class GrpcHostProtocolClientTests
 
         await Assert.ThrowsAnyAsync<Exception>(async () =>
         {
-            await client.GetStatusAsync(TestContext.Current.CancellationToken);
+            await client.GetStatusAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         });
     }
 
@@ -445,7 +446,7 @@ public sealed class GrpcHostProtocolClientTests
 
         var exception = await Record.ExceptionAsync(async () =>
         {
-            await client.GetStatusAsync(cts.Token);
+            await client.GetStatusAsync(cts.Token).ConfigureAwait(true);
         });
 
         Assert.NotNull(exception);

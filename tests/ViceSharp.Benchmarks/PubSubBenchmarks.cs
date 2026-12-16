@@ -7,6 +7,7 @@ namespace ViceSharp.Benchmarks;
 /// <summary>
 /// Microbenchmarks for TR-PUBSUB-001 publish, delivery, pool, and arena costs.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [MemoryDiagnoser]
 public class PubSubBenchmarks
 {
@@ -116,5 +117,6 @@ public class PubSubBenchmarks
         _sink += (int)message.Payload.Word0;
     }
 
-    private readonly record struct IrqSignal(byte Source, byte Asserted, ulong Cycle);
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+private readonly record struct IrqSignal(byte Source, byte Asserted, ulong Cycle);
 }

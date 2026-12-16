@@ -4,6 +4,7 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Avalonia.Host;
 
+/// <remarks>2026-12-12, FR-HOST-005 ac-06. Mechanical analyzer repair retains declarations, defaults, existing await context and operation order; no acceptance claim.</remarks>
 public static class DebugAttachInfoProvider
 {
     public static string BuildClipboardText(string attachJson, EmulatorStatusDto? status)
@@ -24,11 +25,11 @@ public static class DebugAttachInfoProvider
             builder.AppendLine("Status:");
             builder.AppendLine($"SessionId: {status.SessionId}");
             builder.AppendLine($"RunState: {status.RunState}");
-            builder.AppendLine($"Cycle: {status.Cycle}");
-            builder.AppendLine($"FrameCount: {status.FrameCount}");
-            builder.AppendLine($"FPS: {status.MeasuredFps:g}");
-            builder.AppendLine($"ClockHz: {status.EffectiveClockHz:g}");
-            builder.AppendLine($"ClockPercent: {status.EffectiveClockPercent:g}");
+            builder.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"Cycle: {status.Cycle}");
+            builder.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"FrameCount: {status.FrameCount}");
+            builder.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"FPS: {status.MeasuredFps:g}");
+            builder.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"ClockHz: {status.EffectiveClockHz:g}");
+            builder.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"ClockPercent: {status.EffectiveClockPercent:g}");
             builder.AppendLine($"PC: {status.Pc:X4}");
         }
 

@@ -5,6 +5,7 @@ namespace ViceSharp.Avalonia;
 /// and the argv parser used when the shell launches ViceSharp with "%1".
 /// Generic <c>.bin</c>/<c>.rom</c> are supported in-app but not claimed as OS defaults.
 /// </summary>
+/// <remarks>2026-12-12, FR-INSTALL-001 ac-02. Mechanical analyzer repair retains declarations, defaults, existing await context and operation order; no acceptance claim.</remarks>
 public static class DesktopFileAssociations
 {
     public static readonly DesktopFileAssociation[] Entries =
@@ -70,5 +71,3 @@ public static class DesktopFileAssociations
         return null;
     }
 }
-
-public readonly record struct DesktopFileAssociation(string Extension, string ProgId, string Description);

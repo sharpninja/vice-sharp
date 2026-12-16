@@ -144,7 +144,9 @@ public sealed class MultiBusTopologyTests
     {
         var build = BuildRig();
 
-        build.Coordinator.Step(985_248);
+        var host = build.SystemsById["c64-host"];
+        host.Clock.TotalCycles.Should().Be(6);
+        build.Coordinator.Step(985_248 - host.Clock.TotalCycles);
 
         build.SystemsById["c64-host"].Clock.TotalCycles.Should().Be(985_248);
         build.SystemsById["peer-c64"].Clock.TotalCycles.Should().Be(985_248);

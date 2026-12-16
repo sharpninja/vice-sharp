@@ -28,59 +28,9 @@ namespace ViceSharp.Architectures.Multisystem;
 ///       - id: iec
 ///         signals: [ATN, CLK, DATA]
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 internal sealed class MultiSystemDocument
 {
     public int? SchemaVersion { get; set; }
     public MultiSystemSection? Coordinator { get; set; }
-}
-
-internal sealed class MultiSystemSection
-{
-    public MultiSystemMachineSpec? Host { get; set; }
-    public List<MultiSystemPeripheralSpec>? Peripherals { get; set; }
-    public List<MultiSystemCartExtensionSpec>? CartExtensions { get; set; }
-    public List<MultiSystemBusSpec>? Buses { get; set; }
-}
-
-internal sealed class MultiSystemMachineSpec
-{
-    public string? Id { get; set; }
-    public string? Kind { get; set; }
-    public string? YamlPath { get; set; }
-    public string? YamlInline { get; set; }
-    public List<MultiSystemBusAttachment>? BusAttachments { get; set; }
-}
-
-internal sealed class MultiSystemPeripheralSpec
-{
-    public string? Id { get; set; }
-    public string? Role { get; set; }
-    public string? Fidelity { get; set; }
-    public string? Kind { get; set; }
-    public int? DeviceNumber { get; set; }
-    public string? DiskImagePath { get; set; }
-    public string? YamlPath { get; set; }
-    public string? YamlInline { get; set; }
-    public List<MultiSystemBusAttachment>? BusAttachments { get; set; }
-}
-
-internal sealed class MultiSystemCartExtensionSpec
-{
-    public string? Id { get; set; }
-    public string? Fidelity { get; set; }
-    public string? YamlPath { get; set; }
-    public string? YamlInline { get; set; }
-    public List<MultiSystemBusAttachment>? BusAttachments { get; set; }
-}
-
-internal sealed class MultiSystemBusSpec
-{
-    public string? Id { get; set; }
-    public List<string>? Signals { get; set; }
-}
-
-internal sealed class MultiSystemBusAttachment
-{
-    public string? BusId { get; set; }
-    public string? EndpointName { get; set; }
 }

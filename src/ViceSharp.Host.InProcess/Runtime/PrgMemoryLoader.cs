@@ -7,6 +7,7 @@ namespace ViceSharp.Host.Runtime;
 /// into the current machine bus. BASIC-start is the live TXTTAB at $2B/$2C
 /// (C64 $0801; VIC-20 unexpanded $1001, +3K $0401, +8K $1201).
 /// </summary>
+/// <remarks>2026-12-12, FR-UIDROP-002 ac-03. Mechanical analyzer repair preserves the existing declarations, operation order, defaults and public contracts; no acceptance claim.</remarks>
 public static class PrgMemoryLoader
 {
     /// <summary>BASIC TXTTAB (start of program).</summary>
@@ -66,17 +67,4 @@ public static class PrgMemoryLoader
         bus.Write(address, (byte)value);
         bus.Write((ushort)(address + 1), (byte)(value >> 8));
     }
-}
-
-/// <summary>Result of <see cref="PrgMemoryLoader.Load"/>.</summary>
-public readonly record struct PrgLoadResult(
-    bool Success,
-    ushort LoadAddress,
-    int ByteCount,
-    bool Ran,
-    string? Error)
-{
-    /// <summary>Failed load; no bytes were written.</summary>
-    public static PrgLoadResult Fail(string error)
-        => new(false, 0, 0, false, error);
 }

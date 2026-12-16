@@ -13,6 +13,7 @@ using Xunit;
 /// ring, without perturbing the bus. The trace is the data the timing diagram
 /// and protocol decoder consume.
 /// </summary>
+/// <remarks>2026-12-12: FR-IECMON-001; TEST-IECTRACE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class IecBusTraceRecorderTests
 {
     private sealed class FakeClock
@@ -52,6 +53,7 @@ public sealed class IecBusTraceRecorderTests
     /// Acceptance: Each line edge appends a cycle-stamped edge sample naming the
     /// changed signal and snapshotting the resulting bus state.
     /// </summary>
+    /// <remarks>2026-12-12: FR-IECMON-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void Edge_AppendsCycleStampedSampleWithSignalAndState()
     {
@@ -64,10 +66,10 @@ public sealed class IecBusTraceRecorderTests
         clock.Cycle = 105;
         drive.Pull(IecInterSystemBus.Data, low: true);
 
-        var edge = rec.GetSamples().Single(s => s.Kind == IecBusTraceRecorder.EdgeKind);
+        var edge = rec.GetSamples().Single(s => string.Equals(s.Kind, IecBusTraceRecorder.EdgeKind, global::System.StringComparison.Ordinal));
         edge.Cycle.Should().Be(105);
         edge.Signal.Should().Be(IecInterSystemBus.Data);
-        edge.Bus.Lines.Single(l => l.Signal == IecInterSystemBus.Data).IsAsserted.Should().BeTrue();
+        edge.Bus.Lines.Single(l => string.Equals(l.Signal, IecInterSystemBus.Data, global::System.StringComparison.Ordinal)).IsAsserted.Should().BeTrue();
         edge.Bus.TalkingEndpoints.Should().Equal("drive-8");
     }
 
@@ -77,6 +79,7 @@ public sealed class IecBusTraceRecorderTests
     /// changed so the diagram has a time axis when the bus is quiet.
     /// Acceptance: MarkStep records a step sample even when no line changed.
     /// </summary>
+    /// <remarks>2026-12-12: FR-IECMON-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void MarkStep_RecordsSampleWithoutEdge()
     {
@@ -89,7 +92,7 @@ public sealed class IecBusTraceRecorderTests
         clock.Cycle = 2;
         rec.MarkStep();
 
-        rec.GetSamples().Count(s => s.Kind == IecBusTraceRecorder.StepKind).Should().Be(2);
+        rec.GetSamples().Count(s => string.Equals(s.Kind, IecBusTraceRecorder.StepKind, global::System.StringComparison.Ordinal)).Should().Be(2);
         rec.GetSamples().Last().Cycle.Should().Be(2);
     }
 

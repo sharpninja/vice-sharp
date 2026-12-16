@@ -42,6 +42,7 @@ using System.Collections.Generic;
 /// A hold whose command has no paired release emits only on the activate edge.
 /// </para>
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-SYSBTN-005/ac-01. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public static class XboxSystemButtons
 {
     /// <summary>Trigger travel at or above which a hold turns ON (upper hysteresis edge).</summary>
@@ -68,6 +69,9 @@ public static class XboxSystemButtons
     /// this method.
     /// </param>
     /// <returns>The latch to thread into the next frame.</returns>
+    /// <remarks>2026-12-12: FR-SYSBTN-005/ac-01. Preserve the public caller-owned List buffer signature and existing edge/latch behavior with a member-local analyzer compatibility exception.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016:Prefer using collection abstraction instead of implementation",
+        Justification = "2026-12-12, FR-SYSBTN-005/ac-01: Preserve the existing public List<AppCommand> output parameter for binary and source compatibility and its caller-owned append-buffer contract on the frame path. The member behavior remains unchanged.")]
     public static SystemButtonLatch Evaluate(
         in GamepadSnapshot prior,
         in GamepadSnapshot current,
@@ -123,8 +127,8 @@ public static class XboxSystemButtons
         in GamepadSnapshot current,
         List<AppCommand> output)
     {
-        bool priorSet = (prior.Buttons & flag) != 0;
-        bool currentSet = (current.Buttons & flag) != 0;
+        bool priorSet = (prior.Buttons & flag) != GamepadButtonFlags.None;
+        bool currentSet = (current.Buttons & flag) != GamepadButtonFlags.None;
         bool downEdge = !priorSet && currentSet;
         bool upEdge = priorSet && !currentSet;
 

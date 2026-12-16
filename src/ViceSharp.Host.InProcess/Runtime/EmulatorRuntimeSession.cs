@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Audio;
 using ViceSharp.Chips.VicIi;
 using ViceSharp.Core.Input;
 using ViceSharp.Core.Media;
@@ -8,6 +9,7 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Runtime;
 
+/// <remarks>2026-12-12, FR-HOST-001 ac-04. Mechanical analyzer repair preserves the existing declarations, operation order, defaults and public contracts; no acceptance claim.</remarks>
 public sealed class EmulatorRuntimeSession
 {
     private DateTimeOffset _lastPerformanceSampleTime;
@@ -16,7 +18,7 @@ public sealed class EmulatorRuntimeSession
 
     // Per-CPU rate baselines, keyed "{index}:{label}" so each CPU in the machine's roster
     // (host + each peripheral) gets its own executed-cycle anchor for an independent rate.
-    private Dictionary<string, long> _lastPerCpuExecuted = new();
+    private Dictionary<string, long> _lastPerCpuExecuted = new(StringComparer.Ordinal);
 
     // Lock-free double-buffered presented frame. The emulation worker writes a
     // completed frame to the back buffer then atomically publishes it; the UI
@@ -34,7 +36,8 @@ public sealed class EmulatorRuntimeSession
     // by _captureSync, which the emulation worker takes per frame to tee video and
     // which the RPC threads take to begin/finalise a recording. Distinct from
     // SyncRoot so the lock-free UI frame read path is unaffected.
-    private readonly object _captureSync = new();
+    /// <remarks>2026-12-12: FR-HOST-005/ac-04. Use a private typed lock while retaining all existing critical-section boundaries and operation order.</remarks>
+    private readonly System.Threading.Lock _captureSync = new();
     private IVideoCaptureSink? _videoCapture;
     private readonly CapturedFrame _capturedFrameMetadata = new();
     private IAudioRecorder? _videoAudioTrack;
@@ -104,14 +107,42 @@ public sealed class EmulatorRuntimeSession
 
     public object SyncRoot { get; } = new();
 
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. Read under SyncRoot to guard staged native restores.</summary>
+    internal ulong SnapshotMutationGeneration { get; private set; }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. The failure pair when a live restore cannot roll back.</summary>
+    internal SnapshotRestoreFault? SnapshotFault { get; private set; }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. Call under SyncRoot after a snapshot-relevant mutation.</summary>
+    internal void RecordSnapshotMutation() => SnapshotMutationGeneration++;
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. Stop the faulted session before releasing SyncRoot.</summary>
+    internal void FaultSnapshotRestore(ViceSnapshotErrorCode applyError, ViceSnapshotErrorCode rollbackError)
+    {
+        RunState = EmulatorRunState.Stopped;
+        SnapshotFault = new(applyError, rollbackError);
+    }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. Reject live mutation until the faulted session is recreated.</summary>
+    internal RpcStatus? SnapshotMutationRejection => SnapshotFault is null ? null
+        : RpcStatus.FailedPrecondition("A native snapshot rollback failed. Destroy and recreate the emulator session.");
+
     public object InputStateSyncRoot { get; } = new();
 
+    /// <remarks>2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary&lt;MediaSlot, MediaAttachmentDto&gt; property and its concrete collection API. Compatibility-only exception preserving the existing public contract; no behavior change.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary<MediaSlot, MediaAttachmentDto> property and its concrete collection API. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public Dictionary<MediaSlot, MediaAttachmentDto> MediaAttachments { get; } = new();
 
+    /// <remarks>2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary&lt;string, KeyStateDto&gt; property, its concrete collection API and OrdinalIgnoreCase comparer. Compatibility-only exception preserving the existing public contract; no behavior change.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary<string, KeyStateDto> property, its concrete collection API and OrdinalIgnoreCase comparer. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public Dictionary<string, KeyStateDto> KeyStates { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <remarks>2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary&lt;InputPort, JoystickStateDto&gt; property and its concrete collection API. Compatibility-only exception preserving the existing public contract; no behavior change.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary<InputPort, JoystickStateDto> property and its concrete collection API. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public Dictionary<InputPort, JoystickStateDto> JoystickStates { get; } = new();
 
+    /// <remarks>2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary&lt;string, CaptureSessionDto&gt; property, its concrete collection API and OrdinalIgnoreCase comparer. Compatibility-only exception preserving the existing public contract; no behavior change.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-HOST-001 ac-04. Preserve the existing public Dictionary<string, CaptureSessionDto> property, its concrete collection API and OrdinalIgnoreCase comparer. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public Dictionary<string, CaptureSessionDto> CaptureSessions { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -208,21 +239,19 @@ public sealed class EmulatorRuntimeSession
 
     private bool _limiterEnabled = true;
 
-    // Keep the SID's live-audio cadence in step with the limiter (VICE
-    // sound_set_relative_speed tracks relative_speed from vsync.c,
-    // sound.c:913/:1799): with the limiter on, the fixed-rate device then
-    // paces emulation to the requested rate. Skipped in warp - output is
-    // suspended and vsync is bypassed anyway; re-enabling pushes the rate.
+    /// <summary>
+    /// Keep audio cadence in step with the selected limiter.
+    /// 2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-keeps-selected-sid-rate.
+    /// VICE's warp switch suspends playback independently of the relative speed
+    /// set on reSID. Preserve that speed for continued synthesis and recording.
+    /// </summary>
     private void PushRelativeSpeedToAudioChip()
     {
         if (Machine.Devices.GetByRole(DeviceRole.AudioChip) is not IAudioChip chip)
             return;
 
-        // Warp still emulates sound (VICE SoundEmulateOnWarp) but must not
-        // render 1x samples per emulated cycle: that caps live VIC-20 Warp
-        // at CLOCK 100% while 200% limiter reaches 200%. Use the live-audio
-        // ceiling so warp is at least as cheap as 200% fast-forward.
-        chip.SetRelativeSpeed(_limiterEnabled ? _limiterRatePercent : LiveAudioMaxRatePercent);
+        // The VIC-I warp path retains its existing live sample budget.
+        chip.SetRelativeSpeed(_limiterEnabled || chip is Sid6581 ? _limiterRatePercent : LiveAudioMaxRatePercent);
     }
 
     public bool IsWarpMode => !LimiterEnabled;
@@ -819,17 +848,18 @@ public sealed class EmulatorRuntimeSession
     // delta since the last sample over the elapsed wall time, and as a percentage of its target
     // clock. Re-anchors per CPU so the host and each peripheral read independently. A CPU that
     // appears mid-run (hot-plugged drive) baselines this sample and reads a real rate next time.
+    /// <remarks>2026-12-12: FR-HOST-001/ac-06. Make the prior default ordinal CPU sample-key equality explicit.</remarks>
     private IReadOnlyList<CpuRateReading> ComputePerCpuRates(double elapsed)
     {
         var infos = Machine.CpuInfos;
         if (infos.Count == 0)
         {
-            _lastPerCpuExecuted = new Dictionary<string, long>();
+            _lastPerCpuExecuted = new Dictionary<string, long>(StringComparer.Ordinal);
             return Array.Empty<CpuRateReading>();
         }
 
         var readings = new List<CpuRateReading>(infos.Count);
-        var next = new Dictionary<string, long>(infos.Count);
+        var next = new Dictionary<string, long>(infos.Count, StringComparer.Ordinal);
         for (var i = 0; i < infos.Count; i++)
         {
             var info = infos[i];
@@ -847,10 +877,11 @@ public sealed class EmulatorRuntimeSession
         return readings;
     }
 
+    /// <remarks>2026-12-12: FR-HOST-001/ac-06. Retain ordinal sample-key equality in the existing sized dictionary.</remarks>
     private Dictionary<string, long> SnapshotCpuExecuted()
     {
         var infos = Machine.CpuInfos;
-        var samples = new Dictionary<string, long>(infos.Count);
+        var samples = new Dictionary<string, long>(infos.Count, StringComparer.Ordinal);
         for (var i = 0; i < infos.Count; i++)
             samples[$"{i}:{infos[i].Label}"] = infos[i].ExecutedCycles;
         return samples;

@@ -12,6 +12,7 @@ namespace ViceSharp.Library.Tests.Discovery;
 /// server URL, so it scans the local subnet for RomM API services by probing each host's unauthenticated
 /// <c>/api/heartbeat</c> and keeps only the ones that answer with a RomM heartbeat (SYSTEM.VERSION).
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class RomMDiscoveryTests
 {
@@ -26,7 +27,7 @@ public sealed class RomMDiscoveryTests
         var ct = TestContext.Current.CancellationToken;
 
         static HttpResponseMessage Router(HttpRequestMessage req) =>
-            req.RequestUri!.AbsolutePath == "/api/heartbeat" && req.RequestUri.Host == "10.0.0.5"
+            string.Equals(req.RequestUri!.AbsolutePath, "/api/heartbeat", global::System.StringComparison.Ordinal) && string.Equals(req.RequestUri.Host, "10.0.0.5", global::System.StringComparison.Ordinal)
                 ? FakeRomMHandler.Json(HeartbeatJson)
                 : FakeRomMHandler.NotFound();
 

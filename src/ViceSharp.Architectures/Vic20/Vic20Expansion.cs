@@ -8,6 +8,7 @@ namespace ViceSharp.Architectures.Vic20;
 /// VIC-20 RAM expansion configuration (aliases Core expansion kind).
 /// </summary>
 /// <remarks>FR-VIC20-002.</remarks>
+/// <remarks>Analyzer repair context (2026-12-12): FR-PRF-005 ac-04. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public enum Vic20Expansion
 {
     Unexpanded = 0,
@@ -16,27 +17,4 @@ public enum Vic20Expansion
     Exp16K = 16,
     Exp24K = 24,
     Exp32K = 32,
-}
-
-/// <summary>
-/// Architecture-layer facade over <see cref="CoreLayout"/> (xvic RAM blocks).
-/// </summary>
-public static class Vic20MemoryLayout
-{
-    public const ushort UnexpandedScreenBase = CoreLayout.UnexpandedScreenBase;
-
-    public static CoreBlocks ToBlocks(Vic20Expansion expansion)
-        => CoreLayout.ToBlocks((CoreExpansion)(int)expansion);
-
-    public static bool IsInstalledRam(Vic20Expansion expansion, ushort address)
-        => CoreLayout.IsInstalledRam(ToBlocks(expansion), address);
-
-    public static bool IsInstalledRam(CoreBlocks blocks, ushort address)
-        => CoreLayout.IsInstalledRam(blocks, address);
-
-    public static IReadOnlyList<(ushort Start, ushort End)> ExpansionRegions(Vic20Expansion expansion)
-        => CoreLayout.ExpansionRegions(ToBlocks(expansion));
-
-    public static IReadOnlyList<(ushort Start, ushort End)> ExpansionRegions(CoreBlocks blocks)
-        => CoreLayout.ExpansionRegions(blocks);
 }

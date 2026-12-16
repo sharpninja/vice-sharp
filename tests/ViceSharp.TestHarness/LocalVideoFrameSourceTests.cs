@@ -73,6 +73,7 @@ public sealed class LocalVideoFrameSourceTests
     /// Acceptance: GetFrameAsync with an already-cancelled token throws
     /// OperationCanceledException before any session lookup or copy.
     /// </summary>
+    /// <remarks>2026-12-12: TR-GRPC-BOUNDARY-001 (existing criteria: tr-grpc-boundary-ac-1, tr-grpc-boundary-ac-2, tr-grpc-boundary-ac-3). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task GetFrameAsync_CancelledToken_Throws()
     {
@@ -85,7 +86,7 @@ public sealed class LocalVideoFrameSourceTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            await source.GetFrameAsync(session.SessionId, cts.Token));
+            await source.GetFrameAsync(session.SessionId, cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>

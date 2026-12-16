@@ -17,8 +17,12 @@ using Xunit.Sdk;
 /// FR-SID-013 / TR-PLAT-001 / TEST-SID-001 / TR-QA-TESTSILENCE-001:
 /// Linux selection and PCM/backpressure/lifecycle behavior without opening any native audio device.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-SID-013, TEST-SID-001, TR-PLAT-001, TR-QA-TESTSILENCE-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-2, FR-SID-013/ac-3, FR-SID-013/ac-4, FR-SID-013/ac-5, TEST-SID-001/ac-2, TEST-SID-001/ac-linux-dummy-pacing. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class LinuxSdlAudioBackendTests
 {
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-2, FR-SID-013/ac-4, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void EnabledLinuxFactory_SelectsLinuxDevice_WithoutOpeningWindowsDevice()
     {
@@ -33,6 +37,11 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Same(expected, actual);
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <param name="enabled">The existing enabled input to DisabledOrUnsupportedFactory_NeverOpensADevice; values, defaults and evaluation order are preserved.</param>
+    /// <param name="windows">The existing windows input to DisabledOrUnsupportedFactory_NeverOpensADevice; values, defaults and evaluation order are preserved.</param>
+    /// <param name="linux">The existing linux input to DisabledOrUnsupportedFactory_NeverOpensADevice; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-2, FR-SID-013/ac-4, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData(false, true, false)]
     [InlineData(false, false, true)]
@@ -43,6 +52,9 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Null(AudioBackendFactory.SelectBackend(enabled, windows, linux, Unexpected, Unexpected));
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <param name="throws">The existing throws input to InitializationFailure_ReturnsNullAndReleasesPartialDevice; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-5, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -53,6 +65,8 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Equal(1, device.DisposeCount);
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-2, FR-SID-013/ac-4, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Submit_Uses44100MonoPcm16_AndAppliesMasterGainExactlyOnce()
     {
@@ -87,6 +101,7 @@ public sealed class LinuxSdlAudioBackendTests
     /// fragments without filling a device queue. Positive playback keeps its bounded queue.
     /// 2026-11-23, pin the VICE dummy-driver timing and write behavior.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-4, TEST-SID-001/ac-linux-dummy-pacing. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void QueueDepthAndCapacity_FollowTheDeviceDrain()
     {
@@ -134,6 +149,9 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Equal(0, observation.Writes);
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-2, FR-SID-013/ac-4, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task FullQueue_WaitsWithoutDroppingThenQueuesTheOriginalFragment()
     {
@@ -154,6 +172,11 @@ public sealed class LinuxSdlAudioBackendTests
         finally { backend.Dispose(); }
     }
 
+    /// <summary>Preserves the original LifecycleChange_ReleasesFullQueueWaitWithoutSubmittingStaleSamples test or fixture sequence.</summary>
+    /// <param name="action">The original action test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-SID-013, TEST-SID-001, TR-PLAT-001, TR-QA-TESTSILENCE-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-3, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData("pause")]
     [InlineData("stop")]
@@ -167,12 +190,12 @@ public sealed class LinuxSdlAudioBackendTests
         try
         {
             Assert.True(device.QueueRead.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
-            if (action == "pause") { backend.Pause(); backend.Resume(); }
-            else if (action == "stop") backend.Stop();
+            if (string.Equals(action, "pause", global::System.StringComparison.Ordinal)) { backend.Pause(); backend.Resume(); }
+            else if (string.Equals(action, "stop", global::System.StringComparison.Ordinal)) backend.Stop();
             else backend.Dispose();
             await submission.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
             Assert.Empty(device.Writes);
-            if (action != "dispose")
+            if (!string.Equals(action, "dispose", global::System.StringComparison.Ordinal))
             {
                 device.BufferedBytes = 0;
                 backend.SubmitSamples([0.1f]);
@@ -182,6 +205,8 @@ public sealed class LinuxSdlAudioBackendTests
         finally { backend.Dispose(); }
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-3, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void PausePreservesQueue_StopClearsIt_AndDisposeClosesOnce()
     {
@@ -210,6 +235,9 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Equal(int.MaxValue, backend.AvailableSampleCount);
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <param name="throws">The existing throws input to DeviceWriteFailure_DisablesOutputAndReleasesDeviceWithoutThrowing; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-5, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -228,6 +256,9 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Equal(int.MaxValue, backend.AvailableSampleCount);
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-5, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task StalledDevice_BoundsTheWaitAndDisablesTheAudioTimingSource()
     {
@@ -242,6 +273,8 @@ public sealed class LinuxSdlAudioBackendTests
         Assert.Equal(1, device.DisposeCount);
     }
 
+    /// <summary>Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise Linux output selection, headless opt-out, PCM format and gain, bounded FIFO/back-pressure, pause/stop/disposal and device-loss isolation using a fake SDL boundary. Current effective canonical context: FR-SID-013/ac-5, TEST-SID-001/ac-2. Scope: Fake-device regressions do not demonstrate installed-device playback or SID synthesis. The dummy-pacing criterion applies specifically to QueueDepthAndCapacity_FollowTheDeviceDrain and its companion retained tests. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void StoppedDeviceQuery_DisablesTimingBeforeQueueingMoreSamples()
     {

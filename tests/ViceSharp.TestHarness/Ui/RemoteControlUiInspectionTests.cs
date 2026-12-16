@@ -22,15 +22,7 @@ using Xunit;
 [assembly: AvaloniaTestApplication(typeof(ViceSharp.TestHarness.Ui.HeadlessTestApp))]
 
 namespace ViceSharp.TestHarness.Ui;
-
-/// <summary>Minimal headless Avalonia application for [AvaloniaFact] UI tests.</summary>
-public sealed class HeadlessTestApp : Application
-{
-    public override void Initialize() => Styles.Add(new FluentTheme());
-
-    public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<HeadlessTestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
-}
+// 2026-12-12: HeadlessTestApp is declared in HeadlessTestApp.cs; original source retained in the audit receipt.
 
 /// <summary>
 /// FR: FR-UIPERIPHERAL-001, FR: FR-DRVTRUE-001, TR: TR-UIAXAML-VIEWS-001,
@@ -47,6 +39,7 @@ public sealed class HeadlessTestApp : Application
 /// </summary>
 public sealed class RemoteControlUiInspectionTests
 {
+    /// <remarks>2026-12-12: FR-UIPERIPHERAL-001 (existing criteria: ac-01, ac-02). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [AvaloniaFact]
     public async Task RemoteControl_Snapshots_And_Drives_TrueDriveToggle_OnPeripheralCard()
     {
@@ -68,7 +61,7 @@ public sealed class RemoteControlUiInspectionTests
 
         var snapshot = await provider.CaptureSnapshotAsync(window);
 
-        var toggle = snapshot.Nodes.FirstOrDefault(node => node.AutomationId == "Drive.TrueDriveToggle");
+        var toggle = snapshot.Nodes.FirstOrDefault(node => string.Equals(node.AutomationId, "Drive.TrueDriveToggle", StringComparison.Ordinal));
         toggle.Should().NotBeNull("the redesigned PeripheralCardView must render the True Drive checkbox");
         snapshot.Nodes.Should().Contain(
             node => node.TypeName == "Button",

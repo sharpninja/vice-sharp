@@ -52,6 +52,7 @@ using System.Collections.Generic;
 /// </list>
 /// </para>
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-CTX-002/ac-01. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class XboxInputContext
 {
     /// <summary>
@@ -282,127 +283,144 @@ public sealed class XboxInputContext
 
         if (current == InputContext.ConfirmDialog)
         {
-            if (aEdge)
-            {
-                commands.Add(AppCommand.ConfirmYes);
-                if (_pendingConfirmCommand != AppCommand.None)
-                {
-                    commands.Add(_pendingConfirmCommand);
-                }
-
-                _pendingConfirmCommand = AppCommand.None;
-                next = InputContext.Gameplay;
-            }
-            else if (bEdge)
-            {
-                commands.Add(AppCommand.ConfirmNo);
-                _pendingConfirmCommand = AppCommand.None;
-                next = InputContext.Gameplay;
-            }
-            else if (menuEdge)
-            {
-                // Menu also cancels the dialog (no reset performed).
-                commands.Add(AppCommand.CloseMenu);
-                _pendingConfirmCommand = AppCommand.None;
-                next = InputContext.Gameplay;
-            }
+            ResolveConfirmMenu(aEdge, bEdge, menuEdge, commands, ref next);
         }
         else if (current == InputContext.VirtualKeyboard)
         {
-            // FIX-XKBDINPUT-001 (operator mapping, remapped 2026-07-14): while the
-            // on-screen keyboard is open, the D-pad navigates the tiles (repeater above),
-            // A activates the FOCUSED tile (that is how RETURN and every letter is
-            // pressed), the chords are X=INST/DEL, Y=SPACE, B=RUN/STOP, LB=cursor-left,
-            // RB=SHIFT+cursor-left, and the triggers are HELD modifiers (LT=C=, RT=SHIFT,
-            // shared XboxSystemButtons hysteresis). View toggles the keyboard off; Menu
-            // closes back to gameplay; both exits release any held modifier.
-            if (menuEdge || viewEdge)
-            {
-                ReleaseKeyboardModifiers(commands);
-                commands.Add(menuEdge ? AppCommand.CloseMenu : AppCommand.ToggleVirtualKeyboard);
-                next = InputContext.Gameplay;
-            }
-            else
-            {
-                UpdateKeyboardModifier(
-                    snapshot.LeftTrigger,
-                    ref _keyboardCommodoreHeld,
-                    AppCommand.KeyboardModifierCommodoreDown,
-                    AppCommand.KeyboardModifierCommodoreUp,
-                    commands);
-                UpdateKeyboardModifier(
-                    snapshot.RightTrigger,
-                    ref _keyboardShiftHeld,
-                    AppCommand.KeyboardModifierShiftDown,
-                    AppCommand.KeyboardModifierShiftUp,
-                    commands);
-
-                if (aEdge)
-                {
-                    commands.Add(AppCommand.UiActivate);
-                }
-
-                if (DownEdge(GamepadButtonFlags.X, in snapshot))
-                {
-                    commands.Add(AppCommand.KeyboardKeyDelete);
-                }
-
-                if (DownEdge(GamepadButtonFlags.Y, in snapshot))
-                {
-                    commands.Add(AppCommand.KeyboardKeySpace);
-                }
-
-                if (bEdge)
-                {
-                    commands.Add(AppCommand.KeyboardKeyRunStop);
-                }
-
-                if (DownEdge(GamepadButtonFlags.LeftShoulder, in snapshot))
-                {
-                    commands.Add(AppCommand.KeyboardKeyCursorLeft);
-                }
-
-                if (DownEdge(GamepadButtonFlags.RightShoulder, in snapshot))
-                {
-                    commands.Add(AppCommand.KeyboardKeyShiftCursorLeft);
-                }
-            }
+            ResolveKeyboardMenu(in snapshot, menuEdge, viewEdge, aEdge, bEdge, commands, ref next);
         }
         else
         {
-            // MainMenu.
-            if (menuEdge)
-            {
-                commands.Add(AppCommand.CloseMenu);
-                next = InputContext.Gameplay;
-            }
-            else if (viewEdge)
-            {
-                // FIX-XKBDINPUT-001 regression (operator: "The button you assigned for
-                // closing the keyboard should bring it back"): the keyboard opened from
-                // a PUSHED page (Controls) closes into MainMenu, not Gameplay - View
-                // must reopen it from here too, or it is unreachable until the page
-                // stack empties.
-                commands.Add(AppCommand.ToggleVirtualKeyboard);
-                next = InputContext.VirtualKeyboard;
-            }
-            else
-            {
-                if (aEdge)
-                {
-                    commands.Add(AppCommand.UiActivate);
-                }
-
-                if (bEdge)
-                {
-                    commands.Add(AppCommand.UiBack);
-                }
-            }
+            ResolveMainMenu(menuEdge, viewEdge, aEdge, bEdge, commands, ref next);
         }
 
         // FR-CTX-002: joystick is inert (and A never fires) in every non-Gameplay context.
         return new InputResolution(next, commands, JoystickPortState.Neutral, JoystickPortState.Neutral);
     }
+
+    /// <summary>Applies confirm edges in their original precedence.</summary>
+    private void ResolveConfirmMenu(bool aEdge, bool bEdge, bool menuEdge, List<AppCommand> commands, ref InputContext next)
+    {
+        if (aEdge)
+        {
+            commands.Add(AppCommand.ConfirmYes);
+            if (_pendingConfirmCommand != AppCommand.None)
+            {
+                commands.Add(_pendingConfirmCommand);
+            }
+
+            _pendingConfirmCommand = AppCommand.None;
+            next = InputContext.Gameplay;
+        }
+        else if (bEdge)
+        {
+            commands.Add(AppCommand.ConfirmNo);
+            _pendingConfirmCommand = AppCommand.None;
+            next = InputContext.Gameplay;
+        }
+        else if (menuEdge)
+        {
+            // Menu also cancels the dialog (no reset performed).
+            commands.Add(AppCommand.CloseMenu);
+            _pendingConfirmCommand = AppCommand.None;
+            next = InputContext.Gameplay;
+        }
+    }
+
+
+    /// <summary>Applies keyboard commands and held-modifier transitions.</summary>
+    private void ResolveKeyboardMenu(in GamepadSnapshot snapshot, bool menuEdge, bool viewEdge, bool aEdge, bool bEdge, List<AppCommand> commands, ref InputContext next)
+    {
+        // FIX-XKBDINPUT-001 (operator mapping, remapped 2026-07-14): while the
+        // on-screen keyboard is open, the D-pad navigates the tiles (repeater above),
+        // A activates the FOCUSED tile (that is how RETURN and every letter is
+        // pressed), the chords are X=INST/DEL, Y=SPACE, B=RUN/STOP, LB=cursor-left,
+        // RB=SHIFT+cursor-left, and the triggers are HELD modifiers (LT=C=, RT=SHIFT,
+        // shared XboxSystemButtons hysteresis). View toggles the keyboard off; Menu
+        // closes back to gameplay; both exits release any held modifier.
+        if (menuEdge || viewEdge)
+        {
+            ReleaseKeyboardModifiers(commands);
+            commands.Add(menuEdge ? AppCommand.CloseMenu : AppCommand.ToggleVirtualKeyboard);
+            next = InputContext.Gameplay;
+        }
+        else
+        {
+            UpdateKeyboardModifier(snapshot.LeftTrigger, ref _keyboardCommodoreHeld, AppCommand.KeyboardModifierCommodoreDown, AppCommand.KeyboardModifierCommodoreUp, commands);
+            UpdateKeyboardModifier(snapshot.RightTrigger, ref _keyboardShiftHeld, AppCommand.KeyboardModifierShiftDown, AppCommand.KeyboardModifierShiftUp, commands);
+            EmitKeyboardChords(in snapshot, aEdge, bEdge, commands);
+        }
+    }
+
+
+    /// <summary>Emits focused-key and chord edges without additional buffers.</summary>
+    private void EmitKeyboardChords(in GamepadSnapshot snapshot, bool aEdge, bool bEdge, List<AppCommand> commands)
+    {
+        if (aEdge)
+        {
+            commands.Add(AppCommand.UiActivate);
+        }
+
+        if (DownEdge(GamepadButtonFlags.X, in snapshot))
+        {
+            commands.Add(AppCommand.KeyboardKeyDelete);
+        }
+
+        if (DownEdge(GamepadButtonFlags.Y, in snapshot))
+        {
+            commands.Add(AppCommand.KeyboardKeySpace);
+        }
+
+        if (bEdge)
+        {
+            commands.Add(AppCommand.KeyboardKeyRunStop);
+        }
+
+        if (DownEdge(GamepadButtonFlags.LeftShoulder, in snapshot))
+        {
+            commands.Add(AppCommand.KeyboardKeyCursorLeft);
+        }
+
+        if (DownEdge(GamepadButtonFlags.RightShoulder, in snapshot))
+        {
+            commands.Add(AppCommand.KeyboardKeyShiftCursorLeft);
+        }
+    }
+
+
+    /// <summary>Applies main-menu commands in their original precedence.</summary>
+    private static void ResolveMainMenu(bool menuEdge, bool viewEdge, bool aEdge, bool bEdge, List<AppCommand> commands, ref InputContext next)
+    {
+        // MainMenu.
+        if (menuEdge)
+        {
+            commands.Add(AppCommand.CloseMenu);
+            next = InputContext.Gameplay;
+        }
+        else if (viewEdge)
+        {
+            // FIX-XKBDINPUT-001 regression (operator: "The button you assigned for
+            // closing the keyboard should bring it back"): the keyboard opened from
+            // a PUSHED page (Controls) closes into MainMenu, not Gameplay - View
+            // must reopen it from here too, or it is unreachable until the page
+            // stack empties.
+            commands.Add(AppCommand.ToggleVirtualKeyboard);
+            next = InputContext.VirtualKeyboard;
+        }
+        else
+        {
+            if (aEdge)
+            {
+                commands.Add(AppCommand.UiActivate);
+            }
+
+            if (bEdge)
+            {
+                commands.Add(AppCommand.UiBack);
+            }
+        }
+    }
+
 
     /// <summary>
     /// Advances one trigger-held modifier phase with the shared
@@ -490,8 +508,8 @@ public sealed class XboxInputContext
     /// </summary>
     private bool DownEdge(GamepadButtonFlags flag, in GamepadSnapshot current)
     {
-        bool priorSet = (_priorSnapshot.Buttons & flag) != 0;
-        bool currentSet = (current.Buttons & flag) != 0;
+        bool priorSet = (_priorSnapshot.Buttons & flag) != GamepadButtonFlags.None;
+        bool currentSet = (current.Buttons & flag) != GamepadButtonFlags.None;
         return !priorSet && currentSet;
     }
 }

@@ -20,6 +20,7 @@ using Xunit.Sdk;
 /// dedicated coverage that the broad lockstep validator does not
 /// isolate by name.
 /// </summary>
+/// <remarks>2026-12-12, FR-MOS6510-INTERRUPT-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class Mos6510NmiTests
 {
     /// <summary>
@@ -111,7 +112,7 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// 2026-11-23, FR-CPU-003, TR-CYCLE-001, TEST-CPU-001 ac-11.
+    /// 2026-11-23, FR-MOS6510-INTERRUPT-001, TR-CYCLE-001, TEST-CPU-001 ac-11.
     /// Use case: Execute an RTI-only NMI handler and compare the two observed
     /// instruction boundaries to the source-derived x64sc checkpoints.
     /// Acceptance: The handler starts at PC $0800 and S $FC. After RTI,
@@ -155,7 +156,7 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// 2026-11-23, FR-CPU-003, TR-CYCLE-001, TEST-CPU-001 ac-11.
+    /// 2026-11-23, FR-MOS6510-INTERRUPT-001, TR-CYCLE-001, TEST-CPU-001 ac-11.
     /// Use case: Calibrate the measured NMI/RTI checkpoints against the pinned
     /// x64sc NMI dispatch and RTI stack operations before binding to the CPU.
     /// Acceptance: Independent correct checkpoints are accepted. An incorrect
@@ -175,7 +176,7 @@ public sealed class Mos6510NmiTests
     }
 
     /// <summary>
-    /// 2026-11-24, FR-CPU-003 and TEST-CPU-001 ac-11.
+    /// 2026-11-24, FR-MOS6510-INTERRUPT-001 and TEST-CPU-001 ac-11.
     /// Use case: Check the pinned x64sc RTI sequence from stack peek through resumed opcode fetch.
     /// Acceptance: The comparison rejects dropped or reordered stack reads and a wrong resume fetch.
     /// </summary>
@@ -231,20 +232,7 @@ public sealed class Mos6510NmiTests
         var clock = new SystemClock(985248, cpu, irqLine, nmiLine);
         clock.Register(cpu);
 
-        // NOP at $0400, JMP $0400 right after - a tight 5-cycle loop
-        bus.SetMemory(0x0400, 0xEA);     // NOP
-        bus.SetMemory(0x0401, 0x4C);     // JMP $0400
-        bus.SetMemory(0x0402, 0x00);
-        bus.SetMemory(0x0403, 0x04);
-
-        // Reset vector points at the NOP loop
-        bus.SetMemory(0xFFFC, 0x00);
-        bus.SetMemory(0xFFFD, 0x04);
-        // NMI vector points at handler
-        bus.SetMemory(0xFFFA, 0x00);
-        bus.SetMemory(0xFFFB, 0x08);
-        // Handler: RTI
-        bus.SetMemory(0x0800, 0x40);
+        WriteEdgeTriggeredNmiProgram(bus);
 
         cpu.Reset();
         var source = new DummyNmiSource();
@@ -328,5 +316,26 @@ public sealed class Mos6510NmiTests
         public string Name => "Test NMI source";
         public IReadOnlyList<IInterruptLine> ConnectedLines => Array.Empty<IInterruptLine>();
         public void Reset() { }
+    }
+
+    /// <summary>2026-12-12, FR-MOS6510-INTERRUPT-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void WriteEdgeTriggeredNmiProgram(MockBus bus)
+    {
+
+        // NOP at $0400, JMP $0400 right after - a tight 5-cycle loop
+        bus.SetMemory(0x0400, 0xEA);     // NOP
+        bus.SetMemory(0x0401, 0x4C);     // JMP $0400
+        bus.SetMemory(0x0402, 0x00);
+        bus.SetMemory(0x0403, 0x04);
+
+        // Reset vector points at the NOP loop
+        bus.SetMemory(0xFFFC, 0x00);
+        bus.SetMemory(0xFFFD, 0x04);
+        // NMI vector points at handler
+        bus.SetMemory(0xFFFA, 0x00);
+        bus.SetMemory(0xFFFB, 0x08);
+        // Handler: RTI
+        bus.SetMemory(0x0800, 0x40);
+
     }
 }

@@ -82,10 +82,11 @@ public sealed class Vic20BootProofTests
         return false;
     }
 
+    /// <remarks>2026-12-12: FR-PRF-005 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-08, ac-09, ac-10). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     private static string DumpBootFailure(IMachine machine, int maxFrames)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"READY not found after {maxFrames} frames. PC=${machine.GetState().PC:X4}");
+        sb.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"READY not found after {maxFrames} frames. PC=${machine.GetState().PC:X4}");
         for (var i = 0; i < 88; i++)
         {
             var c = machine.Bus.Peek((ushort)(0x1E00 + i));

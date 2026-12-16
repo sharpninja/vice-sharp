@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <!--
     PLAN-ROMM-001: unit tests for the head-side RomM glue (launchers, nav) that build
     against the managed head assemblies only (ViceSharp.Avalonia; ViceSharp.Xbox resolves
@@ -16,20 +15,25 @@
     <IsAotCompatible>false</IsAotCompatible>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
   </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\..\src\ViceSharp.Avalonia\ViceSharp.Avalonia.csproj" />
     <ProjectReference Include="..\..\src\ViceSharp.Xbox\ViceSharp.Xbox.csproj" />
     <ProjectReference Include="..\..\src\ViceSharp.Library.ViewModels\ViceSharp.Library.ViewModels.csproj" />
   </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="coverlet.collector" />
-    <PackageReference Include="Avalonia.Headless.XUnit" />
   </ItemGroup>
-
+  <ItemGroup>
+    <!-- 2026-12-13: FR-ROMM-AVUI-001 / FR-ROMM-LAUNCH-001. Retain original actual-provider files on disk; compile only permanent isolated units. Actual source belongs to Heads.IntegrationTests. -->
+    <Compile Remove="RommDesktopContractTests.cs" />
+    <Compile Remove="RommDesktopContractTests.BehaviorContracts.cs" />
+    <Compile Remove="RommDesktopBehaviorContracts.cs" />
+    <Compile Remove="DesktopContractApp.cs" />
+    <Compile Remove="RomMLibraryLaunchBoundaryTests.cs" />
+    <Compile Remove="XboxGameLauncherTests.cs" />
+  </ItemGroup>
 </Project>

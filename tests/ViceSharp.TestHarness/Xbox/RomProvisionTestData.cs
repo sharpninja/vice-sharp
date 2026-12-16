@@ -23,6 +23,7 @@ using ViceSharp.Xbox.ViewModels;
 /// parity test asserts <see cref="RomCatalog.C64"/> carries the real VICE pins.
 /// </para>
 /// </summary>
+/// <remarks>2026-12-13: FR-XROM-002/ac-01. Use relative synthetic fixture paths without machine roots; preserve assertions, case identities, path aliases and mock controls. No new criterion or acceptance claim.</remarks>
 internal static class RomProvisionTestData
 {
     /// <summary>The real VICE core-C64 file names (parity with RomProvider.cs / C64RomLoader.cs).</summary>
@@ -93,7 +94,7 @@ internal static class RomProvisionTestData
     public static PickedFile PickedValid(RomRole role)
     {
         var bytes = ValidBytes(role);
-        return new PickedFile(FileName(role), @"C:\usb\" + FileName(role), bytes.Length,
+        return new PickedFile(FileName(role), @"usb/" + FileName(role), bytes.Length,
             _ => Task.FromResult(bytes));
     }
 
@@ -105,7 +106,7 @@ internal static class RomProvisionTestData
     {
         var size = Catalog.GetSpec(role).ExpectedSize;
         var bytes = new byte[size];
-        return new PickedFile(FileName(role), @"C:\usb\" + FileName(role), size,
+        return new PickedFile(FileName(role), @"usb/" + FileName(role), size,
             _ => Task.FromResult(bytes));
     }
 
@@ -117,7 +118,7 @@ internal static class RomProvisionTestData
     public static PickedFile PickedOversize(RomRole role) =>
         new PickedFile(
             FileName(role),
-            @"C:\usb\" + FileName(role),
+            @"usb/" + FileName(role),
             XboxRomProvisioningViewModel.MaxImportBytes + 1,
             _ => throw new InvalidOperationException(
                 "Oversize picked file must be rejected before its bytes are read."));

@@ -23,6 +23,7 @@ using Xunit;
 /// Use case: Selecting All VIC-20 RAM expansions and Apply + Restart must keep
 /// the map. Operator report: all BLK checkboxes unselected after restart.
 /// </summary>
+/// <remarks>2026-12-12, FR-VIC20-002 ac-1. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class Vic20SettingsApplyRestartTests
 {
     /// <summary>
@@ -141,7 +142,7 @@ public sealed class Vic20SettingsApplyRestartTests
             });
 
         var vm = new AttachPanelViewModel(host);
-        vm.SelectedMachineProfile = vm.MachineProfiles.Single(p => p.Id == "vic20ntsc");
+        vm.SelectedMachineProfile = vm.MachineProfiles.Single(p => global::System.String.Equals(p.Id, "vic20ntsc", global::System.StringComparison.Ordinal));
         vm.Vic20Blk0 = true;
         vm.Vic20Blk1 = true;
         vm.Vic20Blk2 = true;
@@ -190,7 +191,7 @@ public sealed class Vic20SettingsApplyRestartTests
             });
 
         var vm = new AttachPanelViewModel(host);
-        vm.SelectedMachineProfile = vm.MachineProfiles.Single(p => p.Id == "vic20ntsc");
+        vm.SelectedMachineProfile = vm.MachineProfiles.Single(p => global::System.String.Equals(p.Id, "vic20ntsc", global::System.StringComparison.Ordinal));
         vm.Vic20Blk0 = true;
         vm.Vic20Blk1 = true;
         vm.Vic20Blk2 = true;

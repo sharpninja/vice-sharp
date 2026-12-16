@@ -40,10 +40,10 @@ This map links Functional Requirements to the ViceSharp interfaces or host servi
 
 | FR ID | FR Title | Primary Interfaces |
 |-------|----------|--------------------|
-| FR-CPU-001 | Full 6502/6510 Instruction Set Including Undocumented Opcodes | `ICpu`, `IInstructionDecoder` |
-| FR-CPU-002 | Cycle-Accurate Execution Timing | `ICpu`, `IClockedDevice` |
-| FR-CPU-003 | Interrupt Handling with Correct Timing | `ICpu`, `IInterruptController` |
-| FR-CPU-004 | 6510 I/O Port at Addresses $0000/$0001 | `ICpu`, `IMemoryMappedDevice` |
+| FR-MOS6510-ISA-001 | Full 6502/6510 Instruction Set Including Undocumented Opcodes | `ICpu`, `IInstructionDecoder` |
+| FR-MOS6510-TIMING-001 | Cycle-Accurate Execution Timing | `ICpu`, `IClockedDevice` |
+| FR-MOS6510-INTERRUPT-001 | Interrupt Handling with Correct Timing | `ICpu`, `IInterruptController` |
+| FR-MOS6510-PORT-001 | 6510 I/O Port at Addresses $0000/$0001 | `ICpu`, `IMemoryMappedDevice` |
 | FR-CPU-005 | 8502 2MHz Mode Support for C128 | `ICpu`, `IClockController` |
 ---
 

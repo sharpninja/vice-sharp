@@ -28,6 +28,7 @@ using System.Collections.Generic;
 /// keyboards are identical (same KERNAL, same PETSCII), so NTSC and PAL share these
 /// glyphs. Portable (System only, TR-MVVM-001).</para>
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: TR-MVVM-001/ac-3. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public static class VirtualKeycapGlyphs
 {
     /// <summary>The PetMe64 private-use base: <c>U+F100 + petscii</c> renders PETSCII <c>$petscii</c>.</summary>
@@ -45,7 +46,7 @@ public static class VirtualKeycapGlyphs
 
     // C=+letter -> the scattered PETSCII $A1-$BF codes from the KERNAL C= table $EC03
     // (the LEFT keycap graphic). Identical in both charset sets.
-    private static readonly Dictionary<string, int> CbmLetterPetscii = new()
+    private static readonly Dictionary<string, int> CbmLetterPetscii = new(StringComparer.Ordinal)
     {
         ["A"] = 0xB0, ["B"] = 0xBF, ["C"] = 0xBC, ["D"] = 0xAC, ["E"] = 0xB1, ["F"] = 0xBB,
         ["G"] = 0xA5, ["H"] = 0xB4, ["I"] = 0xA2, ["J"] = 0xB5, ["K"] = 0xA1, ["L"] = 0xB6,
@@ -59,7 +60,7 @@ public static class VirtualKeycapGlyphs
     // between the two charsets (the single-charset PetMe64 face has no lowercase graphic
     // for those, so a Unicode stand-in is used there; uppercase - the boot mode - is the
     // authentic PetMe64 glyph).
-    private static readonly Dictionary<string, (int Petscii, string Lowercase)> ShiftSpecials = new()
+    private static readonly Dictionary<string, (int Petscii, string Lowercase)> ShiftSpecials = new(StringComparer.Ordinal)
     {
         ["@"] = (0xBA, "✓"),      // eighth block up-left / check mark
         ["*"] = (0xC0, "─"),      // horizontal line (same both sets)
@@ -71,7 +72,7 @@ public static class VirtualKeycapGlyphs
 
     // C=+punctuation graphics: the KERNAL C= table $EC03 PETSCII code plus the
     // lowercase-charset stand-in for the codes that differ between charsets.
-    private static readonly Dictionary<string, (int Petscii, string Lowercase)> CbmSpecials = new()
+    private static readonly Dictionary<string, (int Petscii, string Lowercase)> CbmSpecials = new(StringComparer.Ordinal)
     {
         ["@"] = (0xA4, "▁"),      // lower one eighth block
         ["*"] = (0xDF, ""),            // upper-right triangle / shade-slashed (no lowercase glyph)
@@ -83,7 +84,7 @@ public static class VirtualKeycapGlyphs
 
     // Keys whose C= chord emits the SAME code as SHIFT (KERNAL C= table rows
     // 3C/3E/3F/5B/5D, C=+9 = ')' and C=+STOP = $83 RUN): show the shifted legend.
-    private static readonly HashSet<string> CbmMatchesShiftPrintable = new()
+    private static readonly HashSet<string> CbmMatchesShiftPrintable = new(StringComparer.Ordinal)
     {
         ",", ".", "/", ":", ";", "9", "RunStop",
     };

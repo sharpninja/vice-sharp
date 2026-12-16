@@ -20,6 +20,7 @@ using Xunit;
 /// <see cref="FakeXboxSettingsGateway"/> so the suite runs with no engine, host,
 /// console, or XAML dependency (TR-MVVM-001) and uses plain <see cref="FactAttribute"/>.
 /// </summary>
+/// <remarks>2026-12-12, TR-MVVM-001 ac-1. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxComputerModelPickerTests
 {
@@ -70,7 +71,7 @@ public sealed class XboxComputerModelPickerTests
 
         Assert.Equal(3, vm.Models.Count);
         Assert.All(vm.Models, m => Assert.Equal("x64sc", m.Machine));
-        Assert.DoesNotContain(vm.Models, m => m.Machine == "minimal");
+        Assert.DoesNotContain(vm.Models, m => global::System.String.Equals(m.Machine, "minimal", global::System.StringComparison.Ordinal));
         Assert.Equal(new[] { "c64", "c64c", "ntsc" }, vm.Models.Select(m => m.Id).ToArray());
     }
 
@@ -89,7 +90,7 @@ public sealed class XboxComputerModelPickerTests
         var vm = BuildSeededVm(fake);
         await vm.RefreshAsync(ct);
 
-        var vicFamily = Assert.Single(vm.Computers, c => c.FamilyId == "xvic");
+        var vicFamily = Assert.Single(vm.Computers, c => global::System.String.Equals(c.FamilyId, "xvic", global::System.StringComparison.Ordinal));
         vm.SelectedComputer = vicFamily;
 
         Assert.Equal("vic20", vm.SelectedProfileId);
@@ -118,7 +119,7 @@ public sealed class XboxComputerModelPickerTests
         var modelsChanged = 0;
         vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(XboxSettingsViewModel.Models))
+            if (global::System.String.Equals(e.PropertyName, nameof(XboxSettingsViewModel.Models), global::System.StringComparison.Ordinal))
                 modelsChanged++;
         };
 
@@ -135,7 +136,7 @@ public sealed class XboxComputerModelPickerTests
         Assert.Same(vicList, vm.Models);
         Assert.Equal(0, modelsChanged);
 
-        vm.SelectedComputer = vm.Computers.Single(c => c.FamilyId == "x64sc");
+        vm.SelectedComputer = vm.Computers.Single(c => global::System.String.Equals(c.FamilyId, "x64sc", global::System.StringComparison.Ordinal));
         Assert.NotSame(vicList, vm.Models);
         Assert.Equal(1, modelsChanged);
         Assert.All(vm.Models, m => Assert.Equal("x64sc", m.Machine));
@@ -152,11 +153,11 @@ public sealed class XboxComputerModelPickerTests
     {
         var vm = new XboxSettingsViewModel(new FakeXboxSettingsGateway(), SessionId);
 
-        var c64 = Assert.Single(vm.Computers, c => c.FamilyId == "x64sc");
+        var c64 = Assert.Single(vm.Computers, c => global::System.String.Equals(c.FamilyId, "x64sc", global::System.StringComparison.Ordinal));
         Assert.Equal("Commodore 64", c64.DisplayName);
         Assert.True(c64.IsAvailable);
 
-        var vic = Assert.Single(vm.Computers, c => c.FamilyId == "xvic");
+        var vic = Assert.Single(vm.Computers, c => global::System.String.Equals(c.FamilyId, "xvic", global::System.StringComparison.Ordinal));
         Assert.Equal("VIC-20", vic.DisplayName);
         Assert.True(vic.IsAvailable);
 
@@ -164,9 +165,9 @@ public sealed class XboxComputerModelPickerTests
             vm.Computers.Where(c => c.FamilyId is not ("x64sc" or "xvic")),
             c => Assert.False(c.IsAvailable));
 
-        Assert.Contains(vm.Computers, c => c.FamilyId == "x128");
-        Assert.Contains(vm.Computers, c => c.FamilyId == "xpet");
-        Assert.Contains(vm.Computers, c => c.FamilyId == "xplus4");
+        Assert.Contains(vm.Computers, c => global::System.String.Equals(c.FamilyId, "x128", global::System.StringComparison.Ordinal));
+        Assert.Contains(vm.Computers, c => global::System.String.Equals(c.FamilyId, "xpet", global::System.StringComparison.Ordinal));
+        Assert.Contains(vm.Computers, c => global::System.String.Equals(c.FamilyId, "xplus4", global::System.StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -212,7 +213,7 @@ public sealed class XboxComputerModelPickerTests
         var vm = BuildSeededVm(fake);
         await vm.RefreshAsync(ct);
 
-        var c64c = vm.Models.Single(m => m.Id == "c64c");
+        var c64c = vm.Models.Single(m => global::System.String.Equals(m.Id, "c64c", global::System.StringComparison.Ordinal));
         vm.SelectedModel = c64c;
 
         Assert.Equal("c64c", vm.SelectedProfileId);
@@ -238,7 +239,7 @@ public sealed class XboxComputerModelPickerTests
         var vm = BuildSeededVm(fake);
         await vm.RefreshAsync(ct);
 
-        vm.SelectedModel = vm.Models.Single(m => m.Id == "c64c");
+        vm.SelectedModel = vm.Models.Single(m => global::System.String.Equals(m.Id, "c64c", global::System.StringComparison.Ordinal));
         Assert.True(vm.RequiresRestart);
 
         await vm.ApplySettingsAsync(restartSession: vm.RequiresRestart, ct);
@@ -299,7 +300,7 @@ public sealed class XboxComputerModelPickerTests
             }
         };
 
-        vm.SelectedModel = vm.Models.Single(m => m.Id == "vic20ntsc");
+        vm.SelectedModel = vm.Models.Single(m => global::System.String.Equals(m.Id, "vic20ntsc", global::System.StringComparison.Ordinal));
         Assert.Equal("vic20ntsc", vm.SelectedProfileId);
         Assert.True(vm.RequiresRestart);
         Assert.True(maxDepth < 12, $"Select NTSC re-entrancy depth {maxDepth}");

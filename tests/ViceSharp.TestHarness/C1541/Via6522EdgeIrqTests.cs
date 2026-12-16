@@ -4,6 +4,7 @@ using FluentAssertions;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.IEC;
 using ViceSharp.Core;
+using ViceSharp.Core.Snapshots;
 using Xunit;
 
 /// <summary>
@@ -28,6 +29,50 @@ public sealed class Via6522EdgeIrqTests
         var via = new Via6522(bus, irq) { BaseAddress = Base, Size = 0x0400 };
         via.Reset();
         return (via, irq);
+    }
+
+    /// <summary>
+    /// 2026-11-27, FR-VIA-003 ac-native-port-flag-acknowledge.
+    /// Compare regular and independent input acknowledgements after restoring
+    /// both serialized input bytes on a pin-live VICE build.
+    /// </summary>
+    [Theory]
+    [InlineData(0x00, 0x00)]
+    [InlineData(0x22, 0x09)]
+    public void Native_via_ports_read_live_pins_and_acknowledge_selected_flags(byte pcr, byte retainedFlags)
+    {
+        var (via, irq) = CreateVia();
+        const byte pending = 0x1B;
+        var native = new NativeViaContinuation(1000, 0xFFFF, null, 0, 0, null, null, null, null,
+            PortA: 0xC0, PortB: 0xA0, Ddra: 0xF0, Ddrb: 0xF0, ShiftRegister: 0, Acr: 3, Pcr: pcr,
+            Ifr: pending, Ier: pending, Timer2LatchLow: 0, Timer2LatchHigh: 0, Timer2Low: 0, Timer2High: 0,
+            Timer2LowActive: false, Timer2IrqAllowed: false, OldPa: 0xCF, OldPb: 0xAF,
+            InputLatchA: 0x12, InputLatchB: 0x34, ShiftState: 16, Timer1Pb7: 0, Pins: 0x11);
+        var checkpoint = native.ProjectTimerAndPortCheckpoint(1000, "test VIA");
+        via.RestoreCheckpoint(checkpoint);
+        irq.RestoreSource(via, checkpoint.IrqAsserted);
+        via.PortAInput = () => 0x05;
+        via.PortBInput = () => 0x06;
+
+        Assert.Equal(3, via.Peek(Base + 0x0B));
+        var restored = via.CaptureCheckpoint();
+        Assert.Equal(0x12, restored.InputLatchA);
+        Assert.Equal(0x34, restored.InputLatchB);
+        Assert.Equal(0xC5, via.Read(Base + 0x0F));
+        Assert.Equal(0xA6, via.Peek(Base));
+        Assert.Equal(pending, via.Peek(Base + 0x0D) & pending);
+
+        Assert.Equal(0xC5, via.Read(Base + 1));
+        Assert.Equal((pending & 0x18) | (retainedFlags & 1), via.Peek(Base + 0x0D) & pending);
+        Assert.Equal(0xA6, via.Read(Base));
+        Assert.Equal(retainedFlags, via.Peek(Base + 0x0D) & pending);
+        Assert.Equal(retainedFlags != 0, irq.IsAsserted);
+
+        via.RestoreCheckpoint(checkpoint);
+        irq.RestoreSource(via, checkpoint.IrqAsserted);
+        via.Write(Base + 1, 0xC0);
+        via.Write(Base, 0xA0);
+        Assert.Equal(retainedFlags, via.Peek(Base + 0x0D) & pending);
     }
 
     /// <summary>

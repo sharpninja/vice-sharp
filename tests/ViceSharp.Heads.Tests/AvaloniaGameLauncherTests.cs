@@ -10,6 +10,7 @@ namespace ViceSharp.Heads.Tests;
 /// FR-ROMM-LAUNCH-001 (AC-LAUNCH-06). Use case: the Avalonia launcher attaches+boots on autostart and
 /// attaches-only otherwise, delegating to the shell surface.
 /// </summary>
+/// <remarks>2026-12-13: FR-ROMM-LAUNCH-001 AC-LAUNCH-06. Use relative synthetic media names for isolated delegation tests; preserve every launch, cancellation, failure and retry assertion.</remarks>
 [Trait("Category", "Heads")]
 public sealed class AvaloniaGameLauncherTests
 {
@@ -40,7 +41,7 @@ public sealed class AvaloniaGameLauncherTests
     public async Task DelegatesToShell()
     {
         var ct = TestContext.Current.CancellationToken;
-        var game = new AcquiredGame(@"C:\cache\1\b.d64", "b.d64", MediaKind.Disk);
+        var game = new AcquiredGame("cache/1/b.d64", "b.d64", MediaKind.Disk);
 
         var autostartTarget = new FakeLaunchTarget();
         LaunchOutcome autostart = await new AvaloniaGameLauncher(autostartTarget)
@@ -76,7 +77,7 @@ public sealed class AvaloniaGameLauncherTests
                 : () => throw new InvalidOperationException("Synthetic media attachment failed."),
         };
         var launcher = new AvaloniaGameLauncher(target);
-        var game = new AcquiredGame("/synthetic/first.t64", "first.t64", MediaKind.Tape);
+        var game = new AcquiredGame("synthetic/first.t64", "first.t64", MediaKind.Tape);
 
         LaunchOutcome failed = await launcher.LaunchAsync(game, MediaSlot.Tape, autostart,
             TestContext.Current.CancellationToken);
@@ -86,11 +87,11 @@ public sealed class AvaloniaGameLauncherTests
 
         target.Launch = null;
         LaunchOutcome retry = await launcher.LaunchAsync(
-            new AcquiredGame("/synthetic/second.t64", "second.t64", MediaKind.Tape),
+            new AcquiredGame("synthetic/second.t64", "second.t64", MediaKind.Tape),
             MediaSlot.Tape, autostart, TestContext.Current.CancellationToken);
 
         retry.Success.Should().BeTrue();
-        (autostart ? target.Dropped : target.Attached?.Path).Should().Be("/synthetic/second.t64");
+        (autostart ? target.Dropped : target.Attached?.Path).Should().Be("synthetic/second.t64");
 
         static async Task<RpcStatus> FailAfterYieldAsync()
         {
@@ -110,7 +111,7 @@ public sealed class AvaloniaGameLauncherTests
         cancellation.Cancel();
         var target = new FakeLaunchTarget { Launch = () => Task.FromCanceled<RpcStatus>(cancellation.Token) };
         var launcher = new AvaloniaGameLauncher(target);
-        var game = new AcquiredGame("/synthetic/first.t64", "first.t64", MediaKind.Tape);
+        var game = new AcquiredGame("synthetic/first.t64", "first.t64", MediaKind.Tape);
 
         LaunchOutcome canceled = await launcher.LaunchAsync(game, MediaSlot.Tape, autostart, cancellation.Token);
 

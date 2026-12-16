@@ -3,17 +3,10 @@ using System.Globalization;
 namespace ViceSharp.Tests.Shared;
 
 /// <summary>
-/// 2026-11-24, Phase E Step 1, FR-VICE-001 ac-04 and TEST-VICE-001 ac-04.
-/// Fields parsed directly from one immutable VICE observation record.
-/// Only the C64 comparison projection accepts absent idle PHI2 data.
-/// </summary>
-internal sealed record ObservationWireRecord(long HalfCycle, string Phase, bool Aec, bool Ba, string Access,
-    ushort Address, byte? Data, byte InterruptMask, bool StolenCycle, ulong Clock);
-
-/// <summary>
 /// 2026-11-24, TR-VICE-ORACLE-001 ac-03 and TEST-VICE-001 ac-04.
 /// The shared VICE_OBS v1 decoder for the native probe and C64 comparison.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 internal static class ObservationLineCodec
 {
     /// <summary>
@@ -26,8 +19,8 @@ internal static class ObservationLineCodec
         if (line.Length == 0 || line[^1] != '\n' || line.IndexOf('\n') != line.Length - 1 || line.Contains('\r'))
             return (null, "Framing:Terminator");
         var columns = line[..^1].Split(',');
-        if (columns[0] != "VICE_OBS") return (null, "Framing:Prefix");
-        if (columns.Length < 2 || columns[1] != "1") return (null, "Framing:Version");
+        if (!string.Equals(columns[0], "VICE_OBS", global::System.StringComparison.Ordinal)) return (null, "Framing:Prefix");
+        if (columns.Length < 2 || !string.Equals(columns[1], "1", global::System.StringComparison.Ordinal)) return (null, "Framing:Version");
         if (columns.Length != 12) return (null, "Framing:ColumnCount");
 
         string? error = null;
@@ -37,7 +30,7 @@ internal static class ObservationLineCodec
         var ba = ParseUnsigned(columns[5], "Ba", 1, ref error);
         var access = ParseToken(columns[6], "Access", ["read", "write", "idle", "dummy"], ref error);
         var address = ParseUnsigned(columns[7], "Address", 0xFFFF, ref error);
-        var absentIdleData = allowMissingIdlePhi2Data && phase == "PHI2" && access == "idle" &&
+        var absentIdleData = allowMissingIdlePhi2Data && string.Equals(phase, "PHI2", global::System.StringComparison.Ordinal) && string.Equals(access, "idle", global::System.StringComparison.Ordinal) &&
             address == 0 && columns[8].Length == 0;
         byte? data = absentIdleData ? null : (byte)ParseUnsigned(columns[8], "Data", 0xFF, ref error);
         var mask = ParseUnsigned(columns[9], "InterruptMask", 0x7F, ref error);

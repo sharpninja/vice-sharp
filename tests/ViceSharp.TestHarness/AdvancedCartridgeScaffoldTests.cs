@@ -128,19 +128,18 @@ public sealed class AdvancedCartridgeScaffoldTests
     // ----------- Super Snapshot V5 -----------
 
     /// <summary>
-    /// FR-CART-SS5.
-    /// Use case: Super Snapshot V5 (64K, 4 banks of 16K with ROML+ROMH)
-    /// selects an active 16K bank via a write to $DE00 with the bank
-    /// index in bits 2-4 (not 0-1).
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05 and TR-CYCLE-001 ac-04.
+    /// Use case: Super Snapshot V5 selects each 16K ROM bank using
+    /// IO1 bits 2 and 4 in the 16K game configuration.
     /// Acceptance: writing $DE00 with the bank field set causes the bus
     /// reads at $8010 (ROML) and $A010 (ROMH) to return the per-bank
     /// sentinels for each of bank 0..3.
     /// </summary>
     [Theory]
-    [InlineData(0b0_000_00,  0x00, 0xC0)]  // bank 0
-    [InlineData(0b0_001_00,  0x10, 0xD0)]  // bank 1
-    [InlineData(0b0_010_00,  0x20, 0xE0)]  // bank 2
-    [InlineData(0b0_011_00,  0x30, 0xF0)]  // bank 3
+    [InlineData(0x02, 0x00, 0xC0)]  // bank 0
+    [InlineData(0x06, 0x10, 0xD0)]  // bank 1
+    [InlineData(0x12, 0x20, 0xE0)]  // bank 2
+    [InlineData(0x16, 0x30, 0xF0)]  // bank 3
     public void SuperSnapshot_BankSwitching(byte writeValue, byte romlSentinel, byte romhSentinel)
     {
         var image = BuildBankImage16K(4);
@@ -154,14 +153,12 @@ public sealed class AdvancedCartridgeScaffoldTests
     }
 
     /// <summary>
-    /// FR-CART-SS5.
-    /// Use case: bit 1 of the Super Snapshot V5 $DE00 register hides the
-    /// cartridge so ROML releases and $8000 reads fall through to RAM.
-    /// Acceptance: after writing $DE00 = $02 the seeded RAM byte ($33)
-    /// shows at $8010 instead of the bank-0 cart sentinel.
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05 and TR-CYCLE-001 ac-04.
+    /// Use case: Select 16K game and RAM-only mapping via Super Snapshot IO1.
+    /// Acceptance: $02 retains ROML and $01 exposes the seeded C64 RAM.
     /// </summary>
     [Fact]
-    public void SuperSnapshot_Bit1_Hides()
+    public void SuperSnapshot_RamMode_ReleasesRomLow()
     {
         var image = BuildBankImage16K(4);
         var (machine, port) = CreateMachine();
@@ -171,6 +168,9 @@ public sealed class AdvancedCartridgeScaffoldTests
         machine.Bus.Read(0x8010).Should().Be((byte)0x00);
 
         machine.Bus.Write(0xDE00, 0x02);
+        machine.Bus.Read(0x8010).Should().Be((byte)0x00);
+
+        machine.Bus.Write(0xDE00, 0x01);
         machine.Bus.Read(0x8010).Should().Be((byte)0x33);
     }
 

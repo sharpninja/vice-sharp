@@ -11,6 +11,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// not native snapshot/resume evidence. Source: immutable VICE cc67418,
 /// mainc64cpu.c:884-978, interrupt.c:385-419, snapshot.h:112.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class LegacyMainCpuContractTests
 {
     /// <summary>Mock boundary for the external adapter; no emulator dependency.</summary>
@@ -60,7 +61,7 @@ public sealed class LegacyMainCpuContractTests
     [MemberData(nameof(InvalidCases))]
     public void Invalid_layout_must_throw_and_accepting_mock_is_detected(string name)
     {
-        var input = InvalidFixtures().Single(f => f.Name == name).Input;
+        var input = InvalidFixtures().Single(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal)).Input;
         var mock = Substitute.For<IAdapter>();
         mock.Normalize(input).Returns(_ => throw new InvalidDataException(name));
         AssertRejected(mock.Normalize, input);

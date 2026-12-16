@@ -6,7 +6,8 @@ public sealed class IecBusActivityMonitor
 {
     private readonly IInterSystemBus _bus;
     private readonly TimeProvider _timeProvider;
-    private readonly object _gate = new();
+    /// <remarks>2026-12-12: FR-HOST-005/ac-06. Use a private typed lock while retaining all existing critical-section boundaries and operation order.</remarks>
+    private readonly System.Threading.Lock _gate = new();
     private DateTimeOffset _lastActivityUtc;
     private long _transitionCount;
 

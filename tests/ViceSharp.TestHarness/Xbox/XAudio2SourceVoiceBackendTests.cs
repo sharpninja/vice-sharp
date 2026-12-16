@@ -33,6 +33,7 @@ using Xunit;
 /// Convention: plain xUnit <c>[Fact]</c> off-console (no <c>[ViceFact]</c>, no
 /// <c>Assert.Skip</c>), Category=Xbox.
 /// </summary>
+/// <remarks>2026-12-12, FR-XAUDIO-003 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XAudio2SourceVoiceBackendTests
 {
@@ -212,15 +213,12 @@ public sealed class XAudio2SourceVoiceBackendTests
     {
         var fake = new FakeSourceVoiceDevice(openSucceeds: true);
         var backend = new XAudio2SourceVoiceBackend(() => fake);
-
         var oneFragment = new float[FragmentSamples];
         for (var i = 0; i < oneFragment.Length; i++)
             oneFragment[i] = 0.1f;
-
         var stop = false;
         var iterations = 0;
         Exception? workerError = null;
-
         // A raw background thread (not a Task) stands in for the emulation worker so the
         // liveness assertion below is a plain, non-blocking Thread.Join with a timeout.
         var worker = new Thread(() =>
@@ -231,7 +229,6 @@ public sealed class XAudio2SourceVoiceBackendTests
                 {
                     backend.SubmitSamples(oneFragment);
                     Interlocked.Increment(ref iterations);
-
                     // The non-blocking contract holds on every iteration, paused or not.
                     var queued = backend.QueuedSampleCount;
                     if (queued < 0 || queued > RingCapacitySamples)
@@ -271,14 +268,8 @@ public sealed class XAudio2SourceVoiceBackendTests
         Assert.True(
             worker.Join(TimeSpan.FromSeconds(5)),
             "worker parked in SubmitSamples: the non-blocking / Pause-unparks contract was violated.");
-        Assert.Null(workerError);
-        Assert.True(iterations > 0, "worker never ran a submit.");
-        Assert.True(
-            pauseStopwatch.Elapsed < TimeSpan.FromSeconds(1),
-            $"Pause() did not return promptly: {pauseStopwatch.Elapsed}.");
 
-        backend.Dispose();
-        backend.Dispose();      // Idempotent.
+        AssertStoppedSubmitWorkerAndDispose(workerError, iterations, pauseStopwatch, backend);
     }
 
     /// <summary>
@@ -402,5 +393,19 @@ public sealed class XAudio2SourceVoiceBackendTests
         }
 
         public void Dispose() => DisposeCalls++;
+    }
+
+    /// <summary>2026-12-12, FR-XAUDIO-003 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertStoppedSubmitWorkerAndDispose(Exception? workerError, int iterations, Stopwatch pauseStopwatch, XAudio2SourceVoiceBackend backend)
+    {
+        Assert.Null(workerError);
+        Assert.True(iterations > 0, "worker never ran a submit.");
+        Assert.True(
+            pauseStopwatch.Elapsed < TimeSpan.FromSeconds(1),
+            $"Pause() did not return promptly: {pauseStopwatch.Elapsed}.");
+
+        backend.Dispose();
+        backend.Dispose();      // Idempotent.
+
     }
 }

@@ -121,6 +121,24 @@ public sealed class Vic20ExpansionCartPort : IVic20ExpansionCartPort, IClockedDe
         _bus.RegisterDevice(cart);
     }
 
+    /// <summary>2026-11-28, ac-vic20-native-standard-cart. Preserve the exact installed object and block mapping for rollback.</summary>
+    internal Action CaptureAttachmentRollback()
+    {
+        var installed = _attached;
+        var kind = _kind;
+        return () =>
+        {
+            if (ReferenceEquals(installed, _attached))
+                return;
+            Eject();
+            if (installed is null)
+                return;
+            _bus.RegisterDevice(installed);
+            _attached = installed;
+            _kind = kind;
+        };
+    }
+
     public void Eject()
     {
         if (_attached is null)

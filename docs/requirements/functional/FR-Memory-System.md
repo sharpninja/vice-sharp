@@ -176,7 +176,7 @@ The zero page ($0000-$00FF) and stack page ($0100-$01FF) shall behave as fast-ac
 ### Acceptance Criteria
 
 1. Addresses $0002-$00FF behave as standard RAM (zero page).
-2. Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-CPU-004).
+2. Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-MOS6510-PORT-001).
 3. Stack operations always access $0100 + SP; the SP wraps within 8 bits (no access outside $0100-$01FF).
 4. JSR pushes PC+2 (high byte first, then low byte).
 5. RTS pulls low byte first, then high byte, and adds 1 to the result.

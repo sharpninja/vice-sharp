@@ -102,6 +102,10 @@ The emulator shall support recording input events (keyboard, joystick, timing) f
 6. The `IReplayEngine` interface provides record/playback/seek operations.
 7. Replay files are compact (only input events are stored, not full state per frame).
 8. Seeking to an arbitrary frame is supported via periodic auto-snapshots during recording.
+9. `ac-replay-tape-replacement-gap`. When an insert event replaces a mounted TAP, a prefetched gap belonging to the previous image cannot delay the replacement stream or enter the replay checkpoint. The replacement event keeps its timestamp and bytes, and replay reproduces the original CIA1-visible result. Covered by `FrSnp003AcceptanceTests.SaveReplay_KeepsInsertedTapeBytes`.
+10. `ac-replay-tape-transport-gap`. A replayed rewind or seek invalidates the pending interval from the old cursor before a snapshot can capture it. A disconnect invalidates the interval without ejecting the TAP. Recorded and replayed CIA1 results follow the new cursor or the disconnected transport, and a later attach does not resurrect the old interval. Covered by the datasette rewind, seek, detach and attach replay tests.
+11. `ac-c64-replay-reset-epoch`. Seeking to frame zero restores a C64 recording captured at its reset boundary. The source clock is 6, events through that clock are applied once, and a later capture cannot replace the reset image. Subsequent frame boundaries and logged events use absolute source clocks. Existing zero-based managed captures retain their recorded order and clock. Pinned VICE `mainc64cpu.c:643` establishes the reset clock and `event.c:379` records the source clock of input. `FrSnp003AcceptanceTests.Seek_BackwardDropsKeysThatBelongToALaterFrame` binds the observable behavior.
+12. `ac-replay-staged-source-checkpoint`. Restore the saved CIA and VIC-II IRQ source stamps, the in-flight Datasette interval, and the guest's next transfer. A PAL light-pen event at source clock 196560 or 393120 latches $C8 from the raster-cycle-zero position in the pinned `viciisc/vicii-chip-model.c` and `viciisc/vicii-lightpen.c`. A RESTORE edge at clock 36 appears once in the replay stream and vectors one NMI. The replay retains the exact NMI stack bytes and the guest handler marker. `FrSnp003AcceptanceTests` covers continuous play, seek, and stepping.
 
 ### Source References
 
@@ -153,7 +157,7 @@ The emulator shall support comparing two snapshots and reporting the differences
 **Title:** Load and Save Native VICE Snapshot Files
 **Priority:** P0 -- Critical
 **Iteration:** 2
-**Status:** Pending
+**Status:** In progress
 
 ### Description
 
@@ -194,7 +198,7 @@ For supported x64sc C64 and xvic VIC-20 systems, native VICE `.vsf` shall be the
 **ID:** FR-VSFLOCKSTEP-001
 **Title:** Resume externally-staged VICE `.vsf` snapshots in the native oracle
 **Priority:** P1 -- High
-**Status:** Pending
+**Status:** In progress
 **Scope Layer:** `layer-1`
 
 ### Description
@@ -203,9 +207,9 @@ The native x64sc oracle shall read and resume the supplied `.vsf` snapshot stage
 
 ### Acceptance Criteria
 
-1. The committed fixture `tests/ViceSharp.TestHarness/Fixtures/Vsf/ready-c64sc-truedrive.vsf`, SHA-256 `5C284F5CF0A1BC7E01A2E4117A74158B7A9D60485F5626448F4B7655C0E23C19`, walks exactly to EOF as 24 framed modules (`MAINCPU`, `C64MEM`, `C64CART`, `CIA1`, `CIA2`, `SID`, `SIDEXTENDED`, `VDRIVEIMAGE8`, `DRIVE8`, `DRIVE9`, `DRIVE10`, `DRIVE11`, `FSDRIVE`, `VIC-II`, `GLUE`, `C64MEMHACKS`, `TAPEPORT`, `DATASETTE`, `KEYBOARD`, `JOYPORT0`, `JOYSTICK0`, `JOYPORT1`, `JOYSTICK1`, `USERPORT`) and loads through the pinned x64sc shim with `rc=0` and `snapshot_last_error=0` with no skipped prerequisite.
+1. The committed fixture `tests/ViceSharp.TestHarness/Fixtures/Vsf/ready-c64sc-truedrive.vsf`, SHA-256 `5C284F5CF0A1BC7E01A2E4117A74158B7A9D60485F5626448F4B7655C0E23C19`, walks exactly to EOF as 24 framed modules (`MAINCPU`, `C64MEM`, `C64CART`, `CIA1`, `CIA2`, `SID`, `SIDEXTENDED`, `VDRIVEIMAGE8`, `DRIVE8`, `DRIVE9`, `DRIVE10`, `DRIVE11`, `FSDRIVE`, `VIC-II`, `GLUE`, `C64MEMHACKS`, `TAPEPORT`, `DATASETTE`, `KEYBOARD`, `JOYPORT0`, `JOYSTICK0`, `JOYPORT1`, `JOYSTICK1`, `USERPORT`). The pinned x64sc observer must report `rc=0` for its load. The external compatibility runtime must also report `rc=0` and `snapshot_last_error=0` for the normalized form of that same fixture. Both checks require zero skipped prerequisites.
 2. The resumed `MAINCPU` registers A, X, Y, SP, and PC equal those encoded in the snapshot `MAINCPU` module.
-3. The current non-skipped reSID, SID parity, shim round-trip, and x64sc lockstep gates complete with zero failures after the external snapshot resume. Historical pass or skip counts are not completion evidence.
+3. The current reSID, SID parity, pinned x64sc writer/resume round-trip, and x64sc lockstep gates complete with zero failures or skips after the external snapshot resume. Preserve the writer's post-checkpoint sequence and compare it field by field with the resumed sequence.
 
 ### Traceability
 
@@ -213,3 +217,4 @@ The native x64sc oracle shall read and resume the supplied `.vsf` snapshot stage
 - **Expanded By:** FR-SNP-005
 - **Technical Requirements:** TR-VSFLOCKSTEP-RESUME-001, TR-LOCKSTEP-VSF-001
 - **Test Requirements:** TEST-VSFLOCKSTEP-001, TEST-SNP-002
+- **Source and tests:** [Pinned observer load record](../../../tools/immutable-vice/snapshot-observer.c), [Compatibility runtime error status](../../../tools/immutable-vice/snapshot-runtime.c), [Native x64sc resume and round trip](../../../tests/ViceSharp.VsfCompatibility.Tests/NativeViceSnapshotResumeTests.cs), [Independent runtime status assertion](../../../tests/ViceSharp.NativeClockProbe.Tests/NativeSnapshotRuntimeContractTests.cs)

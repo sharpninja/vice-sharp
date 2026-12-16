@@ -33,15 +33,21 @@ The VIC-II raster engine shall generate video output with cycle-accurate timing 
 8. A light-pen high-to-low transition latches the current raster X position and
    low raster line into `$D013`/`$D014`, sets the light-pen interrupt latch,
    and re-arms only at the frame boundary.
+9. `ac-pal-raster-irq-source-gate`. For an enabled PAL raster compare with other interrupt sources inactive, the VIC-II sets the raster and master IRQ bits in $D019 and asserts the physical IRQ on cycle 0 of the matching raster line. The IRQ source stamp is the board clock of that same closing gate. The preceding gate is inactive and the following gate retains that stamp while the IRQ remains asserted. Verify on the MOS6569 and MOS8565 against pinned VICE.
+10. `ac-pal-raster-register-source-slot`. On the source-ordered C64 PAL board, a CPU read of $D012 returns the low byte of the VIC-II raster counter at the CPU source clock. $D011 bit 7 returns the high raster bit at that same clock, with bits 6-0 unchanged. A read in the source slot before cycle 0 closes sees the preceding raster line. A read in the next slot sees the new line. Verify the ordinary line boundary and the $FF-to-$100 transition on MOS6569 and MOS8565 against pinned VICE.
 
 ### Source References
 
 - `native/vice/vice/doc/vice.texi`: video settings, C64/C128 VIC-II features, display mode, border, raster, and palette behavior.
+- VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `src/viciisc/vicii-cycle.c:467–473` and `src/viciisc/vicii-irq.c:46–62,116–121`. Raster compare triggers the IRQ in the current VIC tick and forwards that clock to the CPU interrupt controller.
+- `src/viciisc/vicii-mem.c:491-511` returns the current raster counter. `src/viciisc/vicii-cycle.c:447-461` advances the line inside the closing VIC tick.
 
 ### Traceability
 
 - **Interfaces:** `IVideoChip`, `IClockedDevice`
 - **Test Suite:** `RasterTimingTests`, `PalNtscVariantTests`, `RasterInterruptTests`, `VicIILightPenTests`
+- **Raster IRQ regression:** `TR-CYCLE-001`, `TEST-VIC-001`, and `C64VicPhaseOrderTests.Staged_vic_asserts_the_irq_when_the_matching_raster_gate_closes`. The test checks the preceding, matching, and following gates on both PAL variants. Its mock companion rejects a deferred line, an early source stamp, and a missing master IRQ bit.
+- **Raster read regression:** `TEST-VIC-001` and `C64VicPhaseOrderTests.Staged_cpu_reads_the_live_raster_registers_on_both_sides_of_the_line_boundary` cover the actual CPU transfers around both line transitions.
 
 ---
 
@@ -64,11 +70,14 @@ The VIC-II shall support all three character display modes: Standard Character M
 4. ECM + MCM combination is invalid for visible graphics output and renders as color 0, but x64sc still derives the hidden foreground/priority bit from the underlying character pixel: hires character one-bits when Color RAM bit 3 is clear, and multicolor character pairs %10/%11 when Color RAM bit 3 is set.
 5. Screen matrix base and character generator base are controlled by $D018.
 6. Character data fetch timing (c-access and g-access) occurs at the correct cycles per line.
+7. `ac-pal-matrix-cursor-retains-exhausted-column`. On MOS6569 and MOS8565 in PAL text mode, the 40th active graphics fetch advances the video-matrix cursor from 39 to 40 on raster cycle 54. Hold 40 through the end of that raster line and the first 13 clocks of the next line. Reset the cursor to zero on the next VC update at zero-based raster cycle 13, in the same clock that reloads VC from VCBASE.
+8. `ac-ecm-background-color-lookup`. For ordinary Extended Color Mode (ECM set, BMM and MCM clear) on the MOS6569 and MOS8565, each background pixel carries the symbolic color register `$D021` through `$D024` selected by screen-code bits 7-6. Resolve through the color lookup pipeline. A guest write to that register is staged on the next draw and applied by the following draw. For eight consecutive background pixels in that affected draw, the MOS6569 emits the prior lookup color at pixel 0, the MOS8565 emits the grey-dot value `$0F` at pixel 0, and both emit the new lookup color at pixels 1-7. `TEST-VIC-001` binds these observations in `VicExtendedColorPipelineTests`. Pinned VICE `viciisc/vicii-draw-cycle.c:131-222` and `:585-663` defines the selector and model timing.
 
 ### Source References
 
 - `native/vice/vice/doc/vice.texi`: video settings, C64/C128 VIC-II features, display mode, border, raster, and palette behavior.
 - `native/vice/vice/src/viciisc/vicii-draw-cycle.c`: invalid ECM character-mode `colors[]` entries map visible output to `COL_NONE`, while `draw_graphics()` keeps `pixel_pri = px & 0x2` for sprite priority and collision handling.
+- Pinned VICE `viciisc/vicii-fetch.c:264-270` increments VMLI without masking. `viciisc/vicii-cycle.c:541-548` clears VMLI on the PAL VC update. `viciisc/vicii-chip-model.c` specifies the closing raster slots on the PAL variants.
 
 ### Traceability
 
@@ -230,6 +239,11 @@ The VIC-II border unit shall accurately emulate both the main border (top/bottom
 9. Border color is set by $D020; background color by $D021.
 10. Closed vertical or side borders mask sprite output in the border area; sprites are visible in border pixels only when the corresponding border flip-flop is open.
 11. Sprite-background visibility and collision checks treat closed border pixels as border pixels, not as foreground character or bitmap pixels.
+12. `ac-live-frame-preserves-border-pixels`. For each completed PAL raster line, the visible frame presents all 384 pixels from the sequencer after graphics, sprite, border and palette composition. Display mode and enabled sprites do not change the selected draw-buffer window. A sequenced open-border pixel retains its resolved color, and a sequenced closed-border pixel retains the border color at that pixel, including when $D020 changes later in the line. Verify on MOS6569 and MOS8565.
+13. `ac-pal-guest-color-store-draw-stage`. On the PAL MOS6569 and MOS8565, a guest store to D020-D02E updates the readable color register and queues a color value. The next draw uses the previous lookup, then transfers the queued value to the draw stage. The following draw applies that value before resolving pixels. In the stock palette window at MAINCPU 3310 and PC $810E, a D021 store of $02 is in the draw stage, the D021 lookup remains $03, and the last eight resolved pixels are $07 $03 $07 $03 $03 $07 $03 $07. At 3312 the lookup is $02.
+14. `ac-pal-draw-buffer-line-wrap`. On both PAL models the 520-byte VIC-II draw buffer persists at raster rollover. The next line resets the cursor on cycle 1 and overwrites only the eight pixels drawn at that cycle. At MAINCPU 3340 on line 53 cycle 1, the cursor is 8 and the tail beyond that cursor retains the raw stock bytes from the preceding line.
+15. `ac-pal-vertical-border-latches-at-wrap`. On both PAL models with RSEL set, the live and next vertical border latches are both clear on line 250 before the lower-border transition. At MAINCPU 15813 on line 251 cycle 0, the live and next latches are both set. The same timed transition is observable on the first line after native restore.
+16. `ac-pieces-of-light-border-write-schedule`. Load the committed Pieces of Light MOS8565 snapshot at MAINCPU clock 2216541978 through the public snapshot service. In the following 58,968 clocks, match all 93 physical $D020 writes in order against pinned x64sc, including each source clock and written byte. An omitted, extra, shifted, or changed write fails.
 
 ### Source References
 
@@ -238,13 +252,15 @@ The VIC-II border unit shall accurately emulate both the main border (top/bottom
 - `native/vice/vice/src/viciisc/vicii-cycle.c`: vertical and horizontal border flip-flop checks.
 - `native/vice/vice/src/viciisc/vicii-chip-model.c`: PAL x64sc `ChkBrdL1`, `ChkBrdL0`, `ChkBrdR0`, and `ChkBrdR1` cycle-table entries.
 - `native/vice/vice/src/vicii/vicii-mem.c`: RSEL/CSEL edge timing behavior around border comparisons.
+- Pinned x64sc `viciisc/vicii-draw-cycle.c:541-575,671-687` composites border pixels after sprites and before color resolution. `viciisc/vicii-draw.c:71,91` selects the normal PAL visible window from the completed buffer.
 
 ### Traceability
 
 - **Interfaces:** `IVideoChip`
 - **Related FRs:** `FR-VIC-004`, `FR-VIC-005`, `FR-VIC-010`
-- **Test Requirement:** `TEST-VIC-001`
-- **Test Suite:** `VicIIBorderFlipFlopTests`, `VideoRendererTests`, `VideoSurfaceIntegrationTests`, `OpenBorderTrickTests`, `RselCselTimingTests`
+- **Test Requirements:** `TEST-VIC-001`, `TEST-VICE-001/ac-pieces-of-light-border-write-schedule`
+- **Test Suite:** `VicIIBorderFlipFlopTests`, `VideoRendererTests`, `VideoSurfaceIntegrationTests`, `OpenBorderTrickTests`, `RselCselTimingTests`, `C64NativeRasterScheduleTests`
+- **Live frame regression:** `VicLiveFrameCompositionTests.Live_frame_keeps_the_composited_border_and_sprite_pixels` exercises the full resolved raster line on both PAL variants and retains its per-pixel border colors.
 
 ---
 
@@ -330,6 +346,8 @@ The VIC-II sprite DMA shall be emulated with sub-cycle accuracy to support sprit
 5. Disabling a sprite (clearing its bit in $D015) before both sprite-DMA check cycles prevents its DMA from occurring.
 6. Re-enabling a sprite and setting its Y-position before a matching line's sprite-DMA checks triggers the applicable BA/data slots; missing those checks waits until a later line whose low raster byte matches the sprite Y value.
 7. The exact cycle positions for each sprite's DMA match the VICE x64sc reference.
+8. `ac-reset-phi1-seeded-ram` For the pinned VICE seed-1 reset fixture on PAL MOS6569R3 and MOS8565, the PHI1 latch at closing raster coordinate 0:10 reflects the bank-resolved RAM byte at `$3FFF`. That byte is `$00` in the retained native cold, warm, and power-cycle captures. Resuming each reset state from a ViceSharp snapshot preserves that exact PHI1 result.
+9. `ac-reset-phi2-bus-latch` On MOS6569R3 and MOS8565, the PHI2 bus latch starts at $00 on a newly initialized VIC-II. The VIC-II reset routine retains the current latch value, and the end of a VIC-II cycle sets it to $FF. At the captured board reset boundary 0:6, cold start reads $00 and warm reset and power cycle read $FF after the departing cycle closes. The same values survive restoring the corresponding ViceSharp snapshots.
 
 ### Source References
 
@@ -338,6 +356,8 @@ The VIC-II sprite DMA shall be emulated with sub-cycle accuracy to support sprit
 - `native/vice/vice/src/viciisc/vicii-cycle.c`: `check_sprite_dma` samples `$D015` and sprite Y at PAL public cycles 55/56, latches `sprite_dma`, and uses that latch for later BA/data DMA until sprite MC base completion clears it.
 - `native/vice/vice/src/viciisc/vicii-chip-model.c`: per-model sprite DMA fetch tables.
 - `native/vice/vice/src/viciisc/vicii-fetch.c`: sprite pointer/data fetch operations.
+- The seed-1 reset capture reports `PHI1_REFRESH` at 0:10. The refresh counter starts at `$FF`, and `vicii_fetch_refresh` reads `$3F00 + refresh_counter` through the normal PHI1 bank mapping. See `viciisc/vicii-chip-model.h`, `viciisc/vicii-cycle.c`, and `viciisc/vicii-fetch.c` in the pinned source.
+- The PHI2 latch comes from the zero-initialized VIC-II state in `viciisc/vicii.c`. That file's reset routine retains the latch. Register stores write it in `viciisc/vicii-mem.c` and the closing cycle supplies `$FF` in `viciisc/vicii-cycle.c`.
 
 ### Traceability
 
@@ -345,4 +365,4 @@ The VIC-II sprite DMA shall be emulated with sub-cycle accuracy to support sprit
 - **Related FRs:** `FR-VIC-004`, `FR-VIC-006`, `FR-VIC-007`
 - **Technical Requirement:** `TR-CYCLE-001`
 - **Test Requirement:** `TEST-VIC-001`, `TEST-X64SC-LOCKSTEP-001`
-- **Test Suite:** `VicIISpriteDmaTests`, `VicIISpriteDmaStallTests`, `X64ScVariantLockstepTests`, `SpriteDmaTimingTests`, `SpriteMultiplexTests`, `SpriteDmaCycleTests`
+- **Test Suite:** `VicIISpriteDmaTests`, `VicIISpriteDmaStallTests`, `X64ScVariantLockstepTests`, `SpriteDmaTimingTests`, `SpriteMultiplexTests`, `SpriteDmaCycleTests`, `C64VicIiFirstGateTests`

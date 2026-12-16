@@ -5,6 +5,8 @@ using ViceSharp.Chips.Cpu;
 using ViceSharp.Core;
 using Xunit;
 
+/// <summary>Retains the existing BranchCycleCountTests contract declaration and behavior.</summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Trait("Category", "Diagnostic")]
 public sealed class BranchCycleCountTests
 {
@@ -22,6 +24,8 @@ public sealed class BranchCycleCountTests
         public void Reset() { }
     }
 
+    /// <summary>Runs the existing TakenBne_CycleTrace contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact(Explicit = true)]
     public void TakenBne_CycleTrace()
     {
@@ -43,16 +47,18 @@ public sealed class BranchCycleCountTests
         for (var t = 1; t <= 10; t++)
         {
             cpu.Tick();
-            lines.AppendLine($"t{t}: PC=${cpu.PC:X4} cyc={cpu.DebugCycle} op={cpu.DebugOpcode:X2} bound={cpu.IsInstructionBoundary}");
+            lines.AppendLine(global::System.Globalization.CultureInfo.CurrentCulture, $"t{t}: PC=${cpu.PC:X4} cyc={cpu.DebugCycle} op={cpu.DebugOpcode:X2} bound={cpu.IsInstructionBoundary}");
             if (t > 3 && cpu.IsInstructionBoundary && cpu.PC == 0x1004)
             {
-                lines.AppendLine($"arrived target at t={t}");
+                lines.AppendLine(global::System.Globalization.CultureInfo.CurrentCulture, $"arrived target at t={t}");
                 break;
             }
         }
         throw new Xunit.Sdk.XunitException(lines.ToString());
     }
 
+    /// <summary>Runs the existing NotTakenBne_CycleTrace contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact(Explicit = true)]
     public void NotTakenBne_CycleTrace()
     {
@@ -71,10 +77,10 @@ public sealed class BranchCycleCountTests
         for (var t = 1; t <= 10; t++)
         {
             cpu.Tick();
-            lines.AppendLine($"t{t}: PC=${cpu.PC:X4} cyc={cpu.DebugCycle} op={cpu.DebugOpcode:X2} bound={cpu.IsInstructionBoundary}");
+            lines.AppendLine(global::System.Globalization.CultureInfo.CurrentCulture, $"t{t}: PC=${cpu.PC:X4} cyc={cpu.DebugCycle} op={cpu.DebugOpcode:X2} bound={cpu.IsInstructionBoundary}");
             if (t > 1 && cpu.IsInstructionBoundary && cpu.PC == 0x1002)
             {
-                lines.AppendLine($"fallthrough at t={t}");
+                lines.AppendLine(global::System.Globalization.CultureInfo.CurrentCulture, $"fallthrough at t={t}");
                 break;
             }
         }

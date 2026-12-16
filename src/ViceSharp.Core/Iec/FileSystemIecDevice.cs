@@ -11,6 +11,7 @@ namespace ViceSharp.Core.Iec;
 /// MVP: directory listing + sequential LOAD of a named file from a host path.
 /// Not a full CBM DOS secondary-channel implementation.
 /// </remarks>
+/// <remarks>Analyzer repair context (2026-12-12): FR-DRV-005 fr-drv-005-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class FileSystemIecDevice : IDevice
 {
     private string _rootPath = string.Empty;
@@ -120,7 +121,7 @@ public sealed class FileSystemIecDevice : IDevice
         {
             var len = new FileInfo(Path.Combine(_rootPath, f)).Length;
             var blocks = Math.Max(1, (int)((len + 253) / 254));
-            sb.AppendLine($"{blocks} \"{f}\" PRG");
+            sb.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"{blocks} \"{f}\" PRG");
         }
 
         sb.AppendLine("BLOCKS FREE.");

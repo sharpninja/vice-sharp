@@ -156,6 +156,7 @@ public sealed class InProcessGrpcHostTests
     /// <see cref="RpcException"/> (transport failure) rather than
     /// silently succeeding.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task DisposeAsync_RefusesNewGrpcConnectionsAfterTeardown()
     {
@@ -171,7 +172,7 @@ public sealed class InProcessGrpcHostTests
         await Assert.ThrowsAsync<RpcException>(async () =>
             await client.CreateSessionAsync(
                 new GrpcContracts.CreateEmulatorSessionRequest(),
-                cancellationToken: TestContext.Current.CancellationToken));
+                cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -185,6 +186,7 @@ public sealed class InProcessGrpcHostTests
     /// throws <see cref="OperationCanceledException"/> before the host
     /// is published.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task StartAsync_PreCancelledTokenAbortsStartup()
     {
@@ -193,8 +195,11 @@ public sealed class InProcessGrpcHostTests
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
-            await using var host = await InProcessGrpcHost.StartAsync(cts.Token);
-        });
+            var host = await InProcessGrpcHost.StartAsync(cts.Token).ConfigureAwait(true);
+            await using (host.ConfigureAwait(true))
+            {
+            }
+        }).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -208,6 +213,7 @@ public sealed class InProcessGrpcHostTests
     /// host endpoint and each receive an Ok status with a distinct
     /// session id.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task StartAsync_AcceptsMultipleConcurrentClients()
     {
@@ -227,7 +233,7 @@ public sealed class InProcessGrpcHostTests
 
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, responseA.Status.Code);
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, responseB.Status.Code);
-        Assert.NotEqual(responseA.SessionId, responseB.SessionId);
+        Assert.NotEqual(responseA.SessionId, responseB.SessionId, StringComparer.Ordinal);
     }
 
     /// <summary>

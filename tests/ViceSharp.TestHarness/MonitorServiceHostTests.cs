@@ -15,6 +15,8 @@ using Xunit;
 /// <see cref="MinimalHostArchitectureDescriptor"/> so the tests do not
 /// require C64 ROM assets on disk and can run in any worktree.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host register query snapshots, live CPU mutation projection, missing-session responses and cancellation. Current effective canonical context: FR-MON-004/ac-01, FR-MON-004/ac-07, TEST-MON-001. Scope: The read-only register-service seam supports programmatic inspection. It does not test register writes, UI formatting, PC execution redirection or all monitor features. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class MonitorServiceHostTests
 {
     /// <summary>
@@ -24,6 +26,8 @@ public sealed class MonitorServiceHostTests
     /// Acceptance: The RPC returns a NotFound status (the standard
     /// missing-session status) and carries no register or status payload.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host register query snapshots, live CPU mutation projection, missing-session responses and cancellation. Current effective canonical context: FR-MON-004/ac-01, FR-MON-004/ac-07, TEST-MON-001. Scope: The read-only register-service seam supports programmatic inspection. It does not test register writes, UI formatting, PC execution redirection or all monitor features. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task ReadRegistersAsync_MissingSession_ReturnsMissingSessionStatus()
     {
@@ -48,6 +52,8 @@ public sealed class MonitorServiceHostTests
     /// matches the machine's <c>GetState()</c> snapshot (A/X/Y/S/P/PC/
     /// Cycle), and the emulator status DTO is populated.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host register query snapshots, live CPU mutation projection, missing-session responses and cancellation. Current effective canonical context: FR-MON-004/ac-01, FR-MON-004/ac-07, TEST-MON-001. Scope: The read-only register-service seam supports programmatic inspection. It does not test register writes, UI formatting, PC execution redirection or all monitor features. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task ReadRegistersAsync_ValidSession_ReturnsRegisterSnapshot()
     {
@@ -84,6 +90,8 @@ public sealed class MonitorServiceHostTests
     /// then invoking ReadRegistersAsync yields a <c>MachineStateDto</c>
     /// whose A/X/Y/Pc match the mutated values.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host register query snapshots, live CPU mutation projection, missing-session responses and cancellation. Current effective canonical context: FR-MON-004/ac-01, FR-MON-004/ac-07, TEST-MON-001. Scope: The read-only register-service seam supports programmatic inspection. It does not test register writes, UI formatting, PC execution redirection or all monitor features. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task ReadRegistersAsync_ReflectsCpuMutation()
     {
@@ -120,6 +128,9 @@ public sealed class MonitorServiceHostTests
     /// <see cref="OperationCanceledException"/> (matching the
     /// <c>ThrowIfCancellationRequested</c> contract on every monitor RPC).
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host register query snapshots, live CPU mutation projection, missing-session responses and cancellation. Current effective canonical context: FR-MON-004/ac-01, FR-MON-004/ac-07, TEST-MON-001. Scope: The read-only register-service seam supports programmatic inspection. It does not test register writes, UI formatting, PC execution redirection or all monitor features. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task ReadRegistersAsync_CancelledToken_Throws()
     {
@@ -132,9 +143,9 @@ public sealed class MonitorServiceHostTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            await monitorService.ReadRegistersAsync(
+            await (monitorService.ReadRegistersAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token)).ConfigureAwait(true));
     }
 
     private static EmulatorRuntimeSession CreateMinimalSession()

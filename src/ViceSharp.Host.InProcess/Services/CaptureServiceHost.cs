@@ -126,6 +126,13 @@ public sealed class CaptureServiceHost : ICaptureService
         return ValueTask.FromResult(response);
     }
 
+        /// <summary>Factor muxed recording and nested startup cleanup without changing lock, launch, disposal or exception boundaries.</summary>
+    /// <param name="session">The target runtime session.</param>
+    /// <param name="request">The original host request.</param>
+    /// <param name="format">The already normalized format id.</param>
+    /// <param name="captureId">The existing capture id.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: FR-MED-004/ac-04. Factor muxed recording and nested startup cleanup without changing lock, launch, disposal or exception boundaries.</remarks>
     private static StartCaptureResponse StartVideoCapture(
         EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId)
     {
@@ -159,65 +166,78 @@ public sealed class CaptureServiceHost : ICaptureService
         // FR-MED-004: muxed video+audio via external ffmpeg (mp4/mkv/avi).
         if (FfmpegVideoFormats.TryGet(format, out var videoFormat))
         {
-            var ffmpegPath = FfmpegLocator.Locate();
-            if (ffmpegPath is null)
-                return new StartCaptureResponse(
-                    RpcStatus.Unavailable("ffmpeg was not found on PATH (or VICESHARP_FFMPEG). Install ffmpeg to record muxed video."),
-                    null);
 
-            int width, height;
-            double frameRate;
-            bool includeAudio;
-            var microphoneInput = ResolveMicrophoneInput(request);
-            lock (session.SyncRoot)
-            {
-                if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip videoChip)
-                    return new StartCaptureResponse(RpcStatus.Unavailable("The session has no video chip."), null);
-                width = videoChip.FrameWidth;
-                height = videoChip.FrameHeight;
-                frameRate = (session.Architecture as IProfiledArchitectureDescriptor)?.MachineProfile.RefreshRateHz ?? 50.0;
-                // GIF has no audio stream. ffmpeg exits -22 if one is mapped.
-                includeAudio = session.AudioCaptureTap is not null
-                    && !string.Equals(format, "gif", StringComparison.OrdinalIgnoreCase);
-            }
-
-            // Muxed video needs the audio tap; reject if it is already in use (a WAV
-            // recording, or another muxed capture) before launching ffmpeg.
-            if (includeAudio && session.AudioCaptureTap is { IsRecording: true })
-                return new StartCaptureResponse(
-                    RpcStatus.FailedPrecondition("Audio is already being recorded for this session."), null);
-
-            FfmpegVideoRecorder recorder;
-            try
-            {
-                // Launch ffmpeg + wait for the socket connect OUTSIDE the session lock
-                // so a slow/failed start never stalls other RPCs on the session.
-                recorder = new FfmpegVideoRecorder(
-                    ffmpegPath, videoFormat, width, height, frameRate, request.TargetPath, includeAudio,
-                    SidSampleRate, SidChannels, microphoneInput);
-                try
-                {
-                    recorder.Start();
-                }
-                catch
-                {
-                    // Release the ffmpeg process + sockets if Start failed partway
-                    // (the caller must not leak a half-started recorder).
-                    recorder.Dispose();
-                    throw;
-                }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                return new StartCaptureResponse(
-                    RpcStatus.InvalidArgument($"Could not start ffmpeg video capture: {ex.Message}"), null);
-            }
-
-            return RegisterVideo(session, request, captureId, recorder, includeAudio ? recorder : null);
+        return StartFfmpegVideoCapture(session, request, format, captureId, videoFormat);
         }
 
         return new StartCaptureResponse(
             RpcStatus.InvalidArgument($"Unsupported video format '{request.Format}'. Use bmpseq, mp4, mkv, avi, or gif."), null);
+    }
+
+    /// <summary>Prepare and register muxed capture with the existing lock and error boundaries.</summary>
+    /// <param name="session">The target session.</param>
+    /// <param name="request">The original capture request.</param>
+    /// <param name="format">The normalized format id.</param>
+    /// <param name="captureId">The already allocated capture id.</param>
+    /// <param name="videoFormat">The format resolved by the original catalog lookup.</param>
+    /// <returns>The existing status and capture metadata, or the original structured failure.</returns>
+    /// <remarks>2026-12-12: FR-MED-004/ac-04. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private static StartCaptureResponse StartFfmpegVideoCapture(EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId, FfmpegVideoFormat videoFormat)
+    {
+        var ffmpegPath = FfmpegLocator.Locate();
+        if (ffmpegPath is null)
+            return new StartCaptureResponse(RpcStatus.Unavailable("ffmpeg was not found on PATH (or VICESHARP_FFMPEG). Install ffmpeg to record muxed video."), null);
+        int width, height;
+        double frameRate;
+        bool includeAudio;
+        var microphoneInput = ResolveMicrophoneInput(request);
+        lock (session.SyncRoot)
+        {
+            if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip)is not IVideoChip videoChip)
+                return new StartCaptureResponse(RpcStatus.Unavailable("The session has no video chip."), null);
+            width = videoChip.FrameWidth;
+            height = videoChip.FrameHeight;
+            frameRate = (session.Architecture as IProfiledArchitectureDescriptor)?.MachineProfile.RefreshRateHz ?? 50.0;
+            // GIF has no audio stream. ffmpeg exits -22 if one is mapped.
+            includeAudio = session.AudioCaptureTap is not null && !string.Equals(format, "gif", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Muxed video needs the audio tap; reject if it is already in use (a WAV
+        // recording, or another muxed capture) before launching ffmpeg.
+        if (includeAudio && session.AudioCaptureTap is { IsRecording: true })
+            return new StartCaptureResponse(RpcStatus.FailedPrecondition("Audio is already being recorded for this session."), null);
+        FfmpegVideoRecorder recorder;
+        try
+        {
+            // Launch ffmpeg + wait for the socket connect OUTSIDE the session lock
+            // so a slow/failed start never stalls other RPCs on the session.
+            recorder = new FfmpegVideoRecorder(ffmpegPath, videoFormat, width, height, frameRate, request.TargetPath, includeAudio, SidSampleRate, SidChannels, microphoneInput);
+            StartRecorder(recorder);
+        }
+        catch (Exception ex)when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new StartCaptureResponse(RpcStatus.InvalidArgument($"Could not start ffmpeg video capture: {ex.Message}"), null);
+        }
+
+        return RegisterVideo(session, request, captureId, recorder, includeAudio ? recorder : null);
+    }
+
+    /// <summary>Start the recorder and dispose it if startup fails, before rethrowing.</summary>
+    /// <param name="recorder">The constructed recorder whose ownership is not yet registered.</param>
+    /// <remarks>2026-12-12: FR-MED-004/ac-04. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private static void StartRecorder(FfmpegVideoRecorder recorder)
+    {
+        try
+        {
+            recorder.Start();
+        }
+        catch
+        {
+            // Release the ffmpeg process + sockets if Start failed partway
+            // (the caller must not leak a half-started recorder).
+            recorder.Dispose();
+            throw;
+        }
     }
 
     // Registers the (already-started) sink as the session's video capture. On a

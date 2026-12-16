@@ -10,9 +10,10 @@ namespace ViceSharp.TestHarness;
 /// and keep their scope distinct from machine-to-observer binding.
 /// XmlDocsConventionTests scans attributed test methods only, so this test reads the source file itself.
 /// </summary>
+/// <remarks>2026-12-12, TEST-VICE-001 ac-04. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed partial class LockstepValidatorDocumentationTests
 {
-    [GeneratedRegex(@"/// <summary>\s*(?<body>(?:///.*\n)+?)\s*/// </summary>\s*public sealed partial class LockstepValidator\b")]
+    [GeneratedRegex(@"/// <summary>\s*(?<body>(?:///.*\n)+?)\s*/// </summary>\s*public sealed partial class LockstepValidator\b", global::System.Text.RegularExpressions.RegexOptions.None, -1)]
     private static partial Regex ClassSummary();
 
     private static string ReadClassSummary()

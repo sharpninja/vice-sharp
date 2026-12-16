@@ -8,6 +8,8 @@ using Xunit;
 /// <summary>
 /// FR-FLASHCART-001 Slice B: portable builder ViewModel.
 /// </summary>
+/// <remarks>2026-12-12, FR-FLASHCART-001 profile-geometry. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
+/// <remarks>2026-12-13: FR-FLASHCART-001/portable-bank-builder. Use relative synthetic fixture paths without machine roots; preserve assertions, case identities, path aliases and mock controls. No new criterion or acceptance claim.</remarks>
 public sealed class FlashCartImageBuilderViewModelTests
 {
     [Fact]
@@ -42,7 +44,7 @@ public sealed class FlashCartImageBuilderViewModelTests
     public void Build_MatchesCoreBuilderBytes()
     {
         var vm = FlashCartBuilderComposition.Create();
-        Assert.Contains(vm.Profiles, profile => profile.Id == vm.SelectedProfileId);
+        Assert.Contains(vm.Profiles, profile => global::System.String.Equals(profile.Id, vm.SelectedProfileId, global::System.StringComparison.Ordinal));
         Assert.Same(vm.Profiles[0], vm.Profiles[0]);
         var banks = Assert.IsAssignableFrom<INotifyCollectionChanged>(vm.Banks);
         var bankChanged = false;
@@ -77,9 +79,9 @@ public sealed class FlashCartImageBuilderViewModelTests
     {
         var io = new FakeFileIo();
         var vm = new FlashCartImageBuilderViewModel(io);
-        await vm.SaveAsync(@"C:\tmp\fe3.bin", TestContext.Current.CancellationToken);
-        Assert.True(io.Writes.ContainsKey(@"C:\tmp\fe3.bin"));
-        Assert.Equal(FlashCartProfiles.Fe3.ImageSizeBytes, io.Writes[@"C:\tmp\fe3.bin"].Length);
+        await vm.SaveAsync(@"tmp/fe3.bin", TestContext.Current.CancellationToken);
+        Assert.True(io.Writes.ContainsKey(@"tmp/fe3.bin"));
+        Assert.Equal(FlashCartProfiles.Fe3.ImageSizeBytes, io.Writes[@"tmp/fe3.bin"].Length);
     }
 
     private sealed class FakeFileIo : IFlashBuilderFileIo

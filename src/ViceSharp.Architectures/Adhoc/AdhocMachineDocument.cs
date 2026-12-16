@@ -6,6 +6,7 @@ namespace ViceSharp.Architectures.Adhoc;
 /// <c>docs/schemas/machine-architecture.schema.md</c>; semantic validation
 /// is performed by <see cref="AdhocMachineYamlLoader"/>.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class AdhocMachineDocument
 {
     public int? SchemaVersion { get; set; }
@@ -14,45 +15,11 @@ public sealed class AdhocMachineDocument
 
     public AdhocMemorySection? Memory { get; set; }
 
+    /// <remarks>2026-12-12, FR-PRF-001: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-PRF-001: Preserve the existing nullable public List property of the machine-profile input document. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public List<AdhocChipDefinition>? Chips { get; set; }
 
+    /// <remarks>2026-12-12, FR-PRF-001: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-PRF-001: Preserve the existing nullable public List property of the machine-profile input document. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public List<AdhocInterruptLineDefinition>? InterruptLines { get; set; }
-}
-
-public sealed class AdhocMachineSection
-{
-    public string? Name { get; set; }
-    public string? VideoStandard { get; set; }
-    public long? MasterClockHz { get; set; }
-    public string? ResetVector { get; set; }
-}
-
-public sealed class AdhocMemorySection
-{
-    public List<AdhocMemoryRegion>? Regions { get; set; }
-}
-
-public sealed class AdhocMemoryRegion
-{
-    public string? Id { get; set; }
-    public string? Kind { get; set; }
-    public string? Start { get; set; }
-    public string? End { get; set; }
-    public int? Size { get; set; }
-}
-
-public sealed class AdhocChipDefinition
-{
-    public string? Id { get; set; }
-    public string? Type { get; set; }
-    public string? Role { get; set; }
-    public string? BaseAddress { get; set; }
-    public string? IrqLine { get; set; }
-    public string? NmiLine { get; set; }
-}
-
-public sealed class AdhocInterruptLineDefinition
-{
-    public string? Id { get; set; }
-    public string? Type { get; set; }
 }

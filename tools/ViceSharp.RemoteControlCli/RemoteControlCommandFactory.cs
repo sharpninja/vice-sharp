@@ -34,6 +34,7 @@ public static class RemoteControlCommandFactory
     };
 
     /// <summary>Per-call timeout in milliseconds.</summary>
+    /// <remarks>2026-12-13, FR-UISETTINGS-001/ac-01 and TEST-UISET-002/ac-inventory (existing driver context). Preserve the original Int32 TryParse defaults explicitly: NumberStyles.Integer and CultureInfo.CurrentCulture, the same positive-value check and 20000 fallback. Analyzer-only equivalence; no option or acceptance change.</remarks>
     public static readonly Option<int> TimeoutMsOption = new("--timeout-ms")
     {
         Description = "Call timeout in milliseconds.",
@@ -41,7 +42,7 @@ public static class RemoteControlCommandFactory
         DefaultValueFactory = _ =>
         {
             var raw = Environment.GetEnvironmentVariable("AVALONIA_REMOTE_TIMEOUT_MS");
-            return int.TryParse(raw, out var parsed) && parsed > 0 ? parsed : 20000;
+            return int.TryParse(raw, global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.CurrentCulture, out var parsed) && parsed > 0 ? parsed : 20000;
         },
     };
 

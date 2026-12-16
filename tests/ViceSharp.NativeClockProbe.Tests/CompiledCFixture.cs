@@ -8,28 +8,15 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// VICE code", extended to fixtures at 08:14); on Linux the system compiler runs directly. The resolved compiler
 /// and MSYSTEM are recorded in compile.log so a receipt can prove where the build ran.
 /// </summary>
-internal sealed class CompiledCFixture
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+internal sealed partial class CompiledCFixture
 {
-    /// <summary>A process invocation: executable, ordered arguments, extra environment, and a label for the log.</summary>
-    internal sealed record Invocation(string FileName, string[] ArgumentList, IReadOnlyDictionary<string, string> Environment, string Description);
 
     private static readonly string MsysRoot = Environment.GetEnvironmentVariable("VICE_MSYS_ROOT") ?? @"C:\msys64";
     private static readonly string LinuxCompiler = Environment.GetEnvironmentVariable("VICE_NATIVE_CC") ?? "/usr/bin/gcc";
     private readonly string directory;
     private readonly Lazy<string> executable;
-
-    /// <summary>Pure: builds the compile invocation for the platform without starting anything.</summary>
-    internal static Invocation BuildCompileInvocation(bool isWindows, string msysRoot, string linuxCompiler, string[] compilerArguments)
-    {
-        if (!isWindows)
-            return new(linuxCompiler, compilerArguments, new Dictionary<string, string>(), linuxCompiler);
-        // Lab rule (Payton 2026-10-20T08:19): forward slashes on Windows, for the shell path and every path argument.
-        const string script = "printf 'resolved compiler: %s\\nMSYSTEM=%s\\n' \"$(command -v gcc)\" \"$MSYSTEM\"; exec gcc \"$@\"";
-        return new(msysRoot.Replace('\\', '/').TrimEnd('/') + "/usr/bin/bash.exe",
-            ["-lc", script, "bash", .. compilerArguments.Select(a => a.Replace('\\', '/'))],
-            new Dictionary<string, string> { ["MSYSTEM"] = "MINGW64", ["CHERE_INVOKING"] = "1", ["MSYS2_PATH_TYPE"] = "minimal" },
-            "MSYS2 MINGW64 gcc");
-    }
 
     internal CompiledCFixture(string name, string[] sources, params string[] linkerArguments)
     {
@@ -58,7 +45,7 @@ internal sealed class CompiledCFixture
     internal string EvidenceDirectory => directory;
 
     internal (int ExitCode, string Output, string Error) Run(string[] arguments) =>
-        Execute(new Invocation(executable.Value, arguments, new Dictionary<string, string>(), executable.Value), "run-" + Guid.NewGuid().ToString("N"));
+        Execute(new Invocation(executable.Value, arguments, new Dictionary<string, string>(global::System.StringComparer.Ordinal), executable.Value), "run-" + Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture));
 
     private (int ExitCode, string Output, string Error) Execute(Invocation invocation, string receiptName)
     {

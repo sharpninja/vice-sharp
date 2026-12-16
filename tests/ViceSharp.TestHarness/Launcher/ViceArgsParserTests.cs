@@ -11,6 +11,8 @@ using Xunit;
 /// "x64sc -8 disk.d64 +truedrive --cycles 100000" must parse correctly
 /// into a ViceArgs bundle that the substrate can act on.
 /// </summary>
+/// <remarks>2026-12-12: FR-CFG-005 (ac-testbench-refreshes-instruction-view); TEST-CLI-LAUNCHER-001; TR-GRPC-BOUNDARY-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+/// <remarks>2026-12-13: TEST-CLI-LAUNCHER-001. The filename-normalization row uses a relative directory fixture while retaining all three original binary names and expected normalized results.</remarks>
 public sealed class ViceArgsParserTests
 {
     /// <summary>
@@ -21,7 +23,7 @@ public sealed class ViceArgsParserTests
     [Theory]
     [InlineData("x64sc.exe", "x64sc")]
     [InlineData("C1541", "c1541")]
-    [InlineData("/usr/local/bin/x64", "x64")]
+    [InlineData("tools/bin/x64", "x64")]
     public void BinaryName_Normalised_LowercaseNoExtension(string input, string expected)
     {
         var args = ViceArgsParser.Parse(input, Array.Empty<string>());
@@ -489,14 +491,35 @@ public sealed class ViceArgsParserTests
             var psi = CreateConsoleStartInfo($"-debugcart -limitcycles 100000 {Quote(prgPath)}");
             var result = await RunConsoleProcessAsync(psi, TimeSpan.FromSeconds(20));
 
-            Assert.Equal(0x2A, result.ExitCode);
-            Assert.Contains("DebugCart", result.StandardOutput);
-            Assert.Contains("PRG dispatch PC set", result.StandardOutput);
+            AssertDebugCartProgramExit(result.ExitCode, result.StandardOutput);
         }
         finally
         {
             try { if (File.Exists(prgPath)) File.Delete(prgPath); } catch { /* best effort */ }
         }
+    }
+
+    /// <summary>
+    /// FR-CFG-005 ac-testbench-refreshes-instruction-view.
+    /// Use case: The testbench distinguishes the dispatched program from the reset cache.
+    /// Acceptance: The program's $2A exit succeeds. A stale zero or absent program dispatch is rejected.
+    /// </summary>
+    [Fact]
+    public void Mock_debugcart_launch_rejects_a_stale_fetch_or_missing_dispatch()
+    {
+        const string dispatched = "PRG dispatch PC set to $C000\nDebugCart $D7FF exit signaled with code 42";
+        AssertDebugCartProgramExit(0x2A, dispatched);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDebugCartProgramExit(0, dispatched));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDebugCartProgramExit(0x2A, "DebugCart"));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDebugCartProgramExit(0x2A, "PRG dispatch PC set"));
+    }
+
+    /// <summary>FR-CFG-005 ac-testbench-refreshes-instruction-view. Compare the guest exit and the launcher evidence.</summary>
+    private static void AssertDebugCartProgramExit(int code, string output)
+    {
+        Assert.Equal(0x2A, code);
+        Assert.Contains("DebugCart $D7FF exit signaled", output);
+        Assert.Contains("PRG dispatch PC set", output);
     }
 
     // =====================================================================
@@ -543,6 +566,11 @@ public sealed class ViceArgsParserTests
         Assert.Equal(0, result.ExitCode);
     }
 
+    /// <summary>Runs the existing RunConsoleProcessAsync contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="startInfo">The existing startInfo input.</param>
+    /// <param name="timeout">The existing timeout input.</param>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-CFG-005 (ac-testbench-refreshes-instruction-view); TEST-CLI-LAUNCHER-001; TR-GRPC-BOUNDARY-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static async Task<ConsoleProcessResult> RunConsoleProcessAsync(
         System.Diagnostics.ProcessStartInfo startInfo,
         TimeSpan timeout)
@@ -553,7 +581,7 @@ public sealed class ViceArgsParserTests
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
 
-        if (!await WaitForExitWithinAsync(process, timeout))
+        if (!await WaitForExitWithinAsync(process, timeout).ConfigureAwait(true))
         {
             try
             {
@@ -565,26 +593,31 @@ public sealed class ViceArgsParserTests
                 // The process may have exited between HasExited and Kill.
             }
 
-            _ = await WaitForExitWithinAsync(process, TimeSpan.FromSeconds(5));
+            _ = await WaitForExitWithinAsync(process, TimeSpan.FromSeconds(5)).ConfigureAwait(true);
 
-            var stdout = await ReadProcessOutputAsync(stdoutTask);
-            var stderr = await ReadProcessOutputAsync(stderrTask);
+            var stdout = await ReadProcessOutputAsync(stdoutTask).ConfigureAwait(true);
+            var stderr = await ReadProcessOutputAsync(stderrTask).ConfigureAwait(true);
             throw new TimeoutException(
                 $"Console process did not exit within {timeout.TotalSeconds:F0}s. stdout={stdout} stderr={stderr}");
         }
 
         return new ConsoleProcessResult(
             process.ExitCode,
-            await ReadProcessOutputAsync(stdoutTask),
-            await ReadProcessOutputAsync(stderrTask));
+            await ReadProcessOutputAsync(stdoutTask).ConfigureAwait(true),
+            await ReadProcessOutputAsync(stderrTask).ConfigureAwait(true));
     }
 
+    /// <summary>Runs the existing WaitForExitWithinAsync contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="process">The existing process input.</param>
+    /// <param name="timeout">The existing timeout input.</param>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-CFG-005 (ac-testbench-refreshes-instruction-view); TEST-CLI-LAUNCHER-001; TR-GRPC-BOUNDARY-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static async Task<bool> WaitForExitWithinAsync(System.Diagnostics.Process process, TimeSpan timeout)
     {
         using var cts = new CancellationTokenSource(timeout);
         try
         {
-            await process.WaitForExitAsync(cts.Token);
+            await process.WaitForExitAsync(cts.Token).ConfigureAwait(true);
             return true;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -593,15 +626,19 @@ public sealed class ViceArgsParserTests
         }
     }
 
+    /// <summary>Runs the existing ReadProcessOutputAsync contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="outputTask">The existing outputTask input.</param>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-CFG-005 (ac-testbench-refreshes-instruction-view); TEST-CLI-LAUNCHER-001; TR-GRPC-BOUNDARY-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static async Task<string> ReadProcessOutputAsync(Task<string> outputTask)
     {
-        var completed = await Task.WhenAny(outputTask, Task.Delay(TimeSpan.FromSeconds(5)));
+        var completed = await Task.WhenAny(outputTask, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(true);
         if (!ReferenceEquals(completed, outputTask))
             return "<stream read timed out>";
 
         try
         {
-            return await outputTask;
+            return await outputTask.ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -617,11 +654,15 @@ public sealed class ViceArgsParserTests
     private static System.Diagnostics.ProcessStartInfo CreateConsoleStartInfo(string arguments)
     {
         var assemblyDir = Path.GetDirectoryName(typeof(ViceArgsParserTests).Assembly.Location)!;
+        var executableName = OperatingSystem.IsWindows() ? "ViceSharp.Console.exe" : "ViceSharp.Console";
+        var detachedConsole = Path.GetFullPath(Path.Combine(assemblyDir, "..", "..", "ViceSharp.Console", Path.GetFileName(assemblyDir)));
         var candidates = new[]
         {
-            Path.Combine(assemblyDir, OperatingSystem.IsWindows() ? "ViceSharp.Console.exe" : "ViceSharp.Console"),
+            Path.Combine(detachedConsole, executableName),
+            Path.Combine(detachedConsole, "ViceSharp.Console.dll"),
+            Path.Combine(assemblyDir, executableName),
             Path.Combine(assemblyDir, "ViceSharp.Console.dll"),
-            Path.Combine(RepoRoot, "src", "ViceSharp.Console", "bin", "Debug", "net10.0", OperatingSystem.IsWindows() ? "ViceSharp.Console.exe" : "ViceSharp.Console"),
+            Path.Combine(RepoRoot, "src", "ViceSharp.Console", "bin", "Debug", "net10.0", executableName),
             Path.Combine(RepoRoot, "src", "ViceSharp.Console", "bin", "Debug", "net10.0", "ViceSharp.Console.dll")
         };
 

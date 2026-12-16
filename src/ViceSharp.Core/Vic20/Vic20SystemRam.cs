@@ -13,7 +13,7 @@ namespace ViceSharp.Core.Vic20;
 public sealed class Vic20SystemRam : IMemory
 {
     private readonly byte[] _memory = new byte[65536];
-    private readonly Vic20RamBlocks _ramBlocks;
+    private Vic20RamBlocks _ramBlocks;
 
     public Vic20SystemRam(Vic20ExpansionKind expansion = Vic20ExpansionKind.Unexpanded)
         : this(Vic20MemoryLayout.ToBlocks(expansion))
@@ -73,5 +73,42 @@ public sealed class Vic20SystemRam : IMemory
     {
         for (var i = 0; i < data.Length; i++)
             _memory[startAddress + i] = data[i];
+    }
+
+    /// <summary>
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-02. Install VIC20MEM's memory map and
+    /// physical base and expansion RAM without driving the CPU data latch.
+    /// </summary>
+    internal void RestoreNativeRam(Vic20RamBlocks banks, ReadOnlySpan<byte> physicalRam)
+    {
+        if (physicalRam.Length != _memory.Length)
+            throw new ArgumentException("VIC-20 RAM backing must cover the entire physical address space.", nameof(physicalRam));
+        _ramBlocks = banks;
+        physicalRam[..0x0400].CopyTo(_memory);
+        physicalRam.Slice(0x1000, 0x1000).CopyTo(_memory.AsSpan(0x1000));
+        CopyBank(Vic20RamBlocks.Blk0, 0x0400, 0x0C00, physicalRam);
+        CopyBank(Vic20RamBlocks.Blk1, 0x2000, 0x2000, physicalRam);
+        CopyBank(Vic20RamBlocks.Blk2, 0x4000, 0x2000, physicalRam);
+        CopyBank(Vic20RamBlocks.Blk3, 0x6000, 0x2000, physicalRam);
+        CopyBank(Vic20RamBlocks.Blk5, 0xA000, 0x2000, physicalRam);
+    }
+
+    /// <summary>2026-11-28, FR-VIC20-002 ac-02. Copy saved RAM for each enabled expansion bank.</summary>
+    private void CopyBank(Vic20RamBlocks bank, int offset, int length, ReadOnlySpan<byte> physicalRam)
+    {
+        if ((_ramBlocks & bank) != Vic20RamBlocks.None)
+            physicalRam.Slice(offset, length).CopyTo(_memory.AsSpan(offset));
+    }
+
+    /// <summary>2026-11-28, TR-LOCKSTEP-VSF-001 ac-03. Restore the exact prior bank map and all backing bytes.</summary>
+    internal Action CaptureNativeRollback()
+    {
+        var banks = _ramBlocks;
+        var image = _memory.ToArray();
+        return () =>
+        {
+            _ramBlocks = banks;
+            image.CopyTo(_memory, 0);
+        };
     }
 }

@@ -54,8 +54,11 @@ public sealed class XboxGplComplianceTests
     private const string DefaultKeymapFileName = "gtk3_pos.vkm";
 
     /// <summary>ROM file-name patterns that must NEVER appear in the head payload.</summary>
+    /// <remarks>2026-12-12: FR-XBOXGPL-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "RomBinaryPattern: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     private static readonly Regex RomBinaryPattern = new(
-        @"^(kernal|basic|chargen)[-\w]*\.bin$",
+        @"^(?<1>kernal|basic|chargen)[-\w]*\.bin$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>
@@ -220,6 +223,7 @@ public sealed class XboxGplComplianceTests
     /// Acceptance: <see cref="AboutInfo.SourceUrl"/> (compiled into
     /// <c>ViceSharp.Xbox.ViewModels</c>) is non-empty and parses as an absolute https URL.
     /// </summary>
+    /// <remarks>2026-12-12: FR-XBOXGPL-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void AboutInfo_SourceUrl_IsCompiledNonEmptyHttpsUrl()
     {
@@ -229,7 +233,7 @@ public sealed class XboxGplComplianceTests
 
         Assert.True(
             Uri.TryCreate(AboutInfo.SourceUrl, UriKind.Absolute, out var uri)
-                && uri!.Scheme == Uri.UriSchemeHttps,
+                && string.Equals(uri!.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal),
             $"AboutInfo.SourceUrl must be an absolute https URL, but was '{AboutInfo.SourceUrl}'.");
     }
 
@@ -257,6 +261,9 @@ public sealed class XboxGplComplianceTests
     }
 
     /// <summary>All &lt;ItemGroup&gt;...&lt;/ItemGroup&gt; blocks whose text mentions the needle.</summary>
+    /// <remarks>2026-12-12: FR-XBOXGPL-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "ItemGroupsMentioning: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     private static IReadOnlyList<string> ItemGroupsMentioning(string csproj, string needle)
         => Regex
             .Matches(csproj, @"<ItemGroup\b[^>]*>.*?</ItemGroup>", RegexOptions.Singleline)

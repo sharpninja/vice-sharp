@@ -16,6 +16,7 @@ using Xunit;
 /// The gate is RMS difference and peak difference, both normalised against
 /// int16 full-scale.
 /// </summary>
+/// <remarks>2026-12-12, FR-SID-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class SidPcmEquivalencyTests : IAsyncLifetime
 {
@@ -71,7 +72,7 @@ public sealed class SidPcmEquivalencyTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _fixture = new ViceMachineValidationFixture("c64");
-        await _fixture.InitializeAsync();
+        await _fixture.InitializeAsync().ConfigureAwait(true);
     }
 
     /// <inheritdoc />
@@ -276,41 +277,7 @@ public sealed class SidPcmEquivalencyTests : IAsyncLifetime
 
         var perSampleHook = perSampleHookFactory(managedSid, native, managedSamples, nativeBuffer);
 
-        // Step managed by DeltaTCycles between each GenerateSample call,
-        // collecting SampleCount short samples scaled from -1..1 float.
-        // Mid-stream register writes are issued in the same per-sample order
-        // for both managed and native implementations via perSampleHook.
-        for (int i = 0; i < SampleCount; i++)
-        {
-            perSampleHook(i);
-            for (int t = 0; t < DeltaTCycles; t++)
-            {
-                managedSid.Tick();
-            }
-            float f = managedSid.GenerateSample();
-            managedSamples[i] = (short)(Math.Clamp(f, -1f, 1f) * 32767f);
-
-            // Render one sample on the native side after the hook may have
-            // written registers. The shim renderer resyncs the SID register
-            // state into its private engine each call, so mid-stream digi
-            // writes propagate.
-            // reSID is cycle-based and needs ~22.34 cycles per 44100 Hz sample,
-            // so a single 22-cycle call can yield 0 until the fractional sample
-            // accumulator catches up (fastsid, the previous oracle, produced one
-            // per call unconditionally). Render extra cycles until a sample is
-            // produced rather than failing.
-            int got = ViceNativeBridge.RenderSidSamples(native, _singleNativeBuf, DeltaTCycles);
-            for (int guard = 0; got <= 0 && guard < 16; guard++)
-            {
-                got = ViceNativeBridge.RenderSidSamples(native, _singleNativeBuf, DeltaTCycles);
-            }
-            if (got <= 0)
-            {
-                throw new InvalidOperationException(
-                    $"vice_sid_render_samples returned {got} at sample {i} after retries; expected 1 per call");
-            }
-            nativeBuffer[i] = _singleNativeBuf[0];
-        }
+        CollectPairedSidSamples(managedSid, native, managedSamples, nativeBuffer, perSampleHook);
 
         // Skip the priming window so attack-ramp transients do not dominate
         // the diff; the steady-state remainder is what the test cares about.
@@ -389,5 +356,47 @@ public sealed class SidPcmEquivalencyTests : IAsyncLifetime
             $"{label}: managed Sid6581 must produce non-silent audio for this stimulus (peak fraction {peakManagedFraction:F4})");
         peakNativeFraction.Should().BeGreaterThan(MinPeakFraction,
             $"{label}: native VICE FastSID must produce non-silent audio for this stimulus (peak fraction {peakNativeFraction:F4})");
+    }
+
+    /// <summary>2026-12-12, FR-SID-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private void CollectPairedSidSamples(Sid6581 managedSid, IntPtr native, short[] managedSamples, short[] nativeBuffer, Action<int> perSampleHook)
+    {
+
+        // Step managed by DeltaTCycles between each GenerateSample call,
+        // collecting SampleCount short samples scaled from -1..1 float.
+        // Mid-stream register writes are issued in the same per-sample order
+        // for both managed and native implementations via perSampleHook.
+        for (int i = 0; i < SampleCount; i++)
+        {
+            perSampleHook(i);
+            for (int t = 0; t < DeltaTCycles; t++)
+            {
+                managedSid.Tick();
+            }
+            float f = managedSid.GenerateSample();
+            managedSamples[i] = (short)(Math.Clamp(f, -1f, 1f) * 32767f);
+
+            // Render one sample on the native side after the hook may have
+            // written registers. The shim renderer resyncs the SID register
+            // state into its private engine each call, so mid-stream digi
+            // writes propagate.
+            // reSID is cycle-based and needs ~22.34 cycles per 44100 Hz sample,
+            // so a single 22-cycle call can yield 0 until the fractional sample
+            // accumulator catches up (fastsid, the previous oracle, produced one
+            // per call unconditionally). Render extra cycles until a sample is
+            // produced rather than failing.
+            int got = ViceNativeBridge.RenderSidSamples(native, _singleNativeBuf, DeltaTCycles);
+            for (int guard = 0; got <= 0 && guard < 16; guard++)
+            {
+                got = ViceNativeBridge.RenderSidSamples(native, _singleNativeBuf, DeltaTCycles);
+            }
+            if (got <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"vice_sid_render_samples returned {got} at sample {i} after retries; expected 1 per call");
+            }
+            nativeBuffer[i] = _singleNativeBuf[0];
+        }
+
     }
 }

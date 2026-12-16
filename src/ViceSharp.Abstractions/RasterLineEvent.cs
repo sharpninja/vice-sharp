@@ -6,6 +6,8 @@ namespace ViceSharp.Abstractions;
 /// registers ($D011/$D016/$D018) so the just-finished line rasterizes in the desired mode, enabling
 /// host-driven raster splits without cycle-stepping the clock from C#.
 /// </summary>
+/// <remarks>2026-12-12: Declare the existing sequential event layout explicitly for the analyzer.</remarks>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public readonly record struct RasterLineEvent(int LineToRender, int CurrentRasterLine)
 {
     /// <summary>

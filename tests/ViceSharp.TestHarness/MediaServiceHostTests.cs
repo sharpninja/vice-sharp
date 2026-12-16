@@ -26,6 +26,7 @@ using Xunit;
 /// AppliedToRuntime=false in this configuration, which is itself part
 /// of the host contract.
 /// </summary>
+/// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class MediaServiceHostTests
 {
     /// <summary>
@@ -189,6 +190,10 @@ public sealed class MediaServiceHostTests
     /// Acceptance: The attachment has a readable D64 path after session removal and
     /// preserves the source archive, name, read-only flag, and program bytes.
     /// </summary>
+    /// <param name="requestedSlot">The existing requestedSlot input.</param>
+    /// <param name="inlinePayload">The existing inlinePayload input.</param>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Theory]
     [InlineData(MediaSlot.Drive8, false)]
     [InlineData(MediaSlot.Tape, false)]
@@ -234,30 +239,12 @@ public sealed class MediaServiceHostTests
                 new SessionRequest(session.SessionId), TestContext.Current.CancellationToken);
             Assert.Equal(response.Attachment, Assert.Single(listed.Attachments));
             Assert.True(registry.Remove(session.SessionId));
-
-            // This is the same D64 loader used when the True Drive rig reopens the DTO path.
-            var reopened = new D64Image(File.ReadAllBytes(effectivePath));
-            _ = new D64DiskImageDevice(reopened);
-            Assert.Equal(".d64", Path.GetExtension(effectivePath));
-            Assert.NotEqual(sourcePath, effectivePath);
-            var fileSystem = new D64FileSystem(reopened);
-            Assert.True(fileSystem.TryFindFile("*"u8, out D64DirectoryEntry entry));
-            Assert.Equal(
-                new byte[] { 0x01, 0x08, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17 },
-                fileSystem.ReadFileStream(entry.StartTrack, entry.StartSector));
-
-            var replacement = CreateMinimalSession();
-            registry.Add(replacement);
-            var reattached = await new MediaServiceHost(registry).AttachMediaAsync(
-                new AttachMediaRequest(replacement.SessionId, MediaSlot.Drive8, effectivePath, displayName),
-                TestContext.Current.CancellationToken);
-            Assert.Equal(RpcStatusCode.Ok, reattached.Status.Code);
-            Assert.Equal(effectivePath, reattached.Attachment!.FilePath);
-            Assert.Equal(original, File.ReadAllBytes(sourcePath));
+        BanachVerifyConvertedT64Disk(effectivePath, sourcePath);
+        await BanachReattachConvertedT64Async(registry, effectivePath, displayName, original, sourcePath).ConfigureAwait(true);
         }
         finally
         {
-            if (effectivePath is not null && effectivePath != sourcePath)
+            if (effectivePath is not null && !string.Equals(effectivePath, sourcePath, global::System.StringComparison.Ordinal))
                 File.Delete(effectivePath);
             Directory.Delete(directory, recursive: true);
         }
@@ -426,6 +413,8 @@ public sealed class MediaServiceHostTests
     /// <see cref="OperationCanceledException"/> before any registry
     /// lookup or filesystem access occurs.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task AttachMediaAsync_CancelledToken_Throws()
     {
@@ -440,7 +429,7 @@ public sealed class MediaServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.AttachMediaAsync(
                 new AttachMediaRequest(session.SessionId, MediaSlot.Drive8, "ignored.d64"),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -451,6 +440,8 @@ public sealed class MediaServiceHostTests
     /// throws <see cref="OperationCanceledException"/> before any
     /// attachment-map mutation occurs.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task DetachMediaAsync_CancelledToken_Throws()
     {
@@ -465,7 +456,7 @@ public sealed class MediaServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.DetachMediaAsync(
                 new DetachMediaRequest(session.SessionId, MediaSlot.Drive8),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -476,6 +467,8 @@ public sealed class MediaServiceHostTests
     /// throws <see cref="OperationCanceledException"/> before any
     /// attachment-map projection occurs.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task ListMediaAsync_CancelledToken_Throws()
     {
@@ -490,7 +483,7 @@ public sealed class MediaServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.ListMediaAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -536,5 +529,46 @@ public sealed class MediaServiceHostTests
         for (var index = 0; index < 8; index++)
             image[96 + index] = (byte)(0x10 + index);
         return image;
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="effectivePath">The existing effectivePath input.</param>
+    /// <param name="sourcePath">The existing sourcePath input.</param>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-DRVTRUE-001, FR-IECLOAD-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
+    private static void BanachVerifyConvertedT64Disk(string effectivePath, string sourcePath) {
+
+            // This is the same D64 loader used when the True Drive rig reopens the DTO path.
+            var reopened = new D64Image(File.ReadAllBytes(effectivePath));
+            _ = new D64DiskImageDevice(reopened);
+            Assert.Equal(".d64", Path.GetExtension(effectivePath));
+            Assert.NotEqual(sourcePath, effectivePath, global::System.StringComparer.Ordinal);
+            var fileSystem = new D64FileSystem(reopened);
+            Assert.True(fileSystem.TryFindFile("*"u8, out D64DirectoryEntry entry));
+            Assert.Equal(
+                new byte[] { 0x01, 0x08, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17 },
+                fileSystem.ReadFileStream(entry.StartTrack, entry.StartSector));
+
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="registry">The existing registry input.</param>
+    /// <param name="effectivePath">The existing effectivePath input.</param>
+    /// <param name="displayName">The existing displayName input.</param>
+    /// <param name="original">The existing original input.</param>
+    /// <param name="sourcePath">The existing sourcePath input.</param>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-IECLOAD-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static async Task BanachReattachConvertedT64Async(EmulatorRuntimeRegistry registry, string effectivePath, string displayName, byte[] original, string sourcePath) {
+
+            var replacement = CreateMinimalSession();
+            registry.Add(replacement);
+            var reattached = await new MediaServiceHost(registry).AttachMediaAsync(
+                new AttachMediaRequest(replacement.SessionId, MediaSlot.Drive8, effectivePath, displayName),
+                TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.Equal(RpcStatusCode.Ok, reattached.Status.Code);
+            Assert.Equal(effectivePath, reattached.Attachment!.FilePath);
+            Assert.Equal(original, File.ReadAllBytes(sourcePath));
+
     }
 }

@@ -12,12 +12,13 @@ public sealed class CiaTimerInterruptTests
 
     /// <summary>
     /// FR: FR-CIA-001, FR: FR-CIA-007, TR: TR-CYCLE-001.
-    /// Use case: Configure CIA Timer A as a one-shot, enable underflow IRQ
+    /// Use case: Configure continuous CIA Timer A, enable underflow IRQ
     /// in the ICR mask, and verify the IRQ line is asserted on underflow
     /// and cleared when the ICR is read.
-    /// Acceptance: IRQ remains low until the timer underflows, then
-    /// reading $DC0D returns the underflow flag plus the IR bit ($81) and
-    /// the IRQ line drops back to deasserted.
+    /// Acceptance: After IRQ becomes pending, reading $DC0D returns the
+    /// underflow flag plus the IR bit ($81) and releases IRQ.
+    /// 2026-11-24, FR-CIA-007 ac-02/ac-04. Pinned x64sc latch-2 capture
+    /// reports the source flag and pending IRQ on the same observed gate.
     /// </summary>
     [Fact]
     public void TimerA_AssertsIrqWhenEnabledAndClearsOnIcrRead()
@@ -35,39 +36,51 @@ public sealed class CiaTimerInterruptTests
             cia.Tick();
 
         Assert.Equal(0x01, cia.DebugInterruptFlags & 0x01);
-        Assert.False(irq.IsAsserted,
-            "VICE 6526A ifr_delay RAISE0 asserts the IRQ line the cycle after underflow (ciacore.c cia_run_ifr_cycle / rclk+1 shortcut).");
+        Assert.True(irq.IsAsserted);
         Assert.Equal(0x81, cia.Read(0xDC0D));
         Assert.False(irq.IsAsserted);
     }
 
     /// <summary>
     /// FR: FR-CIA-001, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 2093250. VICE new CIA (C64 default 6526A) delays
-    ///   Timer A IRQ to the CPU by one phi2 via ifr_delay RAISE0
-    ///   (ciacore.c: my_set_int(rclk+1)). Managed asserted on the underflow
-    ///   tick, so irq_clk was 2-3 cycles early and DO_INTERRUPT stole LDA #$20.
-    /// Acceptance: After the underflow tick the IRQ line is still low; the
-    ///   next Tick asserts it. ICR still shows $81 on read after that.
+    /// Use case: Wolf64 2093250. Track Timer A rollover, pending IRQ and
+    /// the CPU-facing source clock separately.
+    /// Acceptance: The latch-2 rollover is at clock 86 in pinned x64sc.
+    /// Both variants report IRQ at gate 87. The older CIA stamps 87 and
+    /// the newer CIA stamps 86. An ICR read at the next source clock returns $81.
+    /// 2026-11-24, FR-CIA-007 ac-01/ac-02/ac-04 and TR-CYCLE-001 ac-04.
     /// </summary>
-    [Fact]
-    public void TimerA_Underflow_DelaysIrqLineOneCycle_MatchesVice6526A()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void TimerA_Underflow_ReportsIrqOnTheFollowingGate(bool newer, int stampOffset)
     {
         var bus = new BasicBus();
         var irq = new InterruptLine(InterruptType.Irq);
-        var cia = CreateCia1(bus, irq);
+        var cia = new Mos6526(bus, irq)
+        {
+            BaseAddress = 0xDC00,
+            Revision = newer ? Mos6526.ChipRevision.Mos6526A : Mos6526.ChipRevision.Mos6526
+        };
 
         cia.Write(0xDC04, 0x02);
         cia.Write(0xDC05, 0x00);
         cia.Write(0xDC0D, 0x81);
         cia.Write(0xDC0E, 0x11);
 
-        for (var cycle = 0; cycle < 32 && (cia.DebugInterruptFlags & 0x01) == 0; cycle++)
+        var sourceClock = 0;
+        for (; sourceClock < 32 && cia.Peek(0xDC04) != 1; sourceClock++)
             cia.Tick();
+        Assert.Equal(1, cia.Peek(0xDC04));
+        cia.Tick();
+        sourceClock++;
 
+        Assert.Equal(2, cia.Peek(0xDC04));
+        Assert.Equal(0x00, cia.Peek(0xDC0D));
         Assert.False(irq.IsAsserted);
         cia.Tick();
         Assert.True(irq.IsAsserted);
+        Assert.Equal(sourceClock + stampOffset, cia.DebugInterruptRequestClock);
         Assert.Equal(0x81, cia.Read(0xDC0D));
         Assert.False(irq.IsAsserted);
     }
@@ -77,15 +90,22 @@ public sealed class CiaTimerInterruptTests
     /// Use case: IAddressSpace.Peek must not ack ICR. Lockstep dumps and
     ///   the monitor Peek $DC0D; VICE peek leaves irqflags and the IRQ line
     ///   unchanged (ciacore.c read_icr is the CPU read path only).
-    /// Acceptance: After Timer A IRQ is raised, Peek $DC0D returns $81, the
-    ///   TA flag stays latched, and the IRQ line stays asserted.
+    /// Acceptance: On the first pending gate, Peek $DC0D returns $01 on
+    ///   model 0 and $81 on model 1. The flag and IRQ stay latched.
+    /// 2026-11-24, FR-CIA-007 ac-02/ac-03/ac-04. Pinned latch-2 captures at gate 87.
     /// </summary>
-    [Fact]
-    public void PeekIcr_DoesNotAckOrDropIrqLine()
+    [Theory]
+    [InlineData(false, 0x01)]
+    [InlineData(true, 0x81)]
+    public void PeekIcr_DoesNotAckOrDropIrqLine(bool newer, int expectedPeek)
     {
         var bus = new BasicBus();
         var irq = new InterruptLine(InterruptType.Irq);
-        var cia = CreateCia1(bus, irq);
+        var cia = new Mos6526(bus, irq)
+        {
+            BaseAddress = 0xDC00,
+            Revision = newer ? Mos6526.ChipRevision.Mos6526A : Mos6526.ChipRevision.Mos6526
+        };
 
         cia.Write(0xDC04, 0x02);
         cia.Write(0xDC05, 0x00);
@@ -98,7 +118,7 @@ public sealed class CiaTimerInterruptTests
         Assert.True(irq.IsAsserted);
         irq.ConsumeRisingEdge();
 
-        Assert.Equal(0x81, cia.Peek(0xDC0D));
+        Assert.Equal(expectedPeek, cia.Peek(0xDC0D));
         Assert.Equal(0x01, cia.DebugInterruptFlags & 0x01);
         Assert.True(irq.IsAsserted);
         Assert.False(irq.ConsumeRisingEdge());
@@ -259,8 +279,10 @@ public sealed class CiaTimerInterruptTests
     /// Real 6526 HOUR is 12-hour BCD (1..12) with AM/PM in bit 7; the
     /// 12 PM -> 1 AM rollover toggles bit 7.
     /// Acceptance: After loading the clock with $12:59:59:09 PM and the
-    /// alarm with $01:00:00:00 AM, a single ClockTod() ticks the clock to
-    /// match the alarm and asserts the ICR ALARM bit ($84).
+    /// alarm with $01:00:00:00 AM, the next TOD alarm latches bit 2.
+    /// 2026-11-24, FR-CIA-007 ac-02/ac-04. With the TOD event in its own
+    /// clock, pinned c64 reports IRQ pending and peeks $04. A CPU ICR read
+    /// on the next clock returns $84 and releases the line.
     /// </summary>
     [Fact]
     public void TodWritesTargetClockByDefaultAndAlarmWhenCrbAlarmBitIsSet()
@@ -270,11 +292,12 @@ public sealed class CiaTimerInterruptTests
         var cia = CreateCia1(bus, irq);
 
         // CRB.7 = 0 by default -> writes target live TOD clock.
-        // Load CLOCK = 12:59:59.09 PM (HOUR = 0x92).
-        cia.Write(0xDC08, 0x09);
+        // 2026-11-26, FR-CIA-002 ac-03/ac-tod-pinned-hours-and-digit-carry.
+        // The live HOUR write flips 0x92 to 12 AM, and TENTHS restarts it.
+        cia.Write(0xDC0B, 0x92);
         cia.Write(0xDC09, 0x59);
         cia.Write(0xDC0A, 0x59);
-        cia.Write(0xDC0B, 0x92);
+        cia.Write(0xDC08, 0x09);
 
         // CRB.7 = 1 -> writes target ALARM. Load ALARM = 01:00:00.00 AM.
         cia.Write(0xDC0F, 0x80);
@@ -284,7 +307,10 @@ public sealed class CiaTimerInterruptTests
         cia.Write(0xDC0B, 0x01);
         cia.Write(0xDC0D, 0x84);
 
+        cia.Tick();
         cia.ClockTod();
+        Assert.Equal(0x04, cia.Peek(0xDC0D));
+        Assert.True(irq.IsAsserted);
         cia.Tick();
 
         Assert.Equal(0x00, cia.Read(0xDC08));
@@ -293,6 +319,7 @@ public sealed class CiaTimerInterruptTests
         Assert.Equal(0x01, cia.Read(0xDC0B));
         Assert.True(irq.IsAsserted);
         Assert.Equal(0x84, cia.Read(0xDC0D));
+        Assert.False(irq.IsAsserted);
     }
 
     /// <summary>

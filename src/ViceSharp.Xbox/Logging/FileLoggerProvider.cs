@@ -25,7 +25,9 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 public sealed class FileLoggerProvider : ILoggerProvider
 {
-    private readonly object _gate = new();
+    /// <summary>Serializes the existing file append block without exposing a monitor object.</summary>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 section 12: use the analyzer-required private lock type while preserving the existing logging contract and guarded operations.</remarks>
+    private readonly System.Threading.Lock _gate = new();
     private readonly string _path;
 
     /// <summary>

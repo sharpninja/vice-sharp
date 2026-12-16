@@ -8,6 +8,7 @@ namespace ViceSharp.RomM;
 /// an in-memory byte cache backed by the loader, a concurrency gate to cap simultaneous fetches, and a
 /// placeholder fallback so a failed fetch never throws. Cancellation propagates.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-ROMM-COVER-001/ac-02. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class CoverCache
 {
     private readonly ILibraryImageLoader _loader;
@@ -56,12 +57,15 @@ public sealed class CoverCache
 
             try
             {
-                await using Stream stream = await _loader.OpenCoverAsync(cover, cancellationToken).ConfigureAwait(false);
-                using var buffer = new MemoryStream();
-                await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-                byte[] bytes = buffer.ToArray();
-                _cache[key] = bytes;
-                return bytes;
+                Stream stream = await _loader.OpenCoverAsync(cover, cancellationToken).ConfigureAwait(false);
+                await using (stream.ConfigureAwait(false))
+                {
+                    using var buffer = new MemoryStream();
+                    await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    byte[] bytes = buffer.ToArray();
+                    _cache[key] = bytes;
+                    return bytes;
+                }
             }
             catch (OperationCanceledException)
             {

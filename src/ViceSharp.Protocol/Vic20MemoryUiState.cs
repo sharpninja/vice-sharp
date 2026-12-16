@@ -76,7 +76,7 @@ public sealed class Vic20MemoryUiState
     public bool SetFromPresetLabel(string? presetLabel)
     {
         var id = SettingsOptionCatalog.ToVic20MemoryId(presetLabel ?? "Unexpanded");
-        if (id == "custom")
+        if (string.Equals(id, "custom", StringComparison.Ordinal))
             return false;
         return SetFromSpec(id);
     }
@@ -98,15 +98,15 @@ public sealed class Vic20MemoryUiState
         var t = spec.Trim().ToLowerInvariant();
         if (t is "none" or "")
             return 0;
-        if (t == "all")
+        if (string.Equals(t, "all", StringComparison.Ordinal))
             return AllBits;
-        if (t == "3k")
+        if (string.Equals(t, "3k", StringComparison.Ordinal))
             return Blk0Bit;
-        if (t == "8k")
+        if (string.Equals(t, "8k", StringComparison.Ordinal))
             return Blk1Bit;
-        if (t == "16k")
+        if (string.Equals(t, "16k", StringComparison.Ordinal))
             return Blk1Bit | Blk2Bit;
-        if (t == "24k")
+        if (string.Equals(t, "24k", StringComparison.Ordinal))
             return Blk1Bit | Blk2Bit | Blk3Bit;
 
         var acc = 0;

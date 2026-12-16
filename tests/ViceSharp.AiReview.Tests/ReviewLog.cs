@@ -11,9 +11,10 @@ namespace ViceSharp.AiReview.Tests;
 /// file). File name: <c>{kind}-review-{yyyyMMddTHHmmssfffZ}.md</c> (sorts
 /// chronologically).
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public static class ReviewLog
 {
-    private static readonly object WriteGate = new();
+    private static readonly global::System.Threading.Lock WriteGate = new();
 
     /// <summary>Absolute <c>docs/reviews</c> directory review markdown is written to.</summary>
     public static string ReviewsDirectory { get; } = ResolveReviewsDirectory();
@@ -35,7 +36,7 @@ public static class ReviewLog
     {
         Directory.CreateDirectory(targetDirectory);
 
-        string stamp = DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffZ");
+        string stamp = DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffZ", global::System.Globalization.CultureInfo.CurrentCulture);
         string fileName = $"{Sanitize(reviewKind)}-review-{stamp}.md";
         string path = Path.Combine(targetDirectory, fileName);
 

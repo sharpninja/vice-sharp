@@ -11,6 +11,7 @@ namespace ViceSharp.Library.Tests.Adapter;
 /// FR-ROMM-COLLECT-001 (AC-COLLECT-01..04). Use case: the adapter lists, creates, renames, deletes, and
 /// edits the membership of RomM server-side collections over the untyped endpoints.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class RomMGatewayCollectionsTests
 {
@@ -36,11 +37,11 @@ public sealed class RomMGatewayCollectionsTests
         IReadOnlyList<LibraryCollection> cols = await gateway.GetCollectionsAsync(includeSmartVirtual: true, ct);
 
         cols.Should().HaveCount(2);
-        LibraryCollection favorites = cols.Single(c => c.Name == "Favorites");
+        LibraryCollection favorites = cols.Single(c => string.Equals(c.Name, "Favorites", global::System.StringComparison.Ordinal));
         favorites.ReadOnly.Should().BeFalse();
         favorites.Count.Should().Be(12);
         favorites.RomIds.Should().Equal(10, 11);
-        cols.Single(c => c.Name == "Recently Added").ReadOnly.Should().BeTrue();
+        cols.Single(c => string.Equals(c.Name, "Recently Added", global::System.StringComparison.Ordinal)).ReadOnly.Should().BeTrue();
     }
 
     /// <summary>
@@ -69,7 +70,7 @@ public sealed class RomMGatewayCollectionsTests
 
         IReadOnlyList<LibraryCollection> cols = await gateway.GetCollectionsAsync(includeSmartVirtual: true, ct);
 
-        cols.Should().ContainSingle(c => c.Name == "Favorites");
+        cols.Should().ContainSingle(c => string.Equals(c.Name, "Favorites", global::System.StringComparison.Ordinal));
     }
 
     /// <summary>AC-COLLECT-02: create POSTs to /api/collections and returns the created collection.</summary>
@@ -80,7 +81,7 @@ public sealed class RomMGatewayCollectionsTests
         var ct = TestContext.Current.CancellationToken;
 
         static HttpResponseMessage Router(HttpRequestMessage req) =>
-            req.Method == HttpMethod.Post && req.RequestUri!.AbsolutePath == "/api/collections"
+            req.Method == HttpMethod.Post && string.Equals(req.RequestUri!.AbsolutePath, "/api/collections", global::System.StringComparison.Ordinal)
                 ? FakeRomMHandler.Json("""{"id":3,"name":"New List","rom_count":0,"rom_ids":[]}""")
                 : FakeRomMHandler.NotFound();
 
@@ -94,7 +95,7 @@ public sealed class RomMGatewayCollectionsTests
         created.Name.Should().Be("New List");
 
         FakeRomMHandler.Captured post = handler.Requests.Single(r =>
-            r.Method == HttpMethod.Post && r.Uri.AbsolutePath == "/api/collections");
+            r.Method == HttpMethod.Post && string.Equals(r.Uri.AbsolutePath, "/api/collections", global::System.StringComparison.Ordinal));
         post.Body.Should().Contain("New List");
     }
 
@@ -106,7 +107,7 @@ public sealed class RomMGatewayCollectionsTests
         var ct = TestContext.Current.CancellationToken;
 
         static HttpResponseMessage Router(HttpRequestMessage req) =>
-            req.RequestUri!.AbsolutePath == "/api/collections/1/roms"
+            string.Equals(req.RequestUri!.AbsolutePath, "/api/collections/1/roms", global::System.StringComparison.Ordinal)
                 ? FakeRomMHandler.Json("""{"id":1,"name":"Favorites","rom_count":13,"rom_ids":[10,11,12]}""")
                 : FakeRomMHandler.NotFound();
 
@@ -118,12 +119,12 @@ public sealed class RomMGatewayCollectionsTests
         await gateway.RemoveRomsAsync(1, new[] { 10 }, ct);
 
         FakeRomMHandler.Captured add = handler.Requests.Single(r =>
-            r.Method == HttpMethod.Post && r.Uri.AbsolutePath == "/api/collections/1/roms");
+            r.Method == HttpMethod.Post && string.Equals(r.Uri.AbsolutePath, "/api/collections/1/roms", global::System.StringComparison.Ordinal));
         add.Body.Should().Contain("rom_ids");
         add.Body.Should().Contain("10").And.Contain("11");
 
         FakeRomMHandler.Captured remove = handler.Requests.Single(r =>
-            r.Method == HttpMethod.Delete && r.Uri.AbsolutePath == "/api/collections/1/roms");
+            r.Method == HttpMethod.Delete && string.Equals(r.Uri.AbsolutePath, "/api/collections/1/roms", global::System.StringComparison.Ordinal));
         remove.Body.Should().Contain("rom_ids");
         remove.Body.Should().Contain("10");
     }
@@ -138,17 +139,17 @@ public sealed class RomMGatewayCollectionsTests
         static HttpResponseMessage Router(HttpRequestMessage req)
         {
             string path = req.RequestUri!.AbsolutePath;
-            if (path == "/api/collections/1" && req.Method == HttpMethod.Get)
+            if (string.Equals(path, "/api/collections/1", global::System.StringComparison.Ordinal) && req.Method == HttpMethod.Get)
             {
                 return FakeRomMHandler.Json("""{"id":1,"name":"Favorites","rom_count":2,"rom_ids":[10,11]}""");
             }
 
-            if (path == "/api/collections/1" && req.Method == HttpMethod.Put)
+            if (string.Equals(path, "/api/collections/1", global::System.StringComparison.Ordinal) && req.Method == HttpMethod.Put)
             {
                 return FakeRomMHandler.Json("""{"id":1,"name":"Renamed","rom_count":2,"rom_ids":[10,11]}""");
             }
 
-            if (path == "/api/collections/1" && req.Method == HttpMethod.Delete)
+            if (string.Equals(path, "/api/collections/1", global::System.StringComparison.Ordinal) && req.Method == HttpMethod.Delete)
             {
                 return FakeRomMHandler.Json("{}");
             }
@@ -162,12 +163,12 @@ public sealed class RomMGatewayCollectionsTests
 
         await gateway.RenameCollectionAsync(1, "Renamed", ct);
         FakeRomMHandler.Captured put = handler.Requests.Single(r =>
-            r.Method == HttpMethod.Put && r.Uri.AbsolutePath == "/api/collections/1");
+            r.Method == HttpMethod.Put && string.Equals(r.Uri.AbsolutePath, "/api/collections/1", global::System.StringComparison.Ordinal));
         put.Body.Should().Contain("Renamed");
         put.Body.Should().Contain("rom_ids");
 
         await gateway.DeleteCollectionAsync(1, ct);
         handler.Requests.Should().Contain(r =>
-            r.Method == HttpMethod.Delete && r.Uri.AbsolutePath == "/api/collections/1");
+            r.Method == HttpMethod.Delete && string.Equals(r.Uri.AbsolutePath, "/api/collections/1", global::System.StringComparison.Ordinal));
     }
 }

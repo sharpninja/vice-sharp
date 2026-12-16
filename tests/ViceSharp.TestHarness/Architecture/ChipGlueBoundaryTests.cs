@@ -1,6 +1,9 @@
 namespace ViceSharp.TestHarness.Architecture;
 
+using ViceSharp.Chips.Cpu;
+using ViceSharp.Core;
 using Xunit;
+using Xunit.Sdk;
 
 /// <summary>
 /// TR-SYSTEM-CORE-001 / TEST-ARCH-CHIPGLUE-001 / ARCH-CHIPGLUE-001.
@@ -9,6 +12,7 @@ using Xunit;
 /// Acceptance: every check below covers one or more audit acceptance criteria
 /// from <c>docs/requirements/traceability/ARCH-CHIPGLUE-001-Chip-Audit-2026-06-12.md</c>.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: FR-MOS6510-PORT-001/ac-01, TR-SYSTEM-CORE-001/ac-c1541-mechanism-compiled-owner. This source maintenance does not authorize acceptance.</para></remarks>
 public sealed class ChipGlueBoundaryTests
 {
     [Fact]
@@ -145,6 +149,32 @@ public sealed class ChipGlueBoundaryTests
             "src", "ViceSharp.Core", "Media", "WavAudioRecorder.cs");
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-SYSTEM-CORE-001 ac-c1541-mechanism-compiled-owner and TEST-ARCH-CHIPGLUE-001.
+    /// Reject a moved, shadowed, non-public, or unsealed mechanism type.
+    /// </summary>
+    [Fact]
+    public void C1541_mechanism_owner_mock_rejects_wrong_metadata()
+    {
+        AssertC1541MechanismOwner("ViceSharp.Core", true, true, false);
+        Assert.Throws<EqualException>(() => AssertC1541MechanismOwner("ViceSharp.Chips", true, true, false));
+        Assert.Throws<EqualException>(() => AssertC1541MechanismOwner("ViceSharp.Core", false, true, false));
+        Assert.Throws<EqualException>(() => AssertC1541MechanismOwner("ViceSharp.Core", true, false, false));
+        Assert.Throws<EqualException>(() => AssertC1541MechanismOwner("ViceSharp.Core", true, true, true));
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-SYSTEM-CORE-001 ac-c1541-mechanism-compiled-owner.
+    /// Verify the board adapter's compiled ownership and type shape.
+    /// </summary>
+    private static void AssertC1541MechanismOwner(string? assembly, bool isPublic, bool isSealed, bool alsoInChips) =>
+        Assert.Equal(("ViceSharp.Core", true, true, false), (assembly, isPublic, isSealed, alsoInChips));
+
+    /// <summary>
+    /// 2026-11-27, TR-SYSTEM-CORE-001 ac-c1541-mechanism-compiled-owner and TEST-ARCH-CHIPGLUE-001.
+    /// Verify the compiled mechanism owner regardless of how the Core source is split.
+    /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-PORT-001/ac-01, TR-SYSTEM-CORE-001/ac-c1541-mechanism-compiled-owner. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void C64AndC1541GlueLivesInCoreDeviceAdapters()
     {
@@ -154,9 +184,9 @@ public sealed class ChipGlueBoundaryTests
         AssertSourceContains(
             "public sealed class C1541IecInterfaceDevice",
             "src", "ViceSharp.Core", "C1541IecInterfaceDevice.cs");
-        AssertSourceContains(
-            "public sealed class C1541DriveMechanismDevice",
-            "src", "ViceSharp.Core", "C1541DriveMechanismDevice.cs");
+        var mechanism = typeof(C1541DriveMechanismDevice);
+        var alsoInChips = typeof(Mos6502).Assembly.DefinedTypes.Any(type => string.Equals(type.Name, mechanism.Name, global::System.StringComparison.Ordinal));
+        AssertC1541MechanismOwner(mechanism.Assembly.GetName().Name, mechanism.IsPublic, mechanism.IsSealed, alsoInChips);
         AssertSourceContains(
             "public sealed class IecDrive",
             "src", "ViceSharp.Core", "IecDrive.cs");
@@ -165,6 +195,13 @@ public sealed class ChipGlueBoundaryTests
             "src", "ViceSharp.Core", "IecD64Attachment.cs");
     }
 
+    /// <summary>
+    /// TR-SYSTEM-CORE-001, TEST-ARCH-CHIPGLUE-001, FR-MOS6510-PORT-001 ac-01/ac-06.
+    /// Use case: Assign C64 board policies to the owning architecture.
+    /// Acceptance: Bank, port, CPU, CIA and SID wiring remain in Core.
+    /// 2026-11-26, FR-MOS6510-PORT-001 ac-01/ac-06. Assert the board reset delegates
+    /// to the PLA reset, which clears the latches at the pre-KERNAL boundary.
+    /// </summary>
     [Fact]
     public void C64CpuAndCiaBoardPolicyLivesInC64Assembly()
     {
@@ -186,10 +223,10 @@ public sealed class ChipGlueBoundaryTests
             "SidFactory.Create(bus, profile, audioBackend, masterClockHz)",
             "src", "ViceSharp.Core", "ArchitectureBuilder.cs");
         AssertSourceContains(
-            "_pla.WriteDataDirection(0x2F)",
+            "private void ResetBoard()",
             "src", "ViceSharp.Core", "C64MemoryMap.cs");
         AssertSourceContains(
-            "_pla.WriteDataPort(0x37)",
+            "_pla.Reset();",
             "src", "ViceSharp.Core", "C64MemoryMap.cs");
         AssertSourceContains(
             "private ushort TranslateVicAddress",

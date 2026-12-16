@@ -20,6 +20,8 @@ using Xunit;
 /// equal to RasterX has just been processed (including its Phi1 fetch, observable
 /// via LastReadPhi1, and its Phi2 side effects such as the c-access).
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-01, FR-VIC-001/ac-07, FR-VIC-002/ac-01, FR-VIC-002/ac-05, FR-VIC-002/ac-06, FR-VIC-006/ac-04, TEST-VIC-001. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class VicCycleDivergentParityTests
 {
     private const ushort SpriteY0 = 0xD001;
@@ -43,6 +45,7 @@ public sealed class VicCycleDivergentParityTests
     /// (rc==7 idle entry) and must already be out of idle at cycle 5 of the next bad
     /// line $38, well before the VC-update cycle 13.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-04", ParityTag.Divergent, pending: false)]
     public void IdleStateForcedZeroPerCycleOnBadLine()
@@ -66,6 +69,7 @@ public sealed class VicCycleDivergentParityTests
     /// Acceptance: after a full display frame (DEN, YSCROLL=0) the captured VC
     /// internal is exactly 0 when the raster has wrapped to line 0 cycle 0.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-07", ParityTag.Divergent, pending: false)]
     public void VcResetsToZeroAtFrameStart()
@@ -92,6 +96,7 @@ public sealed class VicCycleDivergentParityTests
     /// Acceptance: after a full display frame (DEN, YSCROLL=0) the captured VCBASE
     /// internal is exactly 0 when the raster has wrapped to line 0 cycle 0.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-08", ParityTag.Divergent, pending: false)]
     public void VcBaseResetsToZeroAtFrameStart()
@@ -127,6 +132,7 @@ public sealed class VicCycleDivergentParityTests
     /// CYCLE-11 was re-based to the VICE-exact wrap visibility and this AC is
     /// implemented (vicii-cycle.c:202-218,453-456).
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-01. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-12", ParityTag.Divergent, pending: false)]
     public void FrameResetAppliesAtRasterCycle1OfLastLine()
@@ -161,6 +167,7 @@ public sealed class VicCycleDivergentParityTests
     /// allow_bad_lines true (no completed line equalled $F7); the natural boundary
     /// still turns the latch off at the first cycle of line $F8.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-14", ParityTag.Divergent, pending: false)]
     public void AllowBadLinesOffKeyedOnCompletedLineF7()
@@ -203,6 +210,7 @@ public sealed class VicCycleDivergentParityTests
     /// arms allow_bad_lines on the very next cycle and line $30 immediately reports
     /// the bad-line condition; a control VIC with DEN still off stays disarmed.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-15", ParityTag.Divergent, pending: false)]
     public void DenRecheckedPerCycleOnLine30()
@@ -236,6 +244,7 @@ public sealed class VicCycleDivergentParityTests
     /// injected to line $FA (low bits 2), the bad-line condition reports true and
     /// the VC-update cycle 13 resets rc to 0, exactly as on any matching line.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-16", ParityTag.Divergent, pending: false)]
     public void BadLineLatchHasNoUpperRasterClamp()
@@ -271,6 +280,7 @@ public sealed class VicCycleDivergentParityTests
     /// (latch not yet re-evaluated); the next tick re-runs check_badline and clears
     /// it, and the following non-matching line starts with the latch cleared.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-CYCLE-17", ParityTag.Divergent, pending: false)]
     public void BadLineIsAStoredLatchClearedAtStartOfLine()
@@ -313,6 +323,7 @@ public sealed class VicCycleDivergentParityTests
     /// (matrix byte (43) xor $5C, colour nibble 43 &amp; $0F) once RasterX 17 has been
     /// processed (VICE: c-access slot 3 at Phi2 of cycle 18 = RasterX 17).
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-FETCH-03", ParityTag.Divergent, pending: false)]
     public void CAccessLeadsGAccessByOneSlot()
@@ -337,24 +348,17 @@ public sealed class VicCycleDivergentParityTests
     }
 
     /// <summary>
-    /// FR-VIC-FETCH AC-06.
-    /// Use case: the prefetch garbage path of the matrix fetch is gated by the
-    /// prefetch_cycles counter, which counts 3+1 down while BA is low and reaches 0
-    /// before the first c-access of a regular bad line because BA drops at cycle 12
-    /// (VICE viciisc/vicii-fetch.c:194-196 with vicii-cycle.c:580-591). The managed
-    /// map hardcodes the first three slots as garbage (Mos6569.cs:1724 slot &lt; 3),
-    /// so regular bad lines wrongly latch $FF into vbuf slots 0-2.
-    /// Acceptance: on bad line $30 with BA low from cycle 11, matrix slot 0 latches
-    /// REAL data (matrix byte (40) xor $5C from screen $0400 + vc), not the $FF
-    /// prefetch seed, by the time RasterX 17 has been processed.
-    /// SLICE V1 STOP: remediation conflicts with the FAITHFUL lock
-    /// TEST-VIC-FETCH-07, whose scenario asserts $FF prefetch seeds in slots 0-2 of
-    /// a regular bad line (the divergent slot &lt; 3 gating). Kept pending until the
-    /// lock is re-based on a VICE-valid mid-line bad-line scenario by the parity
-    /// plan owner.
+    /// Use case: Verify that a regular PAL bad line selects real screen data
+    /// after the BA prefetch counter reaches zero before its first c-access.
+    /// Acceptance: Slot zero contains its source-derived real matrix byte by
+    /// RasterX 17, preserving this test's original memory and clock inputs.
+    /// The current TEST-VIC-FETCH-07 normal and late scenarios agree with this
+    /// counter predicate; their historical conflict comment was obsolete.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
+    /// <remarks>2026-12-13, FR-VIC-002/ac-05/ac-06; TEST-VIC-001. Admit this unchanged regression after the independent mock16 and real24 gates, including both PAL devices in PrefetchClockedObservationsMatchPinnedSource. Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075, vicii-cycle.c:572-602 and vicii-fetch.c:192-201, decrements the counter before selecting matrix data. Historical test identity/tag and all assertions remain; no requirement acceptance flag changes.</remarks>
     [Fact]
-    [ParityAc("TEST-VIC-FETCH-06", ParityTag.Divergent, pending: true)]
+    [ParityAc("TEST-VIC-FETCH-06", ParityTag.Divergent)]
     public void PrefetchGarbageGatedByPrefetchCounterNotFirstThreeSlots()
     {
         var (vic, memory) = CreatePalC64();
@@ -385,6 +389,7 @@ public sealed class VicCycleDivergentParityTests
     /// still fetches the bitmap address $0168 (seeded $AA) at cycle 20, and the text
     /// address $0100 (seeded $55) only at cycle 21.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-FETCH-08", ParityTag.Divergent, pending: false)]
     public void GFetchModeUsesDelayedReg11()
@@ -422,6 +427,7 @@ public sealed class VicCycleDivergentParityTests
     /// ($100B &amp; $3F00) = $106B, i.e. the ROM byte at offset $6B, not the plain
     /// text byte at offset $0B.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-FETCH-09", ParityTag.Divergent, pending: false)]
     public void GFetchRamToCharRomTransitionLatchesMixedAddress()
@@ -459,6 +465,7 @@ public sealed class VicCycleDivergentParityTests
     /// $A1 (mc 1 after the dma0 access) and at cycle 58 of line $61 exactly $A4
     /// (mc continued 3 per line).
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-006/ac-04. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-FETCH-14", ParityTag.Divergent, pending: false)]
     public void SpriteSDataFetchedPerCycleFromPointerTimes64PlusMc()
@@ -494,6 +501,7 @@ public sealed class VicCycleDivergentParityTests
     /// $33 (vc = vcbase = 40) holds the screen byte at index 40 in column 0, not the
     /// geometric index 0.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-MATRIX-ADDR-02", ParityTag.Divergent, pending: false)]
     public void RenderMatrixRowContentComesFromVcNotGeometry()
@@ -525,6 +533,7 @@ public sealed class VicCycleDivergentParityTests
     /// vc = vcbase = 80) holds screen byte 80 in column 0 and screen byte 119 in
     /// column 39.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-MATRIX-ADDR-03", ParityTag.Divergent, pending: false)]
     public void RenderMatrixRowStrideIsFortyRegardlessOfCsel()
@@ -558,6 +567,7 @@ public sealed class VicCycleDivergentParityTests
     /// once (delay latches) then clearing BMM yields a bitmap-mode fetch address of
     /// exactly $0028 ((5 &lt;&lt; 3) | 0), not the text address $0118.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-MATRIX-ADDR-08", ParityTag.Divergent, pending: false)]
     public void GraphicsFetchAddressModeFromDelayedReg11()
@@ -585,6 +595,7 @@ public sealed class VicCycleDivergentParityTests
     /// video matrix counter is exactly 0 and the matrix fetch address is exactly the
     /// screen base $0400.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-002/ac-05, FR-VIC-002/ac-06. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-MATRIX-ADDR-09", ParityTag.Divergent, pending: false)]
     public void HotPathMatrixAddressDoesNotDriftAcrossFrames()
@@ -660,12 +671,16 @@ public sealed class VicCycleDivergentParityTests
     /// Reads the live VC/RC/VCBASE/refresh/idle/allow_bad_lines internals through
     /// the public IStatefulDevice capture surface (Mos6569.State.cs).
     /// </summary>
+    /// <param name="vic">The original vic test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>The unchanged original fixture, observation, or comparison result.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check pinned VIC-II display/idle/frame-reset latches, badline state, ordered c/g fetches, delayed register addressing, sprite fetch data and video-matrix cursor/row addressing. Current effective canonical context: FR-VIC-001/ac-07. Scope: Historical Divergent/parity labels are retained, not treated as a present failure or acceptance result. These atomic source-behavior cases are bounded component support; they do not establish the complete raster/FLI/machine lockstep contract. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     private static VicInternals ReadInternals(Mos6569 vic)
     {
         var state = new byte[vic.StateSize];
         vic.CaptureState(state);
         var fields = vic.DecodeState(state);
-        int Field(string name) => fields.First(f => f.Name == name).Value;
+        int Field(string name) => fields.First(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal)).Value;
         return new VicInternals(
             Vc: Field("VC"),
             Rc: Field("RC"),

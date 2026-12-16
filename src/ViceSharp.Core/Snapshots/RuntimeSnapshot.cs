@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Snapshots;
 using ViceSharp.Core;
+using ViceSharp.Core.Input;
 
 namespace ViceSharp.Core.Snapshots;
 
@@ -70,13 +71,31 @@ public sealed class RuntimeSnapshot : ISnapshot
 
     public long TapeMotorRampCounter { get; set; }
 
+    /// <summary>2026-11-27, ac-c64-native-tape-port-selection. The live motor level for in-memory rollback.</summary>
+    internal bool? TapeMotorEnabled { get; set; }
+
+    /// <summary>2026-11-27, ac-c64-native-empty-datasette-motor-stop. Keep both pending clocks for in-memory rollback.</summary>
+    internal DatasetteMotorTiming TapeMotorTiming { get; set; }
+
     public bool TapeMotorRampComplete { get; set; }
 
     public bool TapeMotorRampStarted { get; set; }
 
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-sense. Native SENSE override for in-memory rollback.</summary>
+    public bool? TapeRestoredSenseLine { get; set; }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-zero-gap. Restored gap resource for in-memory rollback.</summary>
+    public int? TapeZeroGapDelay { get; set; }
+
     public int TapeCyclesUntilPulse { get; set; }
 
     public bool TapeHavePendingPulse { get; set; }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-long-gap. Cycles owed after the pending tape alarm.</summary>
+    public int TapeRemainingGapCycles { get; set; }
+
+    /// <summary>2026-11-27, ac-c64-native-mounted-datasette-delayed-stop. The scheduled chunk length retained for rollback.</summary>
+    internal ulong TapeElapsedGapCycles { get; set; }
 
     /// <summary>
     /// Mounted TAP image at capture. Not serialized. VICE writes the tape
@@ -103,6 +122,9 @@ public sealed class RuntimeSnapshot : ISnapshot
     /// writes so a running baseline keeps raster phase and OSC3.
     /// </summary>
     public C64ChipExecutionImage? ChipExecution { get; set; }
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. In-process VIC-II banks and pending alarm.</summary>
+    internal C64MemoryMap.VicBankState? VicBanks { get; set; }
 
     /// <summary>
     /// Color RAM ($D800-$DBFF). Not part of the 64KB mem_ram image and not
@@ -149,6 +171,15 @@ public sealed class RuntimeSnapshot : ISnapshot
     /// <summary>Bank index and hide bits for each mapped cartridge type.</summary>
     internal C64MemoryMap.CartridgeBankState CartridgeBanks { get; set; }
 
+    /// <summary>2026-11-26, FR-SNP-003. In-process C64 stock opcode translation and policy.</summary>
+    internal C64MemoryMap.PackedFetchImage? PackedFetchImage { get; set; }
+
+    /// <summary>
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Current stream and pin
+    /// state in the in-process image. Durable C64 machine files use v4.
+    /// </summary>
+    internal C64RandomSnapshot? RandomSnapshot { get; set; }
+
     /// <summary>
     /// Cartridge ROM and mapping at capture. Not serialized. VICE ocean.c
     /// writes roml_banks beside currbank. The fixed RAM image does not.
@@ -177,6 +208,9 @@ public sealed class RuntimeSnapshot : ISnapshot
     /// and index 1 is port 2. VICE stores joystick_value per port.
     /// </summary>
     public byte[]? JoystickPorts { get; set; }
+
+    /// <summary>2026-11-27, ac-c64-native-joyport-selectors. Restore device selections with in-memory button state.</summary>
+    internal C64DigitalPortSelection? DigitalPortSelection { get; set; }
 
     /// <summary>
     /// Port 1 mouse and POT state at capture. Not serialized.

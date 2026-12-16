@@ -14,6 +14,7 @@ namespace ViceSharp.Core;
 /// monitor is closed. Cycle stamps come from the supplied provider (the master
 /// clock's cycle count).
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-DRV-005 fr-drv-005-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class IecBusTraceRecorder : IDisposable
 {
     /// <summary>Sample recorded because a bus line transitioned.</summary>
@@ -116,11 +117,3 @@ public sealed class IecBusTraceRecorder : IDisposable
         _samples.Enqueue(new BusTraceSample(_cycleProvider(), kind, signal, _bus.Snapshot()));
     }
 }
-
-/// <summary>
-/// One cycle-stamped entry in an <see cref="IecBusTraceRecorder"/> trace: the
-/// master-clock cycle, why it was captured (<see cref="IecBusTraceRecorder.EdgeKind"/>
-/// or <see cref="IecBusTraceRecorder.StepKind"/>), the line that changed (for
-/// edges), and the full bus state at that instant.
-/// </summary>
-public readonly record struct BusTraceSample(long Cycle, string Kind, string? Signal, BusSnapshot Bus);

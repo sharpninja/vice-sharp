@@ -6,25 +6,29 @@
   <ItemGroup>
     <!-- 2026-11-24, Phase E Step 1: share native observation framing with the C64 test harness. -->
     <Compile Include="../Shared/ObservationLineCodec.cs" Link="ObservationLineCodec.cs" />
+    <Compile Include="../Shared/ObservationWireRecord.cs" Link="ObservationWireRecord.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="NSubstitute" />
     <Using Include="Xunit" />
-    <None Update="Fixtures/*.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/clock-observer.c" Link="Fixtures/clock-observer.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/clock-gate.c" Link="Fixtures/clock-gate.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/clock-gate.h" Link="Fixtures/clock-gate.h" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/gate-observer.c" Link="Fixtures/gate-observer.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/bus-observer.c" Link="Fixtures/bus-observer.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/bus-adapter.c" Link="Fixtures/bus-adapter.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/clock-observer-x64sc.c" Link="Fixtures/clock-observer-x64sc.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/obs-emitter.c" Link="Fixtures/obs-emitter.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/obs-emitter.h" Link="Fixtures/obs-emitter.h" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/obs-fields.h" Link="Fixtures/obs-fields.h" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/snapshot-observer.c" Link="Fixtures/snapshot-observer.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/snapshot-observer.h" Link="Fixtures/snapshot-observer.h" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../tools/immutable-vice/snapshot-checkpoint.c" Link="Fixtures/snapshot-checkpoint.c" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/*.h" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: Global4.1/4.6. Real compiler/process/filesystem bindings compile only in the integration project; originals retained. -->
+    <Compile Remove="BusAdapterRealProcessTests.cs" />
+    <Compile Remove="BusObserverImplementationTests.cs" />
+    <Compile Remove="BusObserverRowsImplementationTests.cs" />
+    <Compile Remove="ClockGateImplementationTests.cs" />
+    <Compile Remove="ClockHookImplementationTests.cs" />
+    <Compile Remove="ClockHookX64scImplementationTests.cs" />
+    <Compile Remove="ObsEmitterImplementationTests.cs" />
+    <Compile Remove="SnapshotCheckpointImplementationTests.cs" />
+    <Compile Remove="SnapshotObserverImplementationTests.cs" />
+    <Compile Remove="StdioAdapterRealBindingTests.cs" />
+    <Compile Remove="StdioAdapterRealProcessTests.cs" />
+    <Compile Remove="StealCyclesImplementationTests.cs" />
+    <Compile Remove="CompiledCFixture.cs" />
+    <Compile Remove="CompiledBusProbe.cs" />
+    <Compile Remove="StreamCopy.cs" />
   </ItemGroup>
 </Project>

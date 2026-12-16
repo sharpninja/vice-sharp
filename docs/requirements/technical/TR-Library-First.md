@@ -55,6 +55,7 @@ A library-first design enables: (1) multiple UI frontends (Avalonia, MAUI, Blazo
 5. The core library NuGet package size is under 5MB (excluding ROMs and test data).
 6. The core library has zero transitive dependencies beyond the .NET BCL and `ViceSharp.Abstractions`.
 7. A gRPC-hosted UI scenario can run without adding UI or transport dependencies to `ViceSharp.Core`.
+8. `ac-step-after-vic-dma-hold`. An instruction step on the staged C64 waits through bus holds before the first opcode fetch and completes one instruction at the same boundary as the pinned VICE monitor. A stolen clock advances the system without an opcode read, instruction completion, or early return. After the grant, a NOP commits the successor PC exactly once without fetching the successor opcode. The standalone and coordinated machines must agree. In the pinned PAL DMA checkpoint at MAINCPU 6165 and PC $8112, one step ends at clock 6177 and PC $8113 on both VIC-II variants. Verify `C64StagedRuntimeEntryTests` under `TEST-CPU-001` and the pinned restore case under `TEST-SNP-002`.
 
 ### Verification Method
 

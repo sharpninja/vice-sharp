@@ -2,10 +2,14 @@ namespace ViceSharp.TestHarness;
 
 using FluentAssertions;
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Audio;
 using ViceSharp.Chips.Cia;
+using ViceSharp.Chips.Pla;
+using ViceSharp.Chips.VicIi;
 using ViceSharp.Core.Input;
 using ViceSharp.Core;
 using Xunit;
+using Xunit.Sdk;
 
 /// <summary>
 /// FR/TR: FR-INPUT-CONTROLPORT (BACKFILL-INPUT-001 joystick scan).
@@ -27,6 +31,105 @@ using Xunit;
 /// </summary>
 public sealed class Cia1JoystickScanTests
 {
+    /// <summary>2026-11-27, FR-CIA-004 ac-cia1-joystick-grounds-opposite-matrix-port. Stock CIA1 input-mode cases.</summary>
+    public static TheoryData<bool, byte, byte, byte, byte> CouplingCases => new()
+    {
+        { true, 0, 1, 0xFE, 0xFB },
+        { true, 4, 0, 0xFE, 0xFB },
+        { false, 0, 1, 0xFE, 0xFF },
+        { false, 4, 0, 0xFF, 0xFB },
+        { true, 0, 0, 0xFF, 0xFF }
+    };
+
+    /// <summary>
+    /// Use case: Mock cia1 joystick matrix pins.
+    /// Acceptance:
+    /// 2026-11-27, FR-CIA-004 and TEST-CIA-001. Reject an incorrect CIA1 observation on either port.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CouplingCases))]
+    public void Mock_cia1_joystick_matrix_pins(bool keyDown, byte port1, byte port2, byte expectedPa, byte expectedPb)
+    {
+        var observed = (keyDown, port1, port2) switch
+        {
+            (true, 0, 1) or (true, 4, 0) => ((byte)0xFE, (byte)0xFB),
+            (false, 0, 1) => ((byte)0xFE, (byte)0xFF),
+            (false, 4, 0) => ((byte)0xFF, (byte)0xFB),
+            (true, 0, 0) => ((byte)0xFF, (byte)0xFF),
+            _ => throw new InvalidOperationException("Unexpected stock input case.")
+        };
+        AssertMatrixPins(expectedPa, expectedPb, address => address == 0xDC00 ? observed.Item1 : observed.Item2);
+        Assert.ThrowsAny<XunitException>(() => AssertMatrixPins(expectedPa, expectedPb,
+            address => address == 0xDC00 ? (byte)(observed.Item1 ^ 1) : observed.Item2));
+        Assert.ThrowsAny<XunitException>(() => AssertMatrixPins(expectedPa, expectedPb,
+            address => address == 0xDC01 ? (byte)(observed.Item2 ^ 4) : observed.Item1));
+    }
+
+    /// <summary>
+    /// Use case: Cia1 joystick matrix pins match stock.
+    /// Acceptance:
+    /// 2026-11-27, FR-CIA-004 and TEST-CIA-001. Read the wired CIA1 registers through the C64 memory map.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CouplingCases))]
+    public void Cia1_joystick_matrix_pins_match_stock(bool keyDown, byte port1, byte port2, byte expectedPa, byte expectedPb)
+    {
+        var bus = new BasicBus();
+        var irq = new InterruptLine(InterruptType.Irq);
+        var cia = new Mos6526(bus, irq) { BaseAddress = 0xDC00 };
+        var memory = new C64MemoryMap(new Mos6569(bus, irq), new Sid6581(bus), cia, null,
+            new Mos906114(bus), cia2Connected: false);
+        cia.Reset();
+        memory.Write(0x0000, 0x2F);
+        memory.Write(0x0001, 0x35);
+        memory.Write(0xDC02, 0);
+        memory.Write(0xDC03, 0);
+        memory.RestoreKeyboardRows([keyDown ? (byte)4 : (byte)0, 0, 0, 0, 0, 0, 0, 0], restorePressed: false);
+        memory.RestoreJoysticks(port1, port2);
+
+        AssertMatrixPins(expectedPa, expectedPb, memory.Read);
+    }
+
+    /// <summary>2026-11-27, ac-cia1-joystick-grounds-opposite-matrix-port. Observe both addressed CIA1 pin reads.</summary>
+    private static void AssertMatrixPins(byte pa, byte pb, Func<ushort, byte> read) =>
+        Assert.Equal((pa, pb), (read(0xDC00), read(0xDC01)));
+
+    /// <summary>
+    /// Use case: Restored joyport selectors independently gate live input.
+    /// Acceptance:
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-joyport-selectors.
+    /// An absent digital device leaves its lines high while the connected port responds.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, 0xFF, 0xFE)]
+    [InlineData(false, true, 0xFD, 0xFF)]
+    public void Restored_joyport_selectors_independently_gate_live_input(bool port1Connected, bool port2Connected,
+        byte expectedPa, byte expectedPb)
+    {
+        var bus = new BasicBus();
+        var irq = new InterruptLine(InterruptType.Irq);
+        var cia = new Mos6526(bus, irq) { BaseAddress = 0xDC00 };
+        var memory = new C64MemoryMap(new Mos6569(bus, irq), new Sid6581(bus), cia, null,
+            new Mos906114(bus), cia2Connected: false);
+        cia.Reset();
+        memory.Write(0x0000, 0x2F);
+        memory.Write(0x0001, 0x35);
+        memory.Write(0xDC02, 0);
+        memory.Write(0xDC03, 0);
+
+        var selectors = new C64DigitalPortSelection(port1Connected, port2Connected);
+        memory.RestoreJoysticks(0, 0, selectors);
+        AssertMatrixPins(0xFF, 0xFF, memory.Read);
+        memory.RestoreJoysticks(1, 2);
+        AssertMatrixPins(expectedPa, expectedPb, memory.Read);
+
+        var captured = memory.CaptureJoysticks(out byte port1, out byte port2);
+        memory.RestoreJoysticks(1, 2, new C64DigitalPortSelection(!port1Connected, !port2Connected));
+        Assert.NotEqual((expectedPa, expectedPb), (memory.Read(0xDC00), memory.Read(0xDC01)));
+        memory.RestoreJoysticks(port1, port2, captured);
+        AssertMatrixPins(expectedPa, expectedPb, memory.Read);
+    }
+
     private static (Mos6526 cia, C64JoystickPort port1, C64JoystickPort port2) BuildCia1WithJoysticks()
     {
         var bus = new BasicBus();

@@ -16,12 +16,15 @@ public static partial class ThreadAffinity
     /// (bit 13). Returns null for unset, blank, non-numeric, negative, or
     /// out-of-range (&gt;63) values so callers simply skip pinning.
     /// </summary>
+        /// <param name="value">The requested CPU index text.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: TR-HOST-AFFINITY-001/thread-selection. Make the original Integer and CurrentCulture parsing defaults explicit without changing range validation.</remarks>
     public static ulong? ParseCpuIndex(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
 
-        if (!int.TryParse(value.Trim(), out var index))
+        if (!int.TryParse(value.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.CurrentCulture, out var index))
             return null;
 
         if (index is < 0 or > 63)

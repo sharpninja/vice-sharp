@@ -12,6 +12,7 @@ using Xunit;
 /// fast-forward rate, via the app's own EffectiveClockPercent. Diagnostic for
 /// TR-AUDIO-SPEED-001 ("actual speed must scale with the limiter").
 /// </summary>
+/// <remarks>2026-12-12, TR-AUDIO-SPEED-001 debounced-rate-change. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Diagnostic")]
 public sealed class LiveLimiterBandProbeTests
 {
@@ -25,7 +26,7 @@ public sealed class LiveLimiterBandProbeTests
     public async Task DeployedApp_LimiterBand_ReportsAchievedSpeeds()
     {
         Assert.SkipUnless(
-            Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE") == "1",
+            global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE"), "1", global::System.StringComparison.Ordinal),
             "Live-app probe (mutates the running deployed app's limiter); opt in with VICESHARP_LIVE_PROBE=1.");
         var attachPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -49,7 +50,7 @@ public sealed class LiveLimiterBandProbeTests
                 new UpdateSettingsRequest(sessionId, new LimiterSettingsDto(rate, true, "vice")), ct);
             if (!update.Status.IsSuccess)
             {
-                report.Append($"[{rate:0}%: update FAILED {update.Status.Message}] ");
+                report.Append(global::System.Globalization.CultureInfo.CurrentCulture, $"[{rate:0}%: update FAILED {update.Status.Message}] ");
                 continue;
             }
 
@@ -68,7 +69,7 @@ public sealed class LiveLimiterBandProbeTests
                 await Task.Delay(500, ct);
             }
 
-            report.Append($"[target {rate:0}%: actual {(taken == 0 ? 0 : clockSum / taken):F1}%] ");
+            report.Append(global::System.Globalization.CultureInfo.CurrentCulture, $"[target {rate:0}%: actual {(taken == 0 ? 0 : clockSum / taken):F1}%] ");
         }
 
         Assert.Fail($"DIAG limiter band: {report}");

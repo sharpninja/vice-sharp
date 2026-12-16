@@ -11,6 +11,7 @@ namespace ViceSharp.AdhocHelper;
 /// Wires a YAML editor, a Validate button, a status label, and the
 /// File menu to the headless <see cref="AdhocHelperViewModel"/>.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public partial class MainWindow : Window
 {
     private readonly AdhocHelperViewModel _viewModel = new();
@@ -39,13 +40,7 @@ public partial class MainWindow : Window
             HorizontalContentAlignment = HorizontalAlignment.Left,
         };
 
-        _statusLabel = new TextBlock
-        {
-            Margin = new Thickness(8, 6),
-            FontSize = 13,
-            Text = "Paste or open a machine YAML and click Validate.",
-            TextWrapping = TextWrapping.Wrap,
-        };
+        _statusLabel = CreateStatusLabel();
 
         var validateButton = new Button
         {
@@ -75,38 +70,50 @@ public partial class MainWindow : Window
 
         Content = root;
 
-        _viewModel.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(AdhocHelperViewModel.YamlText))
-            {
-                if (!ReferenceEquals(_editor.Text, _viewModel.YamlText))
-                    _editor.Text = _viewModel.YamlText;
-            }
-            else if (args.PropertyName == nameof(AdhocHelperViewModel.ValidationMessage))
-            {
-                _statusLabel.Text = _viewModel.ValidationMessage ?? string.Empty;
-            }
-            else if (args.PropertyName == nameof(AdhocHelperViewModel.CurrentFilePath))
-            {
-                Title = string.IsNullOrWhiteSpace(_viewModel.CurrentFilePath)
-                    ? "ViceSharp Ad-hoc Machine Helper"
-                    : $"ViceSharp Ad-hoc Machine Helper - {_viewModel.CurrentFilePath}";
-            }
-        };
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         _editor.TextChanged += (_, _) => _viewModel.YamlText = _editor.Text ?? string.Empty;
+    }
+
+    /// <summary>Constructs the existing validation status label.</summary>
+    private static TextBlock CreateStatusLabel() => new()
+    {
+        Margin = new Thickness(8, 6),
+        FontSize = 13,
+        Text = "Paste or open a machine YAML and click Validate.",
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    /// <summary>Reflects the same view-model notifications on the UI thread.</summary>
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (string.Equals(args.PropertyName, nameof(AdhocHelperViewModel.YamlText), StringComparison.Ordinal))
+        {
+            if (!ReferenceEquals(_editor.Text, _viewModel.YamlText))
+                _editor.Text = _viewModel.YamlText;
+        }
+        else if (string.Equals(args.PropertyName, nameof(AdhocHelperViewModel.ValidationMessage), StringComparison.Ordinal))
+        {
+            _statusLabel.Text = _viewModel.ValidationMessage ?? string.Empty;
+        }
+        else if (string.Equals(args.PropertyName, nameof(AdhocHelperViewModel.CurrentFilePath), StringComparison.Ordinal))
+        {
+            Title = string.IsNullOrWhiteSpace(_viewModel.CurrentFilePath)
+                ? "ViceSharp Ad-hoc Machine Helper"
+                : $"ViceSharp Ad-hoc Machine Helper - {_viewModel.CurrentFilePath}";
+        }
     }
 
     private Menu BuildMenu()
     {
         var openItem = new MenuItem { Header = "_Open..." };
-        openItem.Click += async (_, _) => await OpenAsync();
+        openItem.Click += async (_, _) => await OpenAsync().ConfigureAwait(true);
 
         var saveItem = new MenuItem { Header = "_Save" };
-        saveItem.Click += async (_, _) => await SaveAsync();
+        saveItem.Click += async (_, _) => await SaveAsync().ConfigureAwait(true);
 
         var saveAsItem = new MenuItem { Header = "Save _As..." };
-        saveAsItem.Click += async (_, _) => await SaveAsAsync();
+        saveAsItem.Click += async (_, _) => await SaveAsAsync().ConfigureAwait(true);
 
         var exitItem = new MenuItem { Header = "E_xit" };
         exitItem.Click += (_, _) => Close();

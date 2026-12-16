@@ -40,7 +40,8 @@ public sealed class XAudio2SourceVoiceBackend : IAudioBackend, IDisposable
     private const int BufferFragmentCount = XAudio2AudioMath.BufferFragmentCount;
     private const int FragmentBytes = FragmentSampleCount * BytesPerSample;
 
-    private readonly object _lock = new();
+    /// <remarks>2026-12-12: FR-SID-013/ac-2. Use a private typed lock while retaining all existing critical-section boundaries and operation order.</remarks>
+    private readonly System.Threading.Lock _lock = new();
     private readonly ISourceVoiceDevice _device;
     private readonly byte[] _scratch = new byte[FragmentBytes];
 

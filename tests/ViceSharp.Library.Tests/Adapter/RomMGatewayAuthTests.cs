@@ -9,6 +9,7 @@ namespace ViceSharp.Library.Tests.Adapter;
 /// FR-ROMM-CONN-001 (AC-CONN-01, AC-CONN-06). Use case: every request carries the client API token as a
 /// bearer header, and the token never leaks into a URL.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class RomMGatewayAuthTests
 {
@@ -24,7 +25,7 @@ public sealed class RomMGatewayAuthTests
         await gateway.BrowseAsync(new LibraryQuery(null, 15, 50, 0), TestContext.Current.CancellationToken);
 
         handler.Requests.Should().NotBeEmpty();
-        handler.Requests.Should().OnlyContain(r => r.Authorization == "Bearer rmm_secrettoken");
+        handler.Requests.Should().OnlyContain(r => string.Equals(r.Authorization, "Bearer rmm_secrettoken", global::System.StringComparison.Ordinal));
     }
 
     /// <summary>AC-CONN-06: the token never appears in any request URI.</summary>

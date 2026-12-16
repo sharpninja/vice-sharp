@@ -64,4 +64,32 @@ public sealed class Vic20KeyboardTests
         Assert.Equal(0x9110, vias[0].BaseAddress);
         Assert.Equal(0x9120, vias[1].BaseAddress);
     }
+
+    /// <summary>2026-11-28, FR-VIC20-004 ac-via2-joy-right-selects-column-seven.
+    /// Right changes the selected column on the stock forward scan.
+    /// </summary>
+    [Fact]
+    public void Joystick_right_selects_keyboard_column_seven()
+    {
+        var machine = MachineTestFactory.CreateVic20Machine();
+        var matrix = Assert.Single(machine.Devices.GetAll<Vic20KeyboardMatrix>());
+        var via2 = Assert.IsType<Via6522>(machine.Devices.GetByRole(ViceSharp.Abstractions.DeviceRole.Via2));
+        machine.Bus.Write(0x9123, 0);
+        machine.Bus.Write(0x9122, 0);
+        matrix.JoystickMask = 8;
+        Assert.Equal(0xFF, machine.Bus.Read(0x9121));
+        Assert.Equal(0x7F, machine.Bus.Read(0x9120));
+
+        matrix.SetKey(2, 7, pressed: true);
+        Assert.Equal(0xFB, machine.Bus.Read(0x9121));
+        matrix.JoystickMask = 0;
+        Assert.Equal(0xFF, machine.Bus.Read(0x9121));
+
+        var before = matrix.CaptureCheckpoint();
+        matrix.RestoreCheckpoint(before with { JoystickConnected = false, JoystickMask = 8 });
+        Assert.Equal(0xFF, machine.Bus.Read(0x9121));
+        Assert.Equal(0xFF, machine.Bus.Read(0x9120));
+        matrix.RestoreCheckpoint(before with { JoystickMask = 8 });
+        Assert.Equal(0xFB, via2.Read(0x9121));
+    }
 }

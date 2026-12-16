@@ -15,6 +15,7 @@ namespace ViceSharp.AdhocHelper;
 /// then read <see cref="ValidationMessage"/> without any UI thread or
 /// Avalonia dispatcher infrastructure.
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class AdhocHelperViewModel : INotifyPropertyChanged
 {
     private readonly AdhocMachineYamlLoader _loader = new();
@@ -29,7 +30,7 @@ public sealed class AdhocHelperViewModel : INotifyPropertyChanged
         get => _yamlText;
         set
         {
-            if (_yamlText == value) return;
+            if (string.Equals(_yamlText, value, StringComparison.Ordinal)) return;
             _yamlText = value ?? string.Empty;
             OnPropertyChanged();
         }
@@ -44,7 +45,7 @@ public sealed class AdhocHelperViewModel : INotifyPropertyChanged
         get => _validationMessage;
         private set
         {
-            if (_validationMessage == value) return;
+            if (string.Equals(_validationMessage, value, StringComparison.Ordinal)) return;
             _validationMessage = value;
             OnPropertyChanged();
         }
@@ -75,7 +76,7 @@ public sealed class AdhocHelperViewModel : INotifyPropertyChanged
         get => _currentFilePath;
         set
         {
-            if (_currentFilePath == value) return;
+            if (string.Equals(_currentFilePath, value, StringComparison.Ordinal)) return;
             _currentFilePath = value;
             OnPropertyChanged();
         }
@@ -158,11 +159,11 @@ public sealed class AdhocHelperViewModel : INotifyPropertyChanged
             {
                 if (entry.Key is not YamlDotNet.RepresentationModel.YamlScalarNode keyNode)
                     continue;
-                if (keyNode.Value == "chips" && entry.Value is YamlDotNet.RepresentationModel.YamlSequenceNode chipsSeq)
+                if (string.Equals(keyNode.Value, "chips", StringComparison.Ordinal) && entry.Value is YamlDotNet.RepresentationModel.YamlSequenceNode chipsSeq)
                 {
                     chipCount = chipsSeq.Children.Count;
                 }
-                else if (keyNode.Value == "memory" && entry.Value is YamlDotNet.RepresentationModel.YamlMappingNode memMap)
+                else if (string.Equals(keyNode.Value, "memory", StringComparison.Ordinal) && entry.Value is YamlDotNet.RepresentationModel.YamlMappingNode memMap)
                 {
                     foreach (var memEntry in memMap.Children)
                     {

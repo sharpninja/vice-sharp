@@ -8,18 +8,39 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 2026-12-13: FR-IECVDRIVE-001/ac-c64-clocked-simulated-unit-mode.
+         Reuse the retained internal four-case host drive-mode assertion helper;
+         preserve existing inputs and assertions without adding product AC.
+         2026-12-13: exact Harness friend access preserves discovery isolation and the unchanged four integration rows. -->
+    <ProjectReference Include="../ViceSharp.TestHarness/ViceSharp.TestHarness.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Host.InProcess/ViceSharp.Host.InProcess.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Monitor/ViceSharp.Monitor.csproj" />
     <ProjectReference Include="../../src/ViceSharp.RomFetch/ViceSharp.RomFetch.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
+      <PackageReference Include="NSubstitute" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../ViceSharp.TestHarness/Audio/WindowsAudioSessionMute.cs" Link="Audio/WindowsAudioSessionMute.cs" />
+
     <Compile Include="../ViceSharp.TestHarness/WinMmAudioThroughputDiagTests.cs" Link="WinMmAudioThroughputDiagTests.cs" />
     <Compile Include="../ViceSharp.TestHarness/LiveHandlerTraceTests.cs" Link="LiveHandlerTraceTests.cs" />
-    <None Include="../../vice-snapshot-20260630171307.vsf"
-          Link="Fixtures/Vsf/vice-snapshot-20260630171307.vsf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../vice-snapshot-20260630171307.vsf" Link="Fixtures/Vsf/vice-snapshot-20260630171307.vsf" CopyToOutputDirectory="PreserveNewest" />
+
+
   </ItemGroup>
-</Project>
+<ItemGroup><!-- 2026-12-13: relative linked originals for repository source conventions and current-checkout discovery; no build-machine metadata. --><Compile Include="../ViceSharp.TestHarness/NativeCollectionConventionTests.cs" Link="NativeCollectionConventionTests.cs" /><Compile Include="../ViceSharp.TestHarness/XmlDocsConventionTests.cs" Link="XmlDocsConventionTests.cs" /></ItemGroup><ItemGroup><PackageReference Include="YamlDotNet" /></ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: reuse the existing internal machine/ROM factory source for the physically separated host cases; no attributed tests or inverse project reference. -->
+
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: FR-UISETTINGS-001/ac-01 and TEST-UISET-002/ac-inventory.
+         Own the six retained headless/source integration cases and their existing framework dependencies. -->
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <!-- FR-NATIVERESIDUE-001/ac-02: preserve the real drive-residue fixture at its original output-relative path. -->
+    <None Include="../ViceSharp.TestHarness/Fixtures/D64/pieces_of_light.d64" Link="Fixtures/D64/pieces_of_light.d64" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- 2026-12-13: TR-LOCKSTEP-VSF-001/ac-03, FR-SNP-002/ac-9 and FR-IECVDRIVE-001/ac-c64-clocked-simulated-unit-mode. Import the five original compiled helpers through the existing Harness reference and exact friend; avoid duplicate Compile declarations. Keep attributed classes excluded from Harness linked in this project. -->
+<ItemGroup><Compile Include="../ViceSharp.AiReview.Tests/ReviewLog.cs" Link="Shared/ReviewLog.cs" /></ItemGroup><ItemGroup><!-- 2026-12-13: FR-MED-005/ac-01/ac-04/ac-07, TEST-MED-001. Share only unattributed catalog/default reflection helpers; physical integration sources retain all20 environment-dependent media cases. --><Compile Include="../ViceSharp.TestHarness/FrMed005AcceptanceTests.CatalogContract.cs" Link="Shared/FrMed005AcceptanceTests.CatalogContract.cs" /></ItemGroup></Project>

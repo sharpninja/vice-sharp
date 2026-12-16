@@ -32,6 +32,8 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new MonitorCommandResponse(rejection, string.Empty, null));
             var monitor = new ViceSharp.Monitor.Monitor(session.Machine);
             var output = monitor.ExecuteCommand(request.Command);
             return ValueTask.FromResult(new MonitorCommandResponse(RpcStatus.Ok(), output, HostProtocolMapper.ToStatusDto(session)));
@@ -204,6 +206,8 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new MonitorMemoryWriteResponse(rejection, request.Address, 0, null));
             for (var offset = 0; offset < request.Data.Length; offset++)
                 session.Machine.Bus.Write((ushort)(request.Address + offset), request.Data[offset]);
 

@@ -344,9 +344,12 @@ public sealed class AttachPanelViewModel : ObservableObject
     /// to 200 leaving the SID enabled (200 is the live-audio boundary).
     /// Applies live through the host protocol like the Alt+W warp toggle.
     /// </summary>
+    /// <remarks>2026-12-12, FR-CFG-008/ac-01: Make the original ordinal label comparison explicit. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="cancellationToken">Original cancellation token forwarded to the existing requests.</param>
+    /// <returns>A task completing after the original host operations and UI updates.</returns>
     public async Task CycleSpeedAsync(CancellationToken cancellationToken = default)
     {
-        if (SpeedCycleLabel == "100%")
+        if (string.Equals(SpeedCycleLabel, "100%", StringComparison.Ordinal))
         {
             IsWarpMode = false;
             LimiterRatePercent = 100;
@@ -731,9 +734,13 @@ public sealed class AttachPanelViewModel : ObservableObject
     /// <summary>The "last 100 ticks" time-travel debugger panel view-model.</summary>
     public TickHistoryViewModel TickHistory { get; }
 
+    /// <summary>Make original UI context capture explicit after listing media.</summary>
+    /// <remarks>2026-12-12, FR-CFG-006/ac-03: Make original UI context capture explicit after listing media. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="cancellationToken">Original cancellation token forwarded to the existing requests.</param>
+    /// <returns>A task completing after the original host operations and UI updates.</returns>
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
-        var response = await _hostClient.ListMediaAsync(cancellationToken);
+        var response = await _hostClient.ListMediaAsync(cancellationToken).ConfigureAwait(true);
         if (!response.Status.IsSuccess)
         {
             StatusText = response.Status.Message;
@@ -871,9 +878,13 @@ public sealed class AttachPanelViewModel : ObservableObject
             await AttachAsync(slot, filePath, cancellationToken).ConfigureAwait(true);
     }
 
+    /// <summary>Preserve the ordinal event-name filter and existing True Drive callback.</summary>
+    /// <remarks>2026-12-12, FR-DRVTRUE-001/ac-01: Preserve the ordinal event-name filter and existing True Drive callback. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="sender">Original property-change event sender.</param>
+    /// <param name="e">Original slot-property notification.</param>
     private async void OnSlotPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(AttachSlotViewModel.TrueDrive) || sender is not AttachSlotViewModel changed)
+        if (!string.Equals(e.PropertyName, nameof(AttachSlotViewModel.TrueDrive), StringComparison.Ordinal) || sender is not AttachSlotViewModel changed)
             return;
         if (_applyingTrueDrive)
             return;
@@ -916,11 +927,17 @@ public sealed class AttachPanelViewModel : ObservableObject
         await _hostClient.SetTrueDriveAsync(active is not null, device, diskPath, cancellationToken).ConfigureAwait(true);
     }
 
+    /// <summary>Make original UI context capture explicit after the detach request.</summary>
+    /// <remarks>2026-12-12, FR-CFG-006/ac-01: Make original UI context capture explicit after the detach request. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="slot">Original peripheral card receiving the detach result.</param>
+    /// <param name="cancellationToken">Original cancellation token forwarded to the existing requests.</param>
+    /// <returns>A task completing after the original host operations and UI updates.</returns>
+    /// <exception cref="ArgumentNullException">The original slot argument is null.</exception>
     public async Task EjectAsync(AttachSlotViewModel slot, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(slot);
 
-        var response = await _hostClient.DetachMediaAsync(slot.Slot, cancellationToken);
+        var response = await _hostClient.DetachMediaAsync(slot.Slot, cancellationToken).ConfigureAwait(true);
         if (!response.Status.IsSuccess)
         {
             slot.MarkError(response.Status.Message);
@@ -1130,6 +1147,10 @@ public sealed class AttachPanelViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>Make original ordinal profile selection explicit.</summary>
+    /// <remarks>2026-12-12, FR-CFG-001/ac-05: Make original ordinal profile selection explicit. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="cancellationToken">Original cancellation token forwarded to the existing requests.</param>
+    /// <returns>A task completing after the original host operations and UI updates.</returns>
     private async Task RefreshSettingsAsync(CancellationToken cancellationToken)
     {
         var profiles = await _hostClient.ListSettingsProfilesAsync(cancellationToken).ConfigureAwait(true);
@@ -1149,7 +1170,7 @@ public sealed class AttachPanelViewModel : ObservableObject
                 }
 
                 var selectedProfile = profiles.Profiles.FirstOrDefault(profile => profile.IsCurrent) ?? profiles.Profiles[0];
-                _selectedMachineProfile = MachineProfiles.First(profile => profile.Id == selectedProfile.Id);
+                _selectedMachineProfile = MachineProfiles.First(profile => string.Equals(profile.Id, selectedProfile.Id, StringComparison.Ordinal));
                 OnPropertyChanged(nameof(SelectedMachineProfile));
                 OnPropertyChanged(nameof(IsVic20Selected));
             }
@@ -1189,6 +1210,9 @@ public sealed class AttachPanelViewModel : ObservableObject
         SettingsStatusText = "Settings loaded from host.";
     }
 
+    /// <summary>Factor only the contiguous notification tail after all field assignments.</summary>
+    /// <remarks>2026-12-12, FR-CFG-001/ac-05: Factor only the contiguous notification tail after all field assignments. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="settings">Host settings applied before the existing ordered notifications.</param>
     private void ApplySettingsFromHost(SessionSettingsDto settings)
     {
         _limiterRatePercent = Math.Clamp(settings.Limiter.RatePercent, LimiterMinimumPercent, LimiterMaximumPercent);
@@ -1213,35 +1237,7 @@ public sealed class AttachPanelViewModel : ObservableObject
         _expansionCart.WriteBack = settings.Vic20ExpansionWriteBack;
         _expansionCart.ConfigPreset = string.IsNullOrWhiteSpace(settings.Vic20ExpansionConfigPreset) ? "start" : settings.Vic20ExpansionConfigPreset;
 
-        OnPropertyChanged(nameof(LimiterRatePercent));
-        OnPropertyChanged(nameof(LimiterEnabled));
-        OnPropertyChanged(nameof(IsWarpMode)); // derived from LimiterEnabled; keep the Warp toggle in sync
-        OnPropertyChanged(nameof(SpeedCycleLabel));
-        OnPropertyChanged(nameof(SelectedMachineProfile));
-        OnPropertyChanged(nameof(SelectedRenderer));
-        OnPropertyChanged(nameof(SelectedDisplayScale));
-        OnPropertyChanged(nameof(SelectedPalette));
-        OnPropertyChanged(nameof(SelectedCropMode));
-        OnPropertyChanged(nameof(SelectedAspectMode));
-        OnPropertyChanged(nameof(SelectedAudioMode));
-        OnPropertyChanged(nameof(SelectedInputMode));
-        OnPropertyChanged(nameof(SelectedPrimaryJoystickPort));
-        OnPropertyChanged(nameof(SwapJoystickPorts));
-        OnPropertyChanged(nameof(SelectedResourceMode));
-        OnPropertyChanged(nameof(SelectedPacingStrategy));
-        OnPropertyChanged(nameof(IsVic20Selected));
-        OnPropertyChanged(nameof(SelectedVic20MemoryPreset));
-        OnPropertyChanged(nameof(Vic20Blk0));
-        OnPropertyChanged(nameof(Vic20Blk1));
-        OnPropertyChanged(nameof(Vic20Blk2));
-        OnPropertyChanged(nameof(Vic20Blk3));
-        OnPropertyChanged(nameof(Vic20Blk5));
-        OnPropertyChanged(nameof(FileSystemIecRootPath));
-        OnPropertyChanged(nameof(FileSystemIecUnit));
-        OnPropertyChanged(nameof(SelectedExpansionCartKind));
-        OnPropertyChanged(nameof(ExpansionCartWriteBack));
-        OnPropertyChanged(nameof(SelectedExpansionCartPreset));
-        OnPropertyChanged(nameof(ExpansionCartPresets));
+        NotifyAppliedSettingsChanges();
     }
 
     public void ApplyWarpMode(WarpModeEvent warpMode)
@@ -1669,11 +1665,14 @@ public sealed class AttachPanelViewModel : ObservableObject
             SelectedPacingStrategy);
     }
 
+    /// <summary>Make original ordinal snapshot profile selection explicit.</summary>
+    /// <remarks>2026-12-12, FR-CFG-001/ac-01: Make original ordinal snapshot profile selection explicit. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="snapshot">Original settings snapshot whose values are restored.</param>
     private void RestoreSettings(SettingsSnapshot snapshot)
     {
         _limiterRatePercent = snapshot.LimiterRatePercent;
         _limiterEnabled = snapshot.LimiterEnabled;
-        _selectedMachineProfile = MachineProfiles.FirstOrDefault(profile => profile.Id == snapshot.MachineProfileId) ?? MachineProfiles[0];
+        _selectedMachineProfile = MachineProfiles.FirstOrDefault(profile => string.Equals(profile.Id, snapshot.MachineProfileId, StringComparison.Ordinal)) ?? MachineProfiles[0];
         _selectedRenderer = snapshot.Renderer;
         _selectedDisplayScale = snapshot.DisplayScale;
         _selectedCropMode = snapshot.CropMode;
@@ -1853,39 +1852,39 @@ public sealed class AttachPanelViewModel : ObservableObject
             }
         }
     }
-}
 
-public sealed record MachineProfileOption(string Id, string DisplayName, string StatusText, bool IsPlaceholder);
-
-internal sealed record SettingsSnapshot(
-    double LimiterRatePercent,
-    bool LimiterEnabled,
-    string MachineProfileId,
-    string Renderer,
-    string DisplayScale,
-    string CropMode,
-    string AspectMode,
-    string Palette,
-    string AudioMode,
-    string InputMode,
-    string PrimaryJoystickPort,
-    bool SwapJoystickPorts,
-    string ResourceMode,
-    string PacingStrategy);
-
-public enum SidebarTab
-{
-    Peripherals,
-    Settings,
-    Monitor,
-    History,
-
-    /// <summary>PLAN-ROMM-001: the RomM game library tab.</summary>
-    Library,
-
-    /// <summary>PLAN-ROMM-001: the RomM list-management tab.</summary>
-    Lists,
-
-    /// <summary>PLAN-ROMM-001: the CSDb discovery tab.</summary>
-    CsdbDiscovery,
+    /// <summary>Publish the original ordered notifications after applying the host settings fields.</summary>
+    /// <remarks>2026-12-12, FR-CFG-001/ac-05: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    private void NotifyAppliedSettingsChanges()
+    {
+        OnPropertyChanged(nameof(LimiterRatePercent));
+        OnPropertyChanged(nameof(LimiterEnabled));
+        OnPropertyChanged(nameof(IsWarpMode)); // derived from LimiterEnabled; keep the Warp toggle in sync
+        OnPropertyChanged(nameof(SpeedCycleLabel));
+        OnPropertyChanged(nameof(SelectedMachineProfile));
+        OnPropertyChanged(nameof(SelectedRenderer));
+        OnPropertyChanged(nameof(SelectedDisplayScale));
+        OnPropertyChanged(nameof(SelectedPalette));
+        OnPropertyChanged(nameof(SelectedCropMode));
+        OnPropertyChanged(nameof(SelectedAspectMode));
+        OnPropertyChanged(nameof(SelectedAudioMode));
+        OnPropertyChanged(nameof(SelectedInputMode));
+        OnPropertyChanged(nameof(SelectedPrimaryJoystickPort));
+        OnPropertyChanged(nameof(SwapJoystickPorts));
+        OnPropertyChanged(nameof(SelectedResourceMode));
+        OnPropertyChanged(nameof(SelectedPacingStrategy));
+        OnPropertyChanged(nameof(IsVic20Selected));
+        OnPropertyChanged(nameof(SelectedVic20MemoryPreset));
+        OnPropertyChanged(nameof(Vic20Blk0));
+        OnPropertyChanged(nameof(Vic20Blk1));
+        OnPropertyChanged(nameof(Vic20Blk2));
+        OnPropertyChanged(nameof(Vic20Blk3));
+        OnPropertyChanged(nameof(Vic20Blk5));
+        OnPropertyChanged(nameof(FileSystemIecRootPath));
+        OnPropertyChanged(nameof(FileSystemIecUnit));
+        OnPropertyChanged(nameof(SelectedExpansionCartKind));
+        OnPropertyChanged(nameof(ExpansionCartWriteBack));
+        OnPropertyChanged(nameof(SelectedExpansionCartPreset));
+        OnPropertyChanged(nameof(ExpansionCartPresets));
+    }
 }

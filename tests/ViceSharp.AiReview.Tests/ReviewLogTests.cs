@@ -9,6 +9,7 @@ namespace ViceSharp.AiReview.Tests;
 /// the response. They write to a temp directory so the default test gate never
 /// touches docs/reviews.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class ReviewLogTests
 {
     [Fact]
@@ -67,7 +68,7 @@ public sealed class ReviewLogTests
     }
 
     private static string NewTempDir() =>
-        Path.Combine(Path.GetTempPath(), "vice-aireview-" + Guid.NewGuid().ToString("N"));
+        Path.Combine(Path.GetTempPath(), "vice-aireview-" + Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture));
 
     private static void CleanupTempDir(string dir)
     {

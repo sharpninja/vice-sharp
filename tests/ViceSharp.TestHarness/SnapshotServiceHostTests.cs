@@ -21,6 +21,8 @@ using Xunit;
 /// <see cref="MinimalHostArchitectureDescriptor"/> so the tests do not
 /// require C64 ROM assets on disk and can run in any worktree.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-01, FR-HOST-005/ac-02, FR-HOST-005/ac-05, FR-SNP-001/ac-1, FR-SNP-001/ac-2, FR-SNP-002/ac-1, FR-SNP-002/ac-2, TEST-HOST-001, TEST-SNP-001. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class SnapshotServiceHostTests
 {
     /// <summary>
@@ -30,6 +32,8 @@ public sealed class SnapshotServiceHostTests
     /// Acceptance: The RPC returns the standard missing-session NotFound
     /// status (carrying the unknown session id) and no snapshot payload.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-01, FR-HOST-005/ac-02, TEST-HOST-001. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task CaptureSnapshotAsync_MissingSession_ReturnsMissingSessionStatus()
     {
@@ -53,6 +57,8 @@ public sealed class SnapshotServiceHostTests
     /// status and no emulator status payload, without touching any
     /// machine.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-01, FR-HOST-005/ac-02, TEST-HOST-001. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task RestoreSnapshotAsync_MissingSession_ReturnsMissingSessionStatus()
     {
@@ -83,6 +89,8 @@ public sealed class SnapshotServiceHostTests
     /// machine's current cycle, and exposes a non-empty payload sized
     /// for the 16-byte header plus a full 64K memory image.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-01, FR-HOST-005/ac-02, TEST-HOST-001. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task CaptureSnapshotAsync_ValidSession_ReturnsOkWithNonEmptyPayload()
     {
@@ -115,6 +123,8 @@ public sealed class SnapshotServiceHostTests
     /// the captured value, RestoreSnapshot returns Ok, and the returned
     /// <see cref="EmulatorStatusDto"/> reflects the restored session.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-SNP-001/ac-1, FR-SNP-001/ac-2, FR-SNP-002/ac-1, FR-SNP-002/ac-2, TEST-SNP-001. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task CaptureThenRestore_RoundTripsCpuRegistersAndRam()
     {
@@ -173,6 +183,9 @@ public sealed class SnapshotServiceHostTests
     /// <see cref="OperationCanceledException"/> (matching the
     /// <c>ThrowIfCancellationRequested</c> contract).
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-05. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task CaptureSnapshotAsync_CancelledToken_Throws()
     {
@@ -185,9 +198,9 @@ public sealed class SnapshotServiceHostTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            await snapshotService.CaptureSnapshotAsync(
+            await (snapshotService.CaptureSnapshotAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token)).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -201,6 +214,9 @@ public sealed class SnapshotServiceHostTests
     /// <see cref="OperationCanceledException"/> before any session
     /// lookup or snapshot deserialisation occurs.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-05. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task RestoreSnapshotAsync_CancelledToken_Throws()
     {
@@ -218,9 +234,9 @@ public sealed class SnapshotServiceHostTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            await snapshotService.RestoreSnapshotAsync(
+            await (snapshotService.RestoreSnapshotAsync(
                 new RestoreSnapshotRequest(session.SessionId, snapshotDto),
-                cts.Token));
+                cts.Token)).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -235,6 +251,8 @@ public sealed class SnapshotServiceHostTests
     /// status payload is returned. The session's machine state must be
     /// unchanged after the failed call.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the minimal-host runtime-snapshot service seam: register/RAM payloads, roundtrip, missing sessions, cancellation and rejection before mutation. Current effective canonical context: FR-HOST-005/ac-02, FR-SNP-002/ac-8. Scope: The fixture uses MinimalHostArchitectureDescriptor and runtime-snapshot.v1. Register/RAM unit assertions are partial support, not native VSF/default-format/import routing, chip/pipeline/Color-RAM continuation or complete FR-SNP-005 acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task RestoreSnapshotAsync_UnknownFormat_ReturnsInvalidArgument()
     {

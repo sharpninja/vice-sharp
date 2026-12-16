@@ -31,6 +31,7 @@ using Xunit;
 /// TEST-XBOXCI-001.
 /// </para>
 /// </summary>
+/// <remarks>2026-12-12: TEST-XBOXCI-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxNukeConfigTests
 {
@@ -97,6 +98,9 @@ public sealed class XboxNukeConfigTests
     /// uninstall section that names <c>WinAppDeployCmd uninstall</c> and the redeploy
     /// of the prior known-good MSIX.
     /// </summary>
+    /// <remarks>2026-12-12: TEST-XBOXCI-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "OnConsoleRunbook_DocumentsRollbackUninstallAndRedeploy: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     [Fact]
     public void OnConsoleRunbook_DocumentsRollbackUninstallAndRedeploy()
     {

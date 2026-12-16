@@ -46,6 +46,7 @@ using ViceSharp.Abstractions;
 /// contract (TR-MVVM-001).
 /// </para>
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: TR-MVVM-001/ac-3. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class VirtualKeyboardViewModel
 {
     private readonly IMachineKeyboardInput _keyboard;
@@ -112,7 +113,7 @@ public sealed class VirtualKeyboardViewModel
 
     // FEAT-XKEYCAPMODEL-001: the lone space-bar row is centred under the block, not left-aligned.
     private static bool IsSpaceRow(IReadOnlyList<VirtualKeyEntry> row) =>
-        row.Count == 1 && row[0].KeyName == "Space";
+        row.Count == 1 && string.Equals(row[0].KeyName, "Space", StringComparison.Ordinal);
 
     /// <summary>The layout tiles flattened in row-major order; the index space of
     /// <see cref="SelectedIndex"/>.</summary>

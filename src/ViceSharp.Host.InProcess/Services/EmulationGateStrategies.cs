@@ -26,12 +26,18 @@ public static class EmulationGateStrategies
     }
 
     /// <summary>The gate display name for a stored id ("semaphore" -> "Semaphore", else "VICE").</summary>
+        /// <param name="strategy">The stored or display strategy name.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: TR-PACESEL-STRAT-001/ac-1. Make the existing ordinal comparison explicit and preserve the current VICE default.</remarks>
     public static string DisplayName(string? strategy)
-        => Normalize(strategy) == Vice ? "VICE" : "Semaphore";
+        => string.Equals(Normalize(strategy), Vice, StringComparison.Ordinal) ? "VICE" : "Semaphore";
 
     /// <summary>Build the gate for a strategy id (unknown/null -> VICE).</summary>
+        /// <param name="strategy">The stored or display strategy name.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: TR-PACESEL-STRAT-001/ac-1. Make the existing ordinal comparison explicit and preserve gate selection and current default.</remarks>
     public static IEmulationGate CreateGate(string? strategy)
-        => Normalize(strategy) == Vice
+        => string.Equals(Normalize(strategy), Vice, StringComparison.Ordinal)
             ? new ViceEmulationGate()
             : new SemaphoreEmulationGate();
 }

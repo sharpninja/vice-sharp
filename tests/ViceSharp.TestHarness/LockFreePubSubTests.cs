@@ -19,6 +19,7 @@ using Xunit;
 /// concurrent stress workload to confirm slot mutation maintains
 /// invariants under contention.
 /// </summary>
+/// <remarks>2026-12-12. Explicit Sequential layout matches the retained IrqSignal compiled metadata. The earlier source reference TR-PUBSUB-PERFORMANCE is absent from the live effective requirement set; no replacement ID, criterion or acceptance is invented. Test assertions and topic order remain unchanged.</remarks>
 public sealed class LockFreePubSubTests
 {
     /// <summary>
@@ -630,5 +631,6 @@ public sealed class LockFreePubSubTests
         Assert.Equal(new[] { 1, 2, 3 }, order);
     }
 
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct IrqSignal(byte Source, byte Asserted, ulong Cycle);
 }

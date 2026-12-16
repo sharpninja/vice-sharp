@@ -16,56 +16,9 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// observable as resume followed by load,-1. The real functions are called exactly once and their results returned
 /// unchanged. TR-VSFLOCKSTEP-RESUME-001 AC1; FR-VICE-001 AC2/AC4.
 /// </summary>
-public sealed class SnapshotObserverContractTests
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+public sealed partial class SnapshotObserverContractTests
 {
-    /// <summary>Raw register copy as the glue reads it from maincpu_regs: p without the zero and sign bits, n holding the sign in bit 7, z being zero when the zero flag is set.</summary>
-    public sealed record Registers(ulong Clock, byte A, byte X, byte Y, byte Sp, ushort Pc, byte P, byte N, byte Z);
-    public sealed record Scenario(int ReadResult, Registers Registers, int LoadResult, string Drives);
-    public sealed record TraceResult(int ExitCode, string[] Lines);
-    public sealed record Fixture(Scenario Scenario, string[] Expected);
-
-    public interface ISnapshotObserverProbe
-    {
-        TraceResult Run(Scenario scenario);
-    }
-
-    /// <summary>The pinned recomposition, written once here as the expected value, never read from the unit under test.</summary>
-    public static byte Status(byte p, byte n, byte z) => (byte)(p | (n & 0x80) | 0x20 | (z == 0 ? 0x02 : 0));
-
-    private static string Resume(Registers r) =>
-        string.Create(CultureInfo.InvariantCulture, $"VICE_SNAP,resume,{r.Clock},{r.A},{r.X},{r.Y},{r.Sp},{r.Pc},{Status(r.P, r.N, r.Z)}");
-
-    private static readonly Registers Approved = new(109163946, 0x11, 0x22, 0x33, 0xF8, 22377, 0x20, 0x80, 1);
-    private const string ApprovedDrives = "1541,0,none,1541,1,none,1541,1,none,1541,1,none";
-
-    public static Fixture GetFixture(string name) => name switch
-    {
-        // The approved fixture's register file: P $A0 = p 0x20 with the sign set and the zero flag clear (z 1).
-        "approved" => new(new(0, Approved, 0, ApprovedDrives),
-            [Resume(Approved), "VICE_SNAP,load,0", "VICE_SNAP,drives," + ApprovedDrives, "ret,0,0"]),
-        "zero-flag-set" => new(new(0, Approved with { P = 0x00, N = 0x00, Z = 0 }, 0, ApprovedDrives),
-            [Resume(Approved with { P = 0x00, N = 0x00, Z = 0 }), "VICE_SNAP,load,0", "VICE_SNAP,drives," + ApprovedDrives, "ret,0,0"]),
-        "all-flags" => new(new(0, Approved with { P = 0x7D, N = 0xFF, Z = 0 }, 0, ApprovedDrives),
-            [Resume(Approved with { P = 0x7D, N = 0xFF, Z = 0 }), "VICE_SNAP,load,0", "VICE_SNAP,drives," + ApprovedDrives, "ret,0,0"]),
-        "wide" => new(new(0, new(ulong.MaxValue, 255, 255, 255, 255, 65535, 0x7D, 0x80, 0), 0, "0,0,none,0,0,none,0,0,none,0,0,none"),
-            [Resume(new(ulong.MaxValue, 255, 255, 255, 255, 65535, 0x7D, 0x80, 0)), "VICE_SNAP,load,0", "VICE_SNAP,drives,0,0,none,0,0,none,0,0,none,0,0,none", "ret,0,0"]),
-        "cpu-read-fails" => new(new(-1, Approved, -1, ApprovedDrives),
-            ["VICE_SNAP,resume-fail,-1", "VICE_SNAP,load,-1", "ret,-1,-1"]),
-        "later-module-fails" => new(new(0, Approved, -1, ApprovedDrives),
-            [Resume(Approved), "VICE_SNAP,load,-1", "ret,0,-1"]),
-        _ => throw new ArgumentOutOfRangeException(nameof(name))
-    };
-
-    public static readonly string[] FixtureNames = ["approved", "zero-flag-set", "all-flags", "wide", "cpu-read-fails", "later-module-fails"];
-
-    internal static void AssertProbe(ISnapshotObserverProbe probe, string name)
-    {
-        var fixture = GetFixture(name);
-        var actual = probe.Run(fixture.Scenario);
-        Assert.NotNull(actual);
-        Assert.Equal(0, actual.ExitCode);
-        Assert.Equal(fixture.Expected, actual.Lines);
-    }
 
     [Theory]
     [InlineData(0x20, 0x80, 1, 0xA0)]

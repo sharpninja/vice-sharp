@@ -11,13 +11,12 @@ using Xunit;
 /// Use case: MOS 6526 CIA control register bit 4 (FORCE_LOAD) is the
 /// "strobe" that demos use to retrigger timer countdown without
 /// disturbing the rest of the control register. Writing CRA bit 4 = 1
-/// reloads Timer A counter from its latch immediately; writing CRB
-/// bit 4 = 1 does the same for Timer B. Bit 4 is one-shot: the next
-/// read of CRA / CRB shows bit 4 = 0 (auto-cleared after the load
-/// fires). Force-load works regardless of whether the timer is
+/// schedules Timer A to reload from its latch after two CIA clocks.
+/// CRB bit 4 does the same for Timer B. Bit 4 reads clear. Force-load
+/// works regardless of whether the timer is
 /// currently running or stopped, and does not disturb other CRA / CRB
 /// bits (run, TOD source, output mode, etc.).
-/// Acceptance: each test below pins one facet of FORCE_LOAD: immediate
+/// 2026-11-26, FR-CIA-001 ac-07. The tests cover delayed
 /// reload, auto-clear of bit 4, stopped-timer load, Timer B path, and
 /// preservation of unrelated CRA / CRB bits.
 /// </summary>

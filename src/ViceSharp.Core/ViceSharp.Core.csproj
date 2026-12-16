@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ViceSharp.Abstractions\ViceSharp.Abstractions.csproj" />
     <ProjectReference Include="..\ViceSharp.Chips\ViceSharp.Chips.csproj" />
+    <ProjectReference Include="../ViceSharp.Peripherals.C64/ViceSharp.Peripherals.C64.csproj" />
     <ProjectReference Include="..\ViceSharp.RomFetch\ViceSharp.RomFetch.csproj" />
   </ItemGroup>
 
@@ -17,6 +18,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ViceSharp.TestHarness" />
+    <!-- 2026-12-12: Keep scripted production-factory resource bindings in the separate integration project. -->
+    <InternalsVisibleTo Include="ViceSharp.Host.IntegrationTests" />
+    <!-- 2026-11-26, TR-DET-001 ac-vice-random-stream. Share the v4 continuation codec. -->
+    <InternalsVisibleTo Include="ViceSharp.Host.InProcess" />
   </ItemGroup>
 
   <PropertyGroup>

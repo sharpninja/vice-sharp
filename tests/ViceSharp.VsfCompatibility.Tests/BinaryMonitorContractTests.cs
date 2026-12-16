@@ -10,6 +10,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// monitor_binary.c:887-915 (undump) and monitor_binary_error (type zero).
 /// These mocks validate assertions, not native behavior.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class BinaryMonitorContractTests
 {
     public interface IProtocol
@@ -74,7 +75,7 @@ public sealed class BinaryMonitorContractTests
     public void Reader_mock_rejects_null_stream()
     {
         var correct = Substitute.For<IProtocol>();
-        correct.Read(null!).Returns(_ => throw new ArgumentNullException("source"));
+        correct.Read(null!).Returns(call => RejectScriptedNullSource(call.ArgAt<Stream?>(0)));
         AssertNullStream(correct);
         var wrong = Substitute.For<IProtocol>();
         wrong.Read(null!).Returns(new ObservedResponse(0x41, 0, 1, []));
@@ -117,8 +118,10 @@ public sealed class BinaryMonitorContractTests
     public void Encoder_mock_rejections_discriminate_accepting_and_wrong_exception_mocks(string name)
     {
         var good = Substitute.For<IProtocol>();
-        good.Encode(Arg.Any<uint>(), Arg.Any<byte>(), Arg.Any<byte[]>()).Returns(_ =>
-            throw (name == "null-body" ? new ArgumentNullException("body") : new ArgumentOutOfRangeException(name)));
+        good.Encode(Arg.Any<uint>(), Arg.Any<byte>(), Arg.Any<byte[]>()).Returns(call =>
+            string.Equals(name, "null-body", global::System.StringComparison.Ordinal)
+                ? RejectScriptedNullBody(call.ArgAt<byte[]?>(2))
+                : throw new ArgumentOutOfRangeException(name));
         AssertEncodeRejected(good, name);
         var accepting = Substitute.For<IProtocol>();
         accepting.Encode(Arg.Any<uint>(), Arg.Any<byte>(), Arg.Any<byte[]>()).Returns(Array.Empty<byte>());
@@ -132,7 +135,7 @@ public sealed class BinaryMonitorContractTests
     [MemberData(nameof(ReadCases))]
     public void Reader_mocks_discriminate_all_fields_and_frame_consumption(string name, int fragment)
     {
-        var fixture = GoodFixtures().Single(f => f.Name == name);
+        var fixture = GoodFixtures().Single(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal));
         var correct = ReaderMock(fixture, fixture.Expected, fixture.Frame.Length);
         AssertRead(correct, fixture, fragment);
         var wrongResponses = new[]
@@ -153,7 +156,7 @@ public sealed class BinaryMonitorContractTests
     [MemberData(nameof(RejectedCases))]
     public void Rejected_frame_assertions_detect_false_success_wrong_error_and_overread(string name)
     {
-        var fixture = BadFixtures().Single(f => f.Name == name);
+        var fixture = BadFixtures().Single(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal));
         AssertRejected(RejectingMock(fixture, fixture.ExceptionType, fixture.Consumed), fixture);
         var accepting = Substitute.For<IProtocol>();
         accepting.Read(Arg.Any<Stream>()).Returns(new ObservedResponse(0x42, 0, 0x12345678, [0x69, 0x57]));
@@ -190,9 +193,9 @@ public sealed class BinaryMonitorContractTests
 
     internal static void AssertEncodeRejected(IProtocol protocol, string name)
     {
-        var requestId = name == "reserved-id" ? uint.MaxValue : 1u;
-        var input = name == "null-body" ? null! : name == "oversize-body" ? new byte[BodyLimit + 1] : DumpBody.ToArray();
-        if (name == "null-body") Assert.Throws<ArgumentNullException>(() => protocol.Encode(requestId, 0x42, input));
+        var requestId = string.Equals(name, "reserved-id", global::System.StringComparison.Ordinal) ? uint.MaxValue : 1u;
+        var input = string.Equals(name, "null-body", global::System.StringComparison.Ordinal) ? null! : string.Equals(name, "oversize-body", global::System.StringComparison.Ordinal) ? new byte[BodyLimit + 1] : DumpBody.ToArray();
+        if (string.Equals(name, "null-body", global::System.StringComparison.Ordinal)) Assert.Throws<ArgumentNullException>(() => protocol.Encode(requestId, 0x42, input));
         else Assert.Throws<ArgumentOutOfRangeException>(() => protocol.Encode(requestId, 0x42, input));
     }
 
@@ -319,4 +322,24 @@ public sealed class BinaryMonitorContractTests
         public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(fragment, count));
         public override int Read(Span<byte> buffer) => base.Read(buffer[..Math.Min(fragment, buffer.Length)]);
     }
+
+    /// <summary>
+    /// 2026-12-12, FR-VICE-001 AC4, TR-VICE-ORACLE-001 AC3/AC5, TEST-VICE-001 AC4:
+    /// preserve the scripted reader rejection while forwarding its actual source argument.
+    /// </summary>
+    /// <param name="source">The source supplied to the negative mock.</param>
+    /// <returns>Never returns for this scripted rejection.</returns>
+    /// <exception cref="ArgumentNullException">Always, with the existing source parameter payload.</exception>
+    private static ObservedResponse RejectScriptedNullSource(Stream? source)
+        => throw new ArgumentNullException(nameof(source));
+
+    /// <summary>
+    /// 2026-12-12, FR-VICE-001 AC4, TR-VICE-ORACLE-001 AC3/AC5, TEST-VICE-001 AC4:
+    /// preserve the scripted encoder rejection while forwarding its actual body argument.
+    /// </summary>
+    /// <param name="body">The body supplied to the negative mock.</param>
+    /// <returns>Never returns for this scripted rejection.</returns>
+    /// <exception cref="ArgumentNullException">Always, with the existing body parameter payload.</exception>
+    private static byte[] RejectScriptedNullBody(byte[]? body)
+        => throw new ArgumentNullException(nameof(body));
 }

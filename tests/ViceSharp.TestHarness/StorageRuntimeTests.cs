@@ -179,22 +179,24 @@ public sealed class StorageRuntimeTests
 
     /// <summary>
     /// FR: FR-TAP-002, FR: FR-TAP-003, TR: TR-CYCLE-001.
-    /// Use case: A v0 TAP image uses a 0-byte overflow marker followed
-    /// by a 24-bit cycle count for long pulses; the pulse reader must
-    /// decode it correctly.
-    /// Acceptance: First pulse returns 8000 cycles (matching the 24-bit
-    /// little-endian value $001F40), then end-of-tape.
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-zero-gap.
+    /// Use case: Read the v0 byte stream through the native gap rules.
+    /// Acceptance: Each zero byte takes the default 2500 cycles and
+    /// consumes one byte. The intervening bytes produce 512 and 248 cycles.
     /// </summary>
     [Fact]
-    public void Tap_V0_OverflowPulse_Reads_ThreeByteCycleCount()
+    public void Tap_V0_ZeroConsumesOneByteAndUsesDefaultGap()
     {
         var tap = CreateTapImage(0, [0, 0x40, 0x1F, 0x00]);
 
         Assert.True(TapImage.TryAttach(tap, out var image));
 
         var reader = image!.CreatePulseReader();
-        Assert.True(reader.TryReadNextPulse(out var cycles));
-        Assert.Equal(8000, cycles);
+        foreach (int expected in new[] { 2500, 512, 248, 2500 })
+        {
+            Assert.True(reader.TryReadNextPulse(out var cycles));
+            Assert.Equal(expected, cycles);
+        }
         Assert.False(reader.TryReadNextPulse(out _));
     }
 

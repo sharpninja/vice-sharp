@@ -22,9 +22,3 @@ public interface IStatefulDevice
     /// <summary>Decode a previously captured state buffer into named fields for display.</summary>
     IReadOnlyList<ChipStateField> DecodeState(ReadOnlySpan<byte> state);
 }
-
-/// <summary>One named value in a decoded chip state (e.g. "$D012 RASTER" = 0x37).</summary>
-/// <param name="Name">Display name.</param>
-/// <param name="Value">The value.</param>
-/// <param name="Width">Hex width in bytes for formatting (1 = "XX", 2 = "XXXX").</param>
-public readonly record struct ChipStateField(string Name, int Value, int Width = 1);

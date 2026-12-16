@@ -6,6 +6,7 @@ namespace ViceSharp.TestHarness;
 /// <summary>
 /// Test-local convenience wrapper around the shared VICE native interop.
 /// </summary>
+/// <remarks>2026-12-12, FR-VIC-002 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public static class ViceNativeBridge
 {
     public static bool IsAvailable => ViceNative.IsAvailable;
@@ -183,20 +184,20 @@ public static class ViceNativeBridge
     }
 
     /// <summary>
-    /// BACKFILL-VIDEO-001 / TR-VIC-EDGE-001 (display-mode native visible-frame extension; full buffer support) / 
+    /// BACKFILL-VIDEO-001 / TR-VIC-EDGE-001 (display-mode native visible-frame extension; full buffer support) /
     /// TR-VIC-EDGE-002 / TR-VIC-EDGE-006 (open-border + display-mode depth) / FR-VIC-002 / FR-VIC-003 / FR-VIC-005 / FR-VIC-008 / TEST-VIC-001.
-    /// 
+    ///
     /// Test-only contract surface for native visible-frame / full buffer copy validation of display-mode effects
     /// (e.g. invalid ECM COL_NONE black pixels + preserved priority bits per VICE draw logic; full canvas incl. borders
     /// for open-border cases).
-    /// 
+    ///
     /// VICE sources (from explore subagent report ID 019e6acc-29b8-77f1-a9cc-56499af366f9 + TR-VIC-EDGE-001/002/006):
     /// native/vice/vice/src/viciisc/vicii-draw-cycle.c:41 (COL_NONE), :133-141 (invalid vmode table rows all COL_NONE),
     /// :196-224 (pixel_pri = px &amp; 0x2 independent of cc; pri_buffer always written), :401-428 (pri_buffer consumed
     /// for sprite priority decision + sprite-bg collisions).
     /// Additional: vicii-cycle.c (vicii_raster_draw_handler + per-cycle pixel draw at raster cycles into line/raster buffers);
     /// viciitypes.h (vicii_t raster + VICII_SCREEN_* + draw buffers); VideoRenderer.cs (ScreenWidth=384 / ScreenHeight=272 full frame buffer target).
-    /// 
+    ///
     /// Use case / acceptance (BDP mocks-first):
     /// - Caller supplies pre-sized buffer (320x200 for checkpoint or 384x272 for full visible frame incl. borders).
     /// - Method detects size, returns actual w/h (320x200 or 384x272), fills BGRA from native vicii raster/line buffers (real path)
@@ -205,7 +206,7 @@ public static class ViceNativeBridge
     /// - 320x200 calls remain compatible (checkpoint parity); larger buffer selects full canvas copy path (leveraging existing vice-shim / vicii state beyond 320x200 snapshot).
     /// - Mock/stub path (Zero) enables full contract + expectation validation before real shim buffer copy from raster.
     /// - No impact on lockstep or prod paths (test harness surface only).
-    /// 
+    ///
     /// Byrd: Extended for the full buffer copy slice. Mocks/stubs (size-aware mock fill + simulator) validated green first.
     /// Requirements + VICE evidence (vicii-draw-cycle.c lines + raster buffers) + VideoRenderer consts drive the surface + tests.
     /// </summary>
@@ -264,46 +265,20 @@ public static class ViceNativeBridge
             return res != 0;
         }
 
-        // Mock/stub (validated green prior to real full shim wiring per BDP)
-        // Size-aware: for full buffer use simulator-derived expectations (COL_NONE black gfx + sentinel); for checkpoint prior behavior.
-        Array.Clear(bgraBuffer, 0, Math.Min(required, bgraBuffer.Length));
-        if (bgraBuffer.Length >= 4)
-        {
-            bgraBuffer[0] = 0xCC;
-            bgraBuffer[1] = 0xCC;
-            bgraBuffer[2] = 0xCC;
-            bgraBuffer[3] = 0xFF;
-        }
-
-        // For full buffer mock path (tests-first enabling), mark a representative gfx sample black (COL_NONE parity with simulator).
-        if (width == FullW && height == FullH && bgraBuffer.Length >= fullRequired)
-        {
-            // Simple full-canvas mock fill for invalid ECM display (gfx region black per VICE :133-141; borders 0 for checkpoint).
-            // Real path in shim will use vicii raster buffers for authentic.
-            int sampleGfx = (100 * FullW + 160) * 4;
-            if (sampleGfx + 3 < fullRequired)
-            {
-                bgraBuffer[sampleGfx + 0] = 0;
-                bgraBuffer[sampleGfx + 1] = 0;
-                bgraBuffer[sampleGfx + 2] = 0;
-                bgraBuffer[sampleGfx + 3] = 0xFF;
-            }
-        }
-
-        return true;
+        return FillMockVisibleFrame(bgraBuffer, required, width, height, FullW, FullH, fullRequired);
     }
 
     /// <summary>
     /// BACKFILL-VIDEO-001 / TR-VIC-EDGE-001 (line pixel+pri snapshot surface reinforcement of the ECM family, final visible-frame/checkpoint) / FR-VIC-002 / FR-VIC-003 / FR-VIC-005 / FR-VIC-008 / TEST-VIC-001.
-    /// 
+    ///
     /// New test contract surface for native line pixel+pri snapshot at raster/draw boundaries (checkpointed pri_buffer / graphics state).
     /// Enables authentic native pri values at a raster line to be compared against InvalidEcmNativeSimulator expectations (COL_NONE black visible pixels + hidden pri bit preservation per VICE draw logic for invalid ECM combos).
-    /// 
+    ///
     /// VICE sources (explore subagent report ID 019e6acc-29b8-77f1-a9cc-56499af366f9 + the simulator validation work for TR-VIC-EDGE-001):
     /// native/vice/vice/src/viciisc/vicii-draw-cycle.c:41 (COL_NONE), :133-141 (colors[] table routes the three invalid (ECM=1 + BMM or MCM) combos entirely to COL_NONE rows),
     /// :196 (pixel_pri = (px &amp; 0x2) unconditional from gbuf data), :197-203 (cc = colors[vmode | px]; COL_NONE forces cc=0 visible black but does not affect pri),
     /// :224 (pri_buffer[i] = pixel_pri stored for every pixel), :401-428 (draw_sprites consumes pri_buffer[i] for priority decision and if (pixel_pri) sprite_background_collisions latch).
-    /// 
+    ///
     /// BDP (this tiny increment): Mocks/stubs (Zero machine path + simulator-derived pri pattern) written and validated green first (red for real native interop). Then minimal real wiring in shim + P/Invoke + bridge delegation.
     /// Requirements + precise VICE vicii-*.c line citations drive the surface and the extended fact assertions. No prod paths or lockstep touched. Minimal diff.
     /// </summary>
@@ -397,6 +372,7 @@ public static class ViceNativeBridge
         public byte IdleState;
     }
 
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     public struct ViceCiaState
     {
         public byte PortA;
@@ -431,6 +407,7 @@ public static class ViceNativeBridge
         public uint FilterState;
     }
 
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     public struct ViceInterruptState
     {
         public byte IrqAsserted;
@@ -438,5 +415,39 @@ public static class ViceNativeBridge
         public byte GlobalPending;
         public byte IrqSourceCount;
         public byte NmiSourceCount;
+    }
+
+    /// <summary>2026-12-12, FR-VIC-002 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static bool FillMockVisibleFrame(byte[] bgraBuffer, int required, int width, int height, int FullW, int FullH, int fullRequired)
+    {
+
+        // Mock/stub (validated green prior to real full shim wiring per BDP)
+        // Size-aware: for full buffer use simulator-derived expectations (COL_NONE black gfx + sentinel); for checkpoint prior behavior.
+        Array.Clear(bgraBuffer, 0, Math.Min(required, bgraBuffer.Length));
+        if (bgraBuffer.Length >= 4)
+        {
+            bgraBuffer[0] = 0xCC;
+            bgraBuffer[1] = 0xCC;
+            bgraBuffer[2] = 0xCC;
+            bgraBuffer[3] = 0xFF;
+        }
+
+        // For full buffer mock path (tests-first enabling), mark a representative gfx sample black (COL_NONE parity with simulator).
+        if (width == FullW && height == FullH && bgraBuffer.Length >= fullRequired)
+        {
+            // Simple full-canvas mock fill for invalid ECM display (gfx region black per VICE :133-141; borders 0 for checkpoint).
+            // Real path in shim will use vicii raster buffers for authentic.
+            int sampleGfx = (100 * FullW + 160) * 4;
+            if (sampleGfx + 3 < fullRequired)
+            {
+                bgraBuffer[sampleGfx + 0] = 0;
+                bgraBuffer[sampleGfx + 1] = 0;
+                bgraBuffer[sampleGfx + 2] = 0;
+                bgraBuffer[sampleGfx + 3] = 0xFF;
+            }
+        }
+
+        return true;
+
     }
 }

@@ -35,6 +35,7 @@ public sealed class GrpcContractTests
     /// Acceptance: the generated service descriptor exists with the host-info,
     /// session-list, current-session, snapshot, and streaming snapshot RPCs.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void DiagnosticsServiceDescriptor_IsGeneratedWithDiscoveryRpcSurface()
     {
@@ -50,11 +51,11 @@ public sealed class GrpcContractTests
             .Select(method => method.GetType().GetProperty("Name")?.GetValue(method)?.ToString())
             .ToArray();
 
-        Assert.Contains("GetHostInfo", methods);
-        Assert.Contains("ListSessions", methods);
-        Assert.Contains("GetCurrentSession", methods);
-        Assert.Contains("GetPerformanceSnapshot", methods);
-        Assert.Contains("WatchPerformance", methods);
+        Assert.Contains("GetHostInfo", methods, StringComparer.Ordinal);
+        Assert.Contains("ListSessions", methods, StringComparer.Ordinal);
+        Assert.Contains("GetCurrentSession", methods, StringComparer.Ordinal);
+        Assert.Contains("GetPerformanceSnapshot", methods, StringComparer.Ordinal);
+        Assert.Contains("WatchPerformance", methods, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -104,30 +105,7 @@ public sealed class GrpcContractTests
         Assert.Contains("scale", proto);
         Assert.Contains("crop_mode", proto);
         Assert.Contains("aspect_mode", proto);
-        Assert.Contains("mode", proto);
-        Assert.Contains("audio", proto);
-        Assert.Contains("resources", proto);
-        Assert.Contains("is_enabled", proto);
-        Assert.Contains("INPUT_PORT_PRIMARY_JOYSTICK", proto);
-        Assert.Contains("rpc ReadRegisters", proto);
-        Assert.Contains("MonitorRegistersResponse", proto);
-        Assert.Contains("rpc Disassemble", proto);
-        Assert.Contains("MonitorDisassemblyRequest", proto);
-        Assert.Contains("MonitorDisassemblyLineDto", proto);
-        Assert.Contains("instruction_bytes", proto);
-        Assert.Contains("rpc ListBreakpoints", proto);
-        Assert.Contains("rpc AddBreakpoint", proto);
-        Assert.Contains("rpc RemoveBreakpoint", proto);
-        Assert.Contains("MonitorBreakpointRequest", proto);
-        Assert.Contains("MonitorBreakpointsResponse", proto);
-        Assert.Contains("rpc ReadMemory", proto);
-        Assert.Contains("rpc WriteMemory", proto);
-        Assert.Contains("MonitorReadMemoryRequest", proto);
-        Assert.Contains("MonitorMemoryWriteResponse", proto);
-        Assert.Contains("capture_microphone", proto);
-        Assert.Contains("microphone_device", proto);
-        Assert.Contains("microphone_input_format", proto);
-        Assert.Contains("supports_microphone", proto);
+        AssertMonitorAndCaptureProtoFields(proto);
     }
 
     /// <summary>
@@ -168,5 +146,36 @@ public sealed class GrpcContractTests
 
             return directory.FullName;
         }
+    }
+
+    /// <summary>Checks the unchanged ordered protocol field and RPC name assertions.</summary>
+    /// <remarks>2026-12-12: FR-HOST-001/ac-05. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="proto">Original proto value, reference or alias supplied at the unchanged execution point.</param>
+    private static void AssertMonitorAndCaptureProtoFields(string proto)
+    {
+        Assert.Contains("mode", proto);
+        Assert.Contains("audio", proto);
+        Assert.Contains("resources", proto);
+        Assert.Contains("is_enabled", proto);
+        Assert.Contains("INPUT_PORT_PRIMARY_JOYSTICK", proto);
+        Assert.Contains("rpc ReadRegisters", proto);
+        Assert.Contains("MonitorRegistersResponse", proto);
+        Assert.Contains("rpc Disassemble", proto);
+        Assert.Contains("MonitorDisassemblyRequest", proto);
+        Assert.Contains("MonitorDisassemblyLineDto", proto);
+        Assert.Contains("instruction_bytes", proto);
+        Assert.Contains("rpc ListBreakpoints", proto);
+        Assert.Contains("rpc AddBreakpoint", proto);
+        Assert.Contains("rpc RemoveBreakpoint", proto);
+        Assert.Contains("MonitorBreakpointRequest", proto);
+        Assert.Contains("MonitorBreakpointsResponse", proto);
+        Assert.Contains("rpc ReadMemory", proto);
+        Assert.Contains("rpc WriteMemory", proto);
+        Assert.Contains("MonitorReadMemoryRequest", proto);
+        Assert.Contains("MonitorMemoryWriteResponse", proto);
+        Assert.Contains("capture_microphone", proto);
+        Assert.Contains("microphone_device", proto);
+        Assert.Contains("microphone_input_format", proto);
+        Assert.Contains("supports_microphone", proto);
     }
 }

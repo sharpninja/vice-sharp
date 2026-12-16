@@ -8,6 +8,7 @@ namespace ViceSharp.Library.Tests.Csdb;
 /// FR-CSDB-001 (AC-CSDB-01/02/05). Use case: the discovery ViewModel searches CSDb, caps the ingest
 /// selection, and signals the library to refresh after ingest.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class CsdbDiscoveryViewModelTests
 {
@@ -64,29 +65,5 @@ public sealed class CsdbDiscoveryViewModelTests
         await vm.IngestAsync(new[] { new CsdbSelection(1, CsdbKind.Demo) }, force: false, ct);
 
         raised.Should().Be(1);
-    }
-}
-
-/// <summary>An in-memory <see cref="ICsdbGateway"/> that records ingest calls.</summary>
-internal sealed class FakeCsdbGateway : ICsdbGateway
-{
-    public List<CsdbHit> Hits { get; } = new();
-
-    public List<IReadOnlyList<CsdbSelection>> IngestCalls { get; } = new();
-
-    public Task<IReadOnlyList<CsdbHit>> SearchAsync(
-        string query,
-        IReadOnlyList<CsdbKind>? kinds,
-        int limit,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<CsdbHit>>(Hits.ToList());
-
-    public Task<CsdbIngestResult> IngestAndScanAsync(
-        IReadOnlyList<CsdbSelection> selections,
-        bool force,
-        CancellationToken cancellationToken = default)
-    {
-        IngestCalls.Add(selections);
-        return Task.FromResult(new CsdbIngestResult(selections.Count, 0, 0, Scanned: true));
     }
 }

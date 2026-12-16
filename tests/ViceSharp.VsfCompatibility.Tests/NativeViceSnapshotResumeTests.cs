@@ -16,6 +16,9 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// post-load record (N10: raw indices stay in the retained stream); the pinned cycle-limit exit (mainc64cpu.c 813 to
 /// 816: "cycle limit reached." then exit code 1) is reported as the trace terminal "VICE_EXIT,limit" with exit 0.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
+/// <remarks>2026-12-13, MEMORY-BESTPRACTICE-100 section 4: retain the existing documented requirement context, all assertion bodies and case inputs under separate integration compilation. No new requirement or acceptance claim.</remarks>
+[global::Xunit.Trait("Category", "Integration")]
 [Trait("Category", "VsfSlice1Real")]
 public sealed class NativeViceSnapshotResumeTests
 {
@@ -31,7 +34,15 @@ public sealed class NativeViceSnapshotResumeTests
 
     internal sealed class RealResumeProbe : IResumeProbe
     {
-        public string OutputDirectory { get; } = Path.Combine(VsfSlice1RealEvidence.RepoRoot, "artifacts", "native-snapshot-resume", DateTime.Now.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture));
+        /// <summary>
+        /// 2026-11-28, TEST-SNP-002. Keep raw traces under the cumulative
+        /// run's result directory when Nuke provides one. Give rapid starts
+        /// separate directories so their evidence cannot overwrite each other.
+        /// </summary>
+        public string OutputDirectory { get; } = Path.Combine(
+            Environment.GetEnvironmentVariable("VICESHARP_VSF_RESUME_OUTPUT")
+                ?? Path.Combine(VsfSlice1RealEvidence.RepoRoot, "artifacts", "native-snapshot-resume"),
+            $"{DateTime.Now.ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}");
         public string? NormalizedPath { get; private set; }
         public string? LastStderrPath { get; private set; }
         public CommandResult? LastResult { get; private set; }
@@ -41,6 +52,8 @@ public sealed class NativeViceSnapshotResumeTests
         /// <summary>
         /// 2026-11-23, PLAN-NATIVERESTORE-001 D5 and TR-VSFLOCKSTEP-RESUME-001 AC1. Keep the native
         /// cycle-limit record in a fresh per-run VICE log and select the snapshot's VIC-II model in stock VICE.
+        /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. On Linux use the captured
+        /// stdout log to avoid the pinned file logger's startup crash.
         /// </summary>
         public ResumeTrace Run(ResumeInput input, string fixturePath, bool normalize, string label)
         {
@@ -58,14 +71,18 @@ public sealed class NativeViceSnapshotResumeTests
             var budget = X64ScNativeLaunch.ComputeBudget(input.Clock, input.WindowCycles, input.PreludeCycles);
             var arguments = X64ScNativeLaunch.BuildArguments(NormalizedPath, precondition, budget.LimitCycles).ToList();
             arguments.Insert(0, "-default");
+            if (OperatingSystem.IsLinux())
+                arguments.InsertRange(arguments.IndexOf("+logcolorize") + 1, ["+logtofile", "-logtostdout"]);
             // The headless stock binary needs the dummy sound device and the data root (the same two options the
             // equivalence runner passes); inserted before -limitcycles so the precondition flags stay last (N05).
             var limitIndex = arguments.IndexOf("-limitcycles");
             LastStderrPath = Path.Combine(OutputDirectory, label + ".stderr");
-            var viceLogPath = $"{LastStderrPath}.{Guid.NewGuid():N}.vice.log";
+            var viceLogPath = OperatingSystem.IsLinux() ? null : $"{LastStderrPath}.{Guid.NewGuid():N}.vice.log";
             var vicii = X64ScNativeLaunch.ReadViciiModel(launchBytes).ToString(CultureInfo.InvariantCulture);
+            if (viceLogPath is not null)
+                arguments.InsertRange(limitIndex, ["-logfile", viceLogPath]);
             arguments.InsertRange(limitIndex, ["-sounddev", "dummy", "-directory", VsfSlice1RealEvidence.DataRoot,
-                "-logfile", viceLogPath, "-VICIImodel", vicii]);
+                "-VICIImodel", vicii]);
             // Permits cover the prelude up to the load plus everything after it up to the limit (the restored clock
             // can be far below the limit when the fixture was written early), plus a margin; never the limiting factor.
             var request = new CommandRequest(observer, arguments, Path.GetDirectoryName(observer)!, new Dictionary<string, string>(StringComparer.Ordinal), LastStderrPath, input.PreludeCycles + budget.LimitCycles + 100_000, 1_800_000)
@@ -118,6 +135,8 @@ public sealed class NativeViceSnapshotResumeTests
 
     /// <summary>
     /// TR-VSFLOCKSTEP-RESUME-001 AC1 (v1.2 external real input); PLAN-NATIVERESTORE-001 D5.
+    /// 2026-11-28, FR-VSFLOCKSTEP-001 fr-vsflockstep-001-ac-1 and fr-vsflockstep-001-ac-2,
+    /// TEST-VSFLOCKSTEP-001 test-vsflockstep-001-ac-1. Retain the native load and register evidence.
     /// Use case: the approved v1.2 fixture resumes on the pinned, unmodified x64sc through the observer wrappers.
     /// Acceptance: the resume record carries the fixture's MAINCPU clock and registers, load,0 follows it, the first
     /// gate after the load is the fixture clock plus one, the first CPU access reads at the fixture's PC, the whole
@@ -137,6 +156,7 @@ public sealed class NativeViceSnapshotResumeTests
 
     /// <summary>
     /// TR-VSFLOCKSTEP-RESUME-001 AC1 (v1.4 external real input, R15); PLAN-NATIVERESTORE-001 D5 round trip.
+    /// 2026-11-28, FR-VSFLOCKSTEP-001 fr-vsflockstep-001-ac-3. Verify the pinned writer and resume sequence.
     /// Use case: the pinned x64sc writes a snapshot through the checkpoint unit during a reset workload and resumes
     /// it; the post-resume sequence must equal the writer's post-checkpoint sequence over the window.
     /// Acceptance: the written candidate is a v1.4 MAINCPU snapshot whose clock equals the measured write clock; the
@@ -158,7 +178,10 @@ public sealed class NativeViceSnapshotResumeTests
         var stderr = Path.Combine(probe.OutputDirectory, "roundtrip-writer.stderr");
         var spec = new SnapshotFixtureSpec("x64sc-roundtrip", "x64sc", machineModel, [], trigger, observer, VsfSlice1RealEvidence.DataRoot,
             ["C64/basic-901226-01.bin", "C64/kernal-901227-03.bin", "C64/chargen-901225-01.bin", "DRIVES/dos1541-325302-01+901229-05.bin"],
-            candidate, stderr, Environment.MachineName, LimitMargin: WindowCycles + 50);
+            candidate, stderr, Environment.MachineName, LimitMargin: WindowCycles + 50)
+        {
+            LogToStdout = OperatingSystem.IsLinux(),
+        };
         var written = new SnapshotFixtureGenerator(new ProcessCommandRunner()).Generate(spec);
         FixturePublisher.SaveCandidate(written, Path.Combine(probe.OutputDirectory, "roundtrip-writer.candidate.json"));
         Assert.True(written.WriterResult == 0 && written.CandidateSha256 is not null, "writer: " + written.Reason);
@@ -179,7 +202,7 @@ public sealed class NativeViceSnapshotResumeTests
         var resumedWindow = trace.Lines.Where(l => l.StartsWith("VICE_OBS,1,", StringComparison.Ordinal)).Take((int)(WindowCycles * 2)).ToArray();
         Assert.Equal(writerWindow.Length, resumedWindow.Length);
         for (var i = 0; i < writerWindow.Length; i++)
-            Assert.True(writerWindow[i] == resumedWindow[i], $"half-cycle {i} differs:\n writer  {writerWindow[i]}\n resumed {resumedWindow[i]}");
+            Assert.True(string.Equals(writerWindow[i], resumedWindow[i], global::System.StringComparison.Ordinal), $"half-cycle {i} differs:\n writer  {writerWindow[i]}\n resumed {resumedWindow[i]}");
     }
 
     private static string[] WindowAfterMarker(string stderrPath, string markerPrefix, int halfCycles)

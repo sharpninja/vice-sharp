@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using ViceSharp.Chips.IEC;
 
 namespace ViceSharp.Chips.Serial;
@@ -22,10 +23,12 @@ public sealed class VirtualDriveServer
     public const byte SerialError = 0x02;
     public const byte SerialDeviceNotPresent = 0x80;
 
-    private const int SerialNameLength = 16;
+    /// <summary>2026-11-27, ac-c64-native-fsdrive-filename. Pinned SERIAL_NAMELENGTH plus the terminator slot.</summary>
+    internal const int FilenameBufferLength = 256;
+    private const int SerialNameLength = FilenameBufferLength - 1;
     private const int ChannelCount = 16;
 
-    private enum ChannelState
+    internal enum ChannelState
     {
         Closed = 0,
         AwaitingName,
@@ -40,9 +43,9 @@ public sealed class VirtualDriveServer
     }
 
     private readonly Func<int, D64Image?> _diskResolver;
-    private readonly byte[] _nameBuffer = new byte[SerialNameLength + 1];
+    private readonly byte[] _nameBuffer = new byte[FilenameBufferLength];
     private int _namePtr;
-    private readonly Dictionary<int, DeviceState> _devices = new();
+    private Dictionary<int, DeviceState> _devices = new();
 
     public VirtualDriveServer(Func<int, D64Image?> diskResolver)
     {
@@ -60,11 +63,87 @@ public sealed class VirtualDriveServer
         _namePtr = 0;
     }
 
-    // serial_iec_bus_open -> fsdrive_open: arm the channel to receive a name.
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. A virtual drive channel's mode and stream cursor.</summary>
+    internal readonly record struct ChannelCheckpoint(ChannelState State, ImmutableArray<byte> Stream, int Position);
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. Captured channels owned by one virtual drive.</summary>
+    internal readonly record struct DeviceCheckpoint(int Number, ImmutableArray<ChannelCheckpoint> Channels);
+
+    /// <summary>2026-11-27, ac-c64-native-fsdrive-filename. The full shared FSDRIVE buffer and its write cursor.</summary>
+    internal sealed record FilenameState(ImmutableArray<byte> Buffer, ushort Cursor);
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. The pending filename and open stream state.
+    /// 2026-11-27, ac-c64-native-fsdrive-filename. Preserve bytes beyond the cursor for exact rollback.
+    /// </summary>
+    internal sealed record Checkpoint(FilenameState Filename, ImmutableArray<DeviceCheckpoint> Devices);
+
+    /// <summary>2026-11-27, ac-c64-native-fsdrive-filename. Detach the raw filename state from the live IEC server.</summary>
+    internal FilenameState CaptureFilename() => new(ImmutableArray.Create(_nameBuffer.AsSpan()), (ushort)_namePtr);
+
+    /// <summary>2026-11-27, ac-c64-native-fsdrive-filename. Apply the saved workspace without issuing an IEC command.</summary>
+    internal void RestoreFilename(FilenameState saved)
+    {
+        saved.Buffer.AsSpan().CopyTo(_nameBuffer);
+        _namePtr = saved.Cursor;
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback.
+    /// Copy the open streams themselves since the disk need not still contain their bytes.
+    /// 2026-11-27, ac-c64-native-fsdrive-filename. Include the raw serialized filename workspace.
+    /// </summary>
+    internal Checkpoint CaptureCheckpoint()
+    {
+        var devices = ImmutableArray.CreateBuilder<DeviceCheckpoint>(_devices.Count);
+        foreach (var (number, state) in _devices)
+        {
+            var channels = ImmutableArray.CreateBuilder<ChannelCheckpoint>(ChannelCount);
+            for (int channel = 0; channel < ChannelCount; channel++)
+            {
+                var stream = state.Stream[channel];
+                var saved = stream is null ? default : ImmutableArray.Create(stream.AsSpan());
+                channels.Add(new(state.IsOpen[channel], saved, state.Position[channel]));
+            }
+            devices.Add(new(number, channels.MoveToImmutable()));
+        }
+
+        return new(CaptureFilename(), devices.MoveToImmutable());
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback.
+    /// Restore the captured filename and channel streams without opening any disk file.
+    /// 2026-11-27, ac-c64-native-fsdrive-filename. Restore the cursor and the bytes beyond it.
+    /// </summary>
+    internal void RestoreCheckpoint(Checkpoint checkpoint)
+    {
+        var devices = new Dictionary<int, DeviceState>(checkpoint.Devices.Length);
+        foreach (var savedDevice in checkpoint.Devices)
+        {
+            var device = new DeviceState();
+            for (int channel = 0; channel < ChannelCount; channel++)
+            {
+                var saved = savedDevice.Channels[channel];
+                device.IsOpen[channel] = saved.State;
+                device.Stream[channel] = saved.Stream.IsDefault ? null : saved.Stream.ToArray();
+                device.Position[channel] = saved.Position;
+            }
+            devices.Add(savedDevice.Number, device);
+        }
+
+        RestoreFilename(checkpoint.Filename);
+        _devices = devices;
+    }
+
+    /// <summary>
+    /// Arm the channel to receive a name.
+    /// 2026-11-27, ac-c64-native-fsdrive-filename. Pinned fsdrive_open changes the
+    /// channel state while leaving the shared filename cursor intact.
+    /// </summary>
     public void Open(int device, byte secondary)
     {
         Device(device).IsOpen[secondary & 0x0F] = ChannelState.AwaitingName;
-        _namePtr = 0;
     }
 
     // serial_iec_bus_close -> fsdrive_close -> serialcommand.
@@ -123,7 +202,10 @@ public sealed class VirtualDriveServer
         return (data, position >= stream.Length ? SerialEof : SerialOk);
     }
 
-    // fsdrive.c serialcommand(): dispatch on the secondary-address command nibble.
+    /// <summary>
+    /// Dispatch the secondary-address command as in pinned serialcommand.
+    /// 2026-11-27, ac-c64-native-fsdrive-filename. OPEN terminates the raw name before consuming it.
+    /// </summary>
     private byte SerialCommand(int device, byte secondary)
     {
         var d = Device(device);
@@ -153,6 +235,7 @@ public sealed class VirtualDriveServer
                     if (_namePtr != 0 || channel == 0x0F)
                     {
                         d.IsOpen[channel] = ChannelState.Open;
+                        _nameBuffer[_namePtr] = 0;
                         status = OpenFile(device, channel);
                     }
 

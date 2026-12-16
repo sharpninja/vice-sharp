@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace ViceSharp.Chips.Audio;
 
 /// <summary>
@@ -43,6 +45,9 @@ internal sealed class SidExecutionState
 
     public int BusValueTtl { get; set; }
 
+    /// <summary>2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-resid-voice-state. Active filter inputs.</summary>
+    public byte VoiceMask { get; set; } = 7;
+
     /// <summary>
     /// reSID write_pipeline. A 1 means the 8580 Fast-mode write has not
     /// been committed yet. VICE SID::write_state saves this byte.
@@ -84,24 +89,10 @@ internal sealed class SidExecutionState
 
     /// <summary>Cycles left before the next live convolution.</summary>
     public int LiveDeltaTRemaining { get; set; }
-}
 
-/// <summary>One SID voice, including the reSID envelope struct.</summary>
-internal struct SidVoiceImage
-{
-    public uint Accumulator;
-    public ushort Osc3;
-    public ushort WaveformOutput;
-    public ushort Frequency;
-    public ushort PulseWidth;
-    public byte Control;
-    public ushort PulseLevel;
-    public ushort TriSawPipeline;
-    public int FloatingOutputTtl;
-    public uint ShiftRegister;
-    public uint ShiftRegisterReset;
-    public uint ShiftPipeline;
-    public byte Envelope;
-    public byte State;
-    public Sid6581.ReSidEnvelope Env;
+    /// <summary>
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Speed that generated the managed checkpoint's ring and phase, when live audio was armed.
+    /// </summary>
+    public double? AppliedLiveSpeedPercent { get; set; }
 }

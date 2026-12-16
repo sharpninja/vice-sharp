@@ -22,6 +22,7 @@ using Xunit;
 /// reflects the per-frame BGRA bytes. Frames submitted after disposal are
 /// silently ignored.
 /// </summary>
+/// <remarks>2026-12-12: FR-MED-002. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class FrameSequenceCaptureTests : IDisposable
 {
     private readonly string _tempDir;
@@ -68,6 +69,7 @@ public sealed class FrameSequenceCaptureTests : IDisposable
     /// Acceptance: Three files exist with the canonical numbered name
     /// frame_000001.bmp, frame_000002.bmp, frame_000003.bmp.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MED-002. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void ThreeFramesWritten_ThreeNumberedFilesEmitted()
     {
@@ -91,7 +93,7 @@ public sealed class FrameSequenceCaptureTests : IDisposable
             capture.CaptureFrame(frame, width, height);
         }
 
-        var bmps = Directory.GetFiles(_tempDir, "*.bmp").OrderBy(p => p).ToArray();
+        var bmps = Directory.GetFiles(_tempDir, "*.bmp").OrderBy(p => p, global::System.Collections.Generic.Comparer<string>.Default).ToArray();
         bmps.Should().HaveCount(3);
         Path.GetFileName(bmps[0]).Should().Be("frame_000001.bmp");
         Path.GetFileName(bmps[1]).Should().Be("frame_000002.bmp");
@@ -223,6 +225,7 @@ public sealed class FrameSequenceCaptureTests : IDisposable
     /// exactly three contiguously-numbered BMPs (red, green, red); FrameCount is 3
     /// while FramesConsidered is 5.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MED-002. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void UniqueFramesMode_SkipsConsecutiveDuplicates()
     {
@@ -244,7 +247,7 @@ public sealed class FrameSequenceCaptureTests : IDisposable
         capture.FrameCount.Should().Be(3);
         capture.FramesConsidered.Should().Be(5);
 
-        var bmps = Directory.GetFiles(_tempDir, "*.bmp").OrderBy(p => p).ToArray();
+        var bmps = Directory.GetFiles(_tempDir, "*.bmp").OrderBy(p => p, global::System.Collections.Generic.Comparer<string>.Default).ToArray();
         bmps.Should().HaveCount(3);
         Path.GetFileName(bmps[0]).Should().Be("frame_000001.bmp");
         Path.GetFileName(bmps[1]).Should().Be("frame_000002.bmp");

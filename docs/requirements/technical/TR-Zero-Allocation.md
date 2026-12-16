@@ -43,6 +43,7 @@ A single C64 frame at PAL timing requires approximately 19,656 CPU cycles (312 l
 4. The PayloadArena reset occurs exactly once per frame and completes in under 100ns.
 5. All event/message payloads in the pub/sub system are value types (per TR-PUBSUB-001).
 6. No `new` keyword appears in hot-path code paths except for stack-allocated `Span<T>` or `stackalloc`.
+7. `TR-PERF-ALLOC-001/ac-c64-staged-instruction-steps`. On both PAL C64 variants, normal instruction stepping with and without a coordinated true drive performs zero managed allocations on the calling thread after warm-up. A 20,000-instruction run alternating NOP and absolute JMP advances exactly 50,000 host clocks and returns to the loop entry. `C64MachineProfileTests.Staged_instruction_step_retains_clocks_without_allocating` exercises both entry points.
 
 ### Verification Method
 

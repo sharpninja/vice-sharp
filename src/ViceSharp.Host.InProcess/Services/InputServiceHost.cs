@@ -29,6 +29,8 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new InputCommandResponse(rejection, null));
             var appliedToRuntime = ApplyKeyStateToRuntime(session, request.Key, request.IsPressed);
             session.KeyStates[request.Key] = new KeyStateDto(
                 request.Key,
@@ -61,6 +63,8 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new InputCommandResponse(rejection, null));
             ApplyRestoreStateToRuntime(session, pressed);
             return ValueTask.FromResult(new InputCommandResponse(RpcStatus.Ok(), HostProtocolMapper.ToInputStateDto(session)));
         }
@@ -80,6 +84,8 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.InputStateSyncRoot)
         {
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new InputCommandResponse(rejection, null));
             var appliedToRuntime = ApplyJoystickStateToRuntime(session, request.Port, request.DirectionMask, request.FireButton);
             session.JoystickStates[request.Port] = new JoystickStateDto(request.DirectionMask, request.FireButton, appliedToRuntime);
             return ValueTask.FromResult(new InputCommandResponse(RpcStatus.Ok(), HostProtocolMapper.ToInputStateDto(session)));
@@ -136,6 +142,8 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.SyncRoot)
         {
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new KeyboardMapResponse(rejection, null));
             var selected = request.Payload is { Length: > 0 }
                 ? CreateCustomKeyboardMapDto(request)
                 : EnumerateKeyboardMaps(request.KeyboardMapId).FirstOrDefault(map => string.Equals(map.Id, request.KeyboardMapId, StringComparison.OrdinalIgnoreCase));

@@ -24,6 +24,7 @@ using Xunit;
 /// <see cref="MinimalHostArchitectureDescriptor"/> so the tests do not
 /// require C64 ROM assets on disk.
 /// </summary>
+/// <remarks>2026-12-12, FR-HOST-004 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class InputServiceHostTests
 {
     /// <summary>
@@ -321,7 +322,7 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.SetKeyStateAsync(
                 new SetKeyStateRequest(session.SessionId, "Space", true),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -346,7 +347,7 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.SetJoystickStateAsync(
                 new SetJoystickStateRequest(session.SessionId, InputPort.Joystick2, 0x01, true),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -371,7 +372,7 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.GetInputStateAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -396,7 +397,7 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.ListKeyboardMapsAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -421,7 +422,7 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.SetKeyboardMapAsync(
                 new SetKeyboardMapRequest(session.SessionId, "c64:gtk3_pos"),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>

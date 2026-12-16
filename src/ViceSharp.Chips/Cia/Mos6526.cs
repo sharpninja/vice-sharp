@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 
 namespace ViceSharp.Chips.Cia;
@@ -31,9 +32,36 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     // Interrupt sources
     public enum IrqSource { None, UnderflowA, UnderflowB, Alarm, Serial, Flag }
 
+    /// <summary>2026-11-24, FR-CIA-005 ac-03 and FR-CIA-007. Native CIA revision.</summary>
+    public enum ChipRevision { Mos6526, Mos6526A }
+
+    /// <summary>2026-11-24, FR-CIA-007. Revision selected by the machine profile.</summary>
+    public ChipRevision Revision { get; init; }
+
     // Timer A state
     private TimerState _timerA = new();
     private TimerState _timerB = new();
+
+    /// <summary>
+    /// 2026-11-26, FR-CIA-001 ac-timer-a-count-source-pipeline. The countdown
+    /// stages can drain after changing the input source.
+    /// 2026-11-26, FR-CIA-001 ac-timer-b-clock-and-cascade-pipeline,
+    /// ac-timer-one-shot-underflow-window, and ac-timer-latch-writes-during-load.
+    /// Preserve the in-flight timing stages for both timers.
+    /// </summary>
+    [Flags]
+    internal enum TimerPipeline : byte
+    {
+        None = 0,
+        Count2 = 1,
+        Count3 = 2,
+        Step = 4,
+        ForceLoad = 8,
+        Load1 = 16,
+        Load = 32,
+        OneShot0 = 64,
+        OneShot = 128
+    }
     
     private struct TimerState
     {
@@ -41,8 +69,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         public ushort Counter;
         public byte Control;
         public bool Running;
-        public int LoadDelay;
-        public int CountDelay;
+        public TimerPipeline Pipeline;
     }
 
     // I/O Ports
@@ -51,25 +78,43 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     private byte _portADir;
     private byte _portBDir;
 
+    private const byte TimerAPortBit = 0x40;
+    private const byte TimerBPortBit = 0x80;
+    private const byte TimerPortEnabled = 0x02;
+    private const byte TimerPortToggleMode = 0x04;
+    private byte _timerPortToggles;
+    private byte _timerPortPulses;
+    private byte _publishedPortB = 0xff;
+
     public Func<byte>? PortAInput { get; set; }
     public Func<byte>? PortBInput { get; set; }
     public byte PortAExternalInputMask { get; set; }
     public byte PortAOutputLatch => _portA;
     public byte PortBOutputLatch => _portB;
-    /// <summary>ICR latch without the read-side ack (lockstep / unit tests).</summary>
-    public byte DebugInterruptFlags => _interruptFlags;
+    /// <summary>ICR source flags without the master bit or read acknowledgement.</summary>
+    public byte DebugInterruptFlags => (byte)(_ifr.Flags & 0x7F);
     /// <summary>ICR enable mask without read-side effects (lockstep diagnostics).</summary>
     public byte DebugInterruptMask => _interruptMask;
     public byte PortADataDirection => _portADir;
     public byte PortBDataDirection => _portBDir;
     public Action<byte>? PortAOutputChanged { get; set; }
     public Action<byte>? PortBOutputChanged { get; set; }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-cia2-iec.
+    /// Publish the effective Port A pins and whether a live write changed them.
+    /// 2026-11-27, ac-c64-native-glue-bank-alarm. Distinguish a changed DDR from an undump.
+    /// </summary>
+    internal Action<byte, bool, PortAUpdate>? PortAOutputPublished { get; set; }
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. What caused a Port A pin publication.</summary>
+    internal enum PortAUpdate : byte { Undump, RegisterWrite, DirectionChange }
     
     // TOD (Time of Day) clock - VICE-style
     private byte _todTenths;
     private byte _todSeconds;
     private byte _todMinutes;
-    private byte _todHours;
+    private byte _todHours = 1;
     private byte _todAlarmTenths;
     private byte _todAlarmSeconds;
     private byte _todAlarmMinutes;
@@ -80,45 +125,58 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     private byte _todLatchedTenths;
     private byte _todLatchedSeconds;
     private byte _todLatchedMinutes;
-    private byte _todLatchedHours;
+    private byte _todLatchedHours = 1;
 
-    // Cycle accumulator that converts phi2 cycles into TOD ticks. CRA bit 7
-    // selects 50Hz or 60Hz TOD cadence; board code owns the external clock rate.
+    // 2026-11-26, FR-CIA-002 ac-02/ac-03. The board owns the pulse rate,
+    // while CRA bit 7 selects a match state in the CIA's divider.
+    private bool _todStopped = true;
+    private byte _todDivider;
     private int _todCycleCounter;
+    private int _todPowerPeriod;
+    private int _todPowerTicks;
+    private int _todPowerPulse;
+    private int _todPowerHz = 50;
+    private int _todClockHz;
+    private Func<uint, uint>? _drawTodPowerJitter;
     public int TodCyclesPer50HzTick { get; init; } = 1_000_000 / 50;
     public int TodCyclesPer60HzTick { get; init; } = 1_000_000 / 60;
     
     // Interrupt state
     private byte _interruptMask;
-    private byte _interruptFlags;
-    private bool _irqAsserted;
-    /// <summary>
-    /// VICE 6526A ifr_delay RAISE0: IRQ line rises the cycle after the flag
-    /// latches (ciacore.c cia_run_ifr_cycle / my_set_int(rclk+1)).
-    /// When ICR was read on the previous phi2 (rdi+1==rclk), VICE uses
-    /// RAISE1 (two-cycle delay). Wolf64 2076833 JSR $EA07.
-    /// </summary>
-    private int _irqLineRaiseDelay;
-    private int _cyclesSinceIcrRead = 100;
 
-    // Serial Data Register ($DC0C / $DD0C) + SP shift state.
-    // CRA bit 6 selects SP direction: 0 = input (CNT-driven, deferred
-    // because CNT is not plumbed), 1 = output. In output mode each
-    // Timer A underflow shifts one bit; after 8 underflows the byte is
-    // fully transmitted and ICR bit 3 (SDR / SP IRQ) latches.
-    // FR-CIA-SDR (BACKFILL-CIA): output-mode only; the shifted bits are
-    // dropped on the floor because the SP pin is not yet wired out to
-    // peripherals.
+    // FR-CIA-005, ciacore_intsdr: events advance one slot per clock.
+    // Keep a separate path for cancelled CNT events so closely spaced
+    // Timer A underflows also suppress the next toggle after cancellation.
+    private const uint CntInTwoClocks = 1u << 0;
+    private const uint CntNextClock = 1u << 1;
+    private const uint CntNow = 1u << 2;
+    private const uint SuppressCntInTwoClocks = 1u << 4;
+    private const uint SuppressCntNextClock = 1u << 5;
+    private const uint FinishInTwoClocks = 1u << 8;
+    private const uint FinishNow = 1u << 10;
+    private const uint CntHistoryNow = 1u << 12;
+    private const uint CntHistoryHigh = 0xFu << 12;
+    private const uint CntHistoryPreviousTwo = 3u << 13;
+    private const uint CntHistoryTwoClocksAgo = 1u << 14;
+    private const uint LoadSdrNextClock = 1u << 17;
+    private const uint LoadSdrNow = 1u << 18;
+    private const uint SerialCntEvents = CntInTwoClocks | CntNextClock | CntNow |
+        SuppressCntInTwoClocks | SuppressCntNextClock;
+    private const uint SerialRetainedEvents = CntNextClock | CntNow | SuppressCntNextClock |
+        (FinishInTwoClocks << 1) | FinishNow | (CntHistoryHigh & ~CntHistoryNow) | LoadSdrNow;
     private byte _sdr;
     private byte _sdrShiftRegister;
     private int _sdrShiftCount;
     private int _srBits;
     private int _sdrShifter;
-    private bool _sdrPending;
+    private uint _sdrDelay = CntHistoryHigh;
+    private bool _sdrForceFinish;
+    private bool _cntOutput = true;
     private bool _sdrValid;
     private bool _sdrTransmitting;
     private int _sdrInputEdges;
     private byte _sdrInputShifter;
+    private bool _cntInput = true;
 
     /// <summary>
     /// FR-CIA-005. Level of the serial port pin after the last output shift.
@@ -148,85 +206,195 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     }
 
     /// <summary>
-    /// TOD is clocked by the configured 50/60Hz source. HOUR follows real
-    /// MOS 6526 semantics: 12-hour BCD ring (0x01..0x12) in the low five
-    /// bits, AM/PM bit 7 toggling on the 12 -> 1 rollover.
+    /// 2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry and
+    /// ac-tod-alarm-on-changed-value. Complete one tenth when live TOD is running.
     /// </summary>
-    public void ClockTod()
+    public void ClockTod() => ClockTod(_ifr.Clock);
+
+    /// <summary>2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot. Apply TOD at the callback's original deadline.</summary>
+    private void ClockTod(long sourceClock)
     {
-        _todTenths = IncrementBcd(_todTenths, 0x09);
-        if (_todTenths == 0x00)
+        if (_todStopped)
+            return;
+
+        _todTenths = (byte)((_todTenths + 1) & 0x0F);
+        if (_todTenths == 10)
         {
-            _todSeconds = IncrementBcd(_todSeconds, 0x59);
-            if (_todSeconds == 0x00)
-            {
-                _todMinutes = IncrementBcd(_todMinutes, 0x59);
-                if (_todMinutes == 0x00)
-                {
-                    _todHours = IncrementTodHourBcd(_todHours);
-                }
-            }
+            _todTenths = 0;
+            if (AdvanceTodPair(ref _todSeconds) && AdvanceTodPair(ref _todMinutes))
+                _todHours = AdvanceTodHour(_todHours);
         }
-        
-        // Check alarm match
+
+        CheckTodAlarm(sourceClock);
+        AdvanceInterruptsAt(sourceClock);
+    }
+
+    /// <summary>2026-11-26, FR-CIA-002 ac-tod-alarm-on-changed-value. Latch a full four-byte match.</summary>
+    private void CheckTodAlarm(long? sourceClock = null)
+    {
         if (_todTenths == _todAlarmTenths && 
             _todSeconds == _todAlarmSeconds && 
             _todMinutes == _todAlarmMinutes && 
             _todHours == _todAlarmHours)
-        {
-            SetInterruptFlag(0x04);
-        }
+            LatchInterrupt(0x04, sourceClock);
     }
 
-    public void Tick()
+    /// <summary>
+    /// Advances the CIA by one PHI2 clock.
+    /// 2026-11-26, FR-CIA-001 ac-stopped-timer-b-force-load.
+    /// A stopped Timer B still advances its pending force-load pipeline.
+    /// FR-CIA-001 ac-timer-output-pb6-pb7 retains the underflow pulse separately
+    /// from the interrupt latch and inverts the persistent toggle on underflow.
+    /// </summary>
+    public void Tick() => TickCore(deferIdleAlarm: false, sourceOrderedTod: false);
+
+    /// <summary>
+    /// 2026-11-28, FR-CIA-007/ac-c64-cia-idle-ack-after-vicii-steal.
+    /// Continue clocking the physical counters when the bus scheduler holds a
+    /// CPU read and postpones the idle callback.
+    /// </summary>
+    internal void TickOnSourceOrderedBoard(bool deferIdleAlarm) => TickCore(deferIdleAlarm, sourceOrderedTod: true);
+
+    /// <summary>
+    /// 2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot.
+    /// Source-ordered boards close TOD alarms after the CPU access. The chip's
+    /// other clock domains still advance through their normal PHI2 paths.
+    /// </summary>
+    private void TickCore(bool deferIdleAlarm, bool sourceOrderedTod)
     {
         // Input mode pulses CNT for one tick. Output mode holds the VICE
         // cnt_out_state until the next serial half-cycle.
         if ((_timerA.Control & 0x40) == 0)
             SerialClockPin = false;
 
-        if (_cyclesSinceIcrRead < 100)
-            _cyclesSinceIcrRead++;
+        TickInterruptAlarms(deferIdleAlarm);
 
-        if (_irqLineRaiseDelay > 0)
-        {
-            _irqLineRaiseDelay--;
-            if (_irqLineRaiseDelay == 0)
-                RefreshIrqLine();
-        }
+        if ((_sdrDelay & LoadSdrNow) != 0)
+            LoadSerialShifter();
 
-        var timerAUnderflowed = TickTimer(ref _timerA);
+        var timerAUnderflowed = TickTimer(ref _timerA, (_timerA.Control & 0x20) == 0);
         if (timerAUnderflowed)
             UnderflowTimerA();
 
-        if (_timerB.Running && TimerBCountsPhi2())
+        var cntHistory = _sdrDelay & CntHistoryHigh;
+        if (_sdrDelay != cntHistory || (cntHistory != 0 && cntHistory != CntHistoryHigh))
+            TickSerialOutput();
+
+        // 2026-11-26, FR-CIA-001 ac-timer-b-clock-and-cascade-pipeline.
+        // ciacore_intta updates B through the A underflow clock, then queues STEP.
+        bool timerBUnderflowed = TickTimer(ref _timerB, TimerBCountsPhi2());
+        if (timerBUnderflowed)
+            _ifr.QueuedUnderflows |= TimerBInterrupt;
+        if (timerAUnderflowed && _timerB.Running && TimerBCountsTimerAUnderflow())
         {
-            if (TickTimer(ref _timerB))
-                UnderflowTimerB();
-        }
-        else if (_timerB.Running && timerAUnderflowed && TimerBCountsTimerAUnderflow())
-        {
-            if (TickTimer(ref _timerB))
-                UnderflowTimerB();
+            _timerB.Pipeline |= TimerPipeline.Step;
+            if (TimerBStepWillUnderflow())
+                _ifr.TimerAlarms |= TimerBInterrupt;
         }
 
-        TickTodFromCycleSource();
+        _timerPortPulses = (byte)((timerAUnderflowed ? TimerAPortBit : 0) | (timerBUnderflowed ? TimerBPortBit : 0));
+        _timerPortToggles ^= _timerPortPulses;
+
+        if (sourceOrderedTod)
+            _todCycleCounter++;
+        else
+            TickTodFromCycleSource();
+        _ifr.Clock++;
     }
 
+    /// <summary>
+    /// 2026-11-26, FR-CIA-002 ac-02. Bind the board's oscillator, power frequency
+    /// and shared VICE-compatible jitter source before the board starts.
+    /// </summary>
+    internal void ConfigureTodPowerSource(int clockHz, int powerHz, Func<uint, uint> drawJitter)
+    {
+        _todClockHz = clockHz;
+        _todPowerHz = powerHz;
+        _drawTodPowerJitter = drawJitter;
+    }
+
+    /// <summary>2026-11-26, FR-CIA-002 ac-02/ac-03. Clock the six-state divider from the external power alarm.</summary>
     private void TickTodFromCycleSource()
     {
-        // CRA bit 7 (1 = 50Hz, 0 = 60Hz) selects the TOD source rate.
-        var cyclesPerTick = (_timerA.Control & 0x80) != 0
-            ? TodCyclesPer50HzTick
-            : TodCyclesPer60HzTick;
-
-        _todCycleCounter++;
-        if (_todCycleCounter < cyclesPerTick)
+        if (++_todCycleCounter < TodPowerPeriod)
             return;
 
         _todCycleCounter = 0;
-        ClockTod();
+        ApplyTodPowerPulse(_ifr.Clock);
     }
+
+    /// <summary>
+    /// 2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot. Calculate the due source
+    /// clock after PHI2. The counter has already included the closing clock.
+    /// </summary>
+    internal long PendingSourceOrderedTodClock => _todCycleCounter > TodPowerPeriod
+        ? _ifr.Clock - (_todCycleCounter - TodPowerPeriod)
+        : long.MaxValue;
+
+    /// <summary>
+    /// 2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot.
+    /// Rebase the next power deadline to the dispatch clock and apply IFR at
+    /// the original alarm deadline, following pinned ciacore_inttod_entry.
+    /// </summary>
+    internal void CompleteSourceOrderedTod(long originalDeadline)
+    {
+        _todCycleCounter = 1;
+        ApplyTodPowerPulse(originalDeadline);
+    }
+
+    /// <summary>2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot. Execute one due mains pulse.</summary>
+    private void ApplyTodPowerPulse(long originalDeadline)
+    {
+        if (_todClockHz != 0)
+            ScheduleNextTodPowerPulse();
+
+        if (!_todStopped)
+        {
+            int match = (_timerA.Control & 0x80) != 0 ? 4 : 5;
+            if (_todDivider == match)
+            {
+                _todDivider = 0;
+                ClockTod(originalDeadline);
+                return;
+            }
+
+            _todDivider = (byte)((_todDivider + 1) % 6);
+        }
+
+        AdvanceInterruptsAt(originalDeadline);
+    }
+
+    /// <summary>2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot. The current nominal or scheduled period.</summary>
+    private int TodPowerPeriod => _todPowerPeriod > 0 ? _todPowerPeriod : NominalTodPeriod();
+
+    /// <summary>
+    /// 2026-11-26, FR-CIA-002 ac-02 and TR-DET-001 ac-vice-random-stream.
+    /// Use the power phase and proportional correction from pinned ciacore.c:1879–1905.
+    /// </summary>
+    private void ScheduleNextTodPowerPulse()
+    {
+        int expected = _todPowerPulse * _todClockHz / _todPowerHz;
+        int period = NominalTodPeriod();
+        if (_todPowerTicks != expected && _drawTodPowerJitter is { } draw)
+            period += (_todPowerTicks < expected ? 1 : -1) * (int)draw(3);
+
+        if (++_todPowerPulse == _todPowerHz)
+        {
+            period = _todClockHz - _todPowerTicks;
+            _todPowerPulse = 0;
+            _todPowerTicks = 0;
+        }
+        else
+        {
+            _todPowerTicks += period;
+        }
+
+        _todPowerPeriod = period;
+    }
+
+    /// <summary>2026-11-26, FR-CIA-002 ac-02. Nominal period before VICE's power-phase correction.</summary>
+    private int NominalTodPeriod() => _todClockHz != 0 ? _todClockHz / _todPowerHz
+        : _todPowerHz == 50 ? TodCyclesPer50HzTick : TodCyclesPer60HzTick;
 
     public void Reset()
     {
@@ -237,10 +405,39 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _portB = 0;
         _portADir = 0;
         _portBDir = 0;
+        // ciacore_reset clears OUT and the last published port byte, but
+        // leaves the toggle latches until a new START write or underflow.
+        _timerPortPulses = 0;
+        _publishedPortB = 0xff;
+        ResetTod();
+        _interruptMask = 0;
+        _ifr = NewIrqPipeline();
+        _sdr = 0;
+        _sdrShiftRegister = 0;
+        _sdrShiftCount = 0;
+        _sdrTransmitting = false;
+        _srBits = 0;
+        _sdrShifter = 0;
+        _sdrDelay = CntHistoryHigh;
+        _sdrForceFinish = false;
+        _cntOutput = true;
+        _sdrValid = false;
+        _sdrInputShifter = 0;
+        // VICE ciacore_reset sets sr_bits to 0. A leftover count latches
+        // the next input byte before eight new CNT edges.
+        _sdrInputEdges = 0;
+        _cntInput = true;
+        SerialDataIn = false;
+        _irqLine.Release(this);
+    }
+
+    /// <summary>2026-11-28, FR-CIA-002. Reset TOD before releasing the CIA interrupt line.</summary>
+    private void ResetTod()
+    {
         _todTenths = 0;
         _todSeconds = 0;
         _todMinutes = 0;
-        _todHours = 0;
+        _todHours = 1;
         _todAlarmTenths = 0;
         _todAlarmSeconds = 0;
         _todAlarmMinutes = 0;
@@ -249,27 +446,10 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _todLatchedTenths = 0;
         _todLatchedSeconds = 0;
         _todLatchedMinutes = 0;
-        _todLatchedHours = 0;
+        _todLatchedHours = 1;
+        _todStopped = true;
+        _todDivider = 0;
         _todCycleCounter = 0;
-        _interruptMask = 0;
-        _interruptFlags = 0;
-        _irqAsserted = false;
-        _irqLineRaiseDelay = 0;
-        _cyclesSinceIcrRead = 100;
-        _sdr = 0;
-        _sdrShiftRegister = 0;
-        _sdrShiftCount = 0;
-        _sdrTransmitting = false;
-        _srBits = 0;
-        _sdrShifter = 0;
-        _sdrPending = false;
-        _sdrValid = false;
-        _sdrInputShifter = 0;
-        // VICE ciacore_reset sets sr_bits to 0. A leftover count latches
-        // the next input byte before eight new CNT edges.
-        _sdrInputEdges = 0;
-        SerialDataIn = false;
-        _irqLine.Release(this);
     }
 
     /// <summary>
@@ -300,7 +480,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _timerB.Latch,
         (byte)((_timerA.Control & 0xFE) | (_timerA.Running ? 1 : 0)),
         (byte)((_timerB.Control & 0xFE) | (_timerB.Running ? 1 : 0)),
-        _interruptFlags,
+        DebugInterruptFlags,
         _interruptMask);
 
     /// <summary>
@@ -309,39 +489,37 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     /// registers. These fields stay off <see cref="CiaSnapshotState"/> so
     /// the fixed v2 machine-snapshot payload does not grow.
     /// </summary>
-    internal (byte Shifter, int Edges, bool DataIn) CaptureSerialInput()
-        => (_sdrInputShifter, _sdrInputEdges, SerialDataIn);
+    internal (byte Shifter, int Edges, bool DataIn, bool ClockIn) CaptureSerialInput()
+        => (_sdrInputShifter, _sdrInputEdges, SerialDataIn, _cntInput);
 
     /// <summary>
     /// Puts an unfinished input byte back after <see cref="InjectSnapshotState"/>.
     /// Register writes do not rebuild the shifter. VICE snapshots
     /// <c>sp_in_state</c> with the shifter. The held SP pin is sampled by
-    /// later CNT edges.
+    /// later CNT edges. 2026-11-28, ac-c64-native-cia-cnt-input. Restore
+    /// the held CNT input silently and independently of the output pin.
     /// </summary>
-    internal void InjectSerialInput(byte shifter, int edges, bool dataIn)
+    internal void InjectSerialInput(byte shifter, int edges, bool dataIn, bool clockIn)
     {
         _sdrInputShifter = shifter;
         _sdrInputEdges = edges;
         SerialDataIn = dataIn;
+        _cntInput = clockIn;
     }
 
     /// <summary>
-    /// FR-SNP-003. Timer start pipeline. VICE ciat_save_snapshot stores the
-    /// timer state word. These delays stay off <see cref="CiaSnapshotState"/>
-    /// so the fixed v2 payload does not grow. <see cref="InjectSnapshotState"/>
-    /// clears them; <see cref="InjectTimerPipeline"/> puts the captured
-    /// values back.
+    /// FR-SNP-003. VICE ciat_save_snapshot stores the timer state word. The fixed
+    /// v2 <see cref="CiaSnapshotState"/> payload contains registers only.
+    /// 2026-11-26, FR-CIA-001 ac-timer-b-clock-and-cascade-pipeline. Capture
+    /// both timers' pending stages for exact in-process replay.
     /// </summary>
-    internal (int LoadA, int CountA, int LoadB, int CountB) CaptureTimerPipeline()
-        => (_timerA.LoadDelay, _timerA.CountDelay, _timerB.LoadDelay, _timerB.CountDelay);
+    internal (TimerPipeline A, TimerPipeline B) CaptureTimerPipeline() => (_timerA.Pipeline, _timerB.Pipeline);
 
-    /// <summary>Restores the timer start pipeline after register injection.</summary>
-    internal void InjectTimerPipeline(int loadA, int countA, int loadB, int countB)
+    /// <summary>2026-11-26, FR-SNP-003. Restore both timer pipelines after register injection.</summary>
+    internal void InjectTimerPipeline(TimerPipeline a, TimerPipeline b)
     {
-        _timerA.LoadDelay = loadA;
-        _timerA.CountDelay = countA;
-        _timerB.LoadDelay = loadB;
-        _timerB.CountDelay = countB;
+        _timerA.Pipeline = a;
+        _timerB.Pipeline = b;
     }
 
     /// <summary>
@@ -358,6 +536,29 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     {
         _timerA.Running = runA;
         _timerB.Running = runB;
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-CIA-001 ac-timer-output-pb6-pb7 and FR-SNP-003.
+    /// Holds the resolved timer pin latches, the last driven pins, and the
+    /// written START bits (which can differ from the live one-shot run bits).
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct TimerPortBReplay(byte Toggles, byte Pulses, byte Published, byte StartA, byte StartB);
+
+    /// <summary>2026-11-26, FR-CIA-001 ac-timer-output-pb6-pb7. Capture state beyond the CIA register image.</summary>
+    internal TimerPortBReplay CaptureTimerPortB() =>
+        new(_timerPortToggles, _timerPortPulses, _publishedPortB,
+            (byte)(_timerA.Control & 1), (byte)(_timerB.Control & 1));
+
+    /// <summary>2026-11-26, FR-CIA-001 ac-timer-output-pb6-pb7. Restore the last port drive and current timer pins.</summary>
+    internal void InjectTimerPortB(TimerPortBReplay state)
+    {
+        _timerPortToggles = state.Toggles;
+        _timerPortPulses = state.Pulses;
+        _registers[0x0E] = _timerA.Control = (byte)((_timerA.Control & 0xfe) | state.StartA);
+        _registers[0x0F] = _timerB.Control = (byte)((_timerB.Control & 0xfe) | state.StartB);
+        PublishPortB(state.Published);
     }
 
     /// <summary>
@@ -396,6 +597,13 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         public byte LatchedMinutes { get; init; }
         public byte LatchedHours { get; init; }
         public int CycleCounter { get; init; }
+        public bool Stopped { get; init; }
+        public byte Divider { get; init; }
+        public int PowerPeriod { get; init; }
+        public int PowerTicks { get; init; }
+        public int PowerPulse { get; init; }
+        public int ClockHz { get; init; }
+        public int PowerHz { get; init; }
     }
 
     /// <summary>Copies the TOD clock that <see cref="InjectTod"/> writes back.</summary>
@@ -414,7 +622,14 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         LatchedSeconds = _todLatchedSeconds,
         LatchedMinutes = _todLatchedMinutes,
         LatchedHours = _todLatchedHours,
-        CycleCounter = _todCycleCounter
+        CycleCounter = _todCycleCounter,
+        Stopped = _todStopped,
+        Divider = _todDivider,
+        PowerPeriod = _todPowerPeriod,
+        PowerTicks = _todPowerTicks,
+        PowerPulse = _todPowerPulse,
+        ClockHz = _todClockHz,
+        PowerHz = _todPowerHz
     };
 
     /// <summary>Puts the TOD clock back after register injection.</summary>
@@ -434,6 +649,13 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _todLatchedMinutes = state.LatchedMinutes;
         _todLatchedHours = state.LatchedHours;
         _todCycleCounter = state.CycleCounter;
+        _todStopped = state.Stopped;
+        _todDivider = state.Divider;
+        _todPowerPeriod = state.PowerPeriod;
+        _todPowerTicks = state.PowerTicks;
+        _todPowerPulse = state.PowerPulse;
+        _todClockHz = state.ClockHz;
+        _todPowerHz = state.PowerHz;
     }
 
     /// <summary>
@@ -450,7 +672,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         public bool ClockPin { get; init; }
         public int SrBits { get; init; }
         public int Shifter { get; init; }
-        public bool Pending { get; init; }
+        public uint Delay { get; init; }
+        public bool ForceFinish { get; init; }
+        public bool CntOutput { get; init; }
         public bool Valid { get; init; }
     }
 
@@ -464,7 +688,9 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         ClockPin = SerialClockPin,
         SrBits = _srBits,
         Shifter = _sdrShifter,
-        Pending = _sdrPending,
+        Delay = _sdrDelay,
+        ForceFinish = _sdrForceFinish,
+        CntOutput = _cntOutput,
         Valid = _sdrValid
     };
 
@@ -478,47 +704,17 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         SerialClockPin = state.ClockPin;
         _srBits = state.SrBits;
         _sdrShifter = state.Shifter;
-        _sdrPending = state.Pending;
+        _sdrDelay = state.Delay;
+        _sdrForceFinish = state.ForceFinish;
+        _cntOutput = state.CntOutput;
         _sdrValid = state.Valid;
     }
 
     /// <summary>
-    /// FR-SNP-003. CIA IRQ raise pipeline. Restoring the flag byte calls
-    /// RefreshIrqLine immediately, so these counters go back afterwards.
+    /// Installs the CIA snapshot registers and timer state.
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-cia-interrupt-pipeline.
+    /// Use the loaded latch and line separately when native IFR stages are supplied.
     /// </summary>
-    internal readonly struct IrqPipelineReplayState
-    {
-        public int RaiseDelay { get; init; }
-        public int CyclesSinceIcrRead { get; init; }
-        public bool LineAsserted { get; init; }
-    }
-
-    /// <summary>Copies the IRQ raise delay and the cycles since the last ICR read.</summary>
-    internal IrqPipelineReplayState CaptureIrqPipeline() => new()
-    {
-        RaiseDelay = _irqLineRaiseDelay,
-        CyclesSinceIcrRead = _cyclesSinceIcrRead,
-        LineAsserted = _irqAsserted
-    };
-
-    /// <summary>
-    /// Puts the IRQ pipeline back after <see cref="InjectSnapshotState"/>.
-    /// A captured delay must not already be asserting the line.
-    /// </summary>
-    internal void InjectIrqPipeline(IrqPipelineReplayState state)
-    {
-        _irqLineRaiseDelay = state.RaiseDelay;
-        _cyclesSinceIcrRead = state.CyclesSinceIcrRead;
-        if (state.LineAsserted == _irqAsserted)
-            return;
-
-        _irqAsserted = state.LineAsserted;
-        if (state.LineAsserted)
-            _irqLine.Assert(this);
-        else
-            _irqLine.Release(this);
-    }
-
     internal void InjectSnapshotState(
         byte portA,
         byte portB,
@@ -531,7 +727,8 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         byte cra,
         byte crb,
         byte interruptFlags,
-        byte irqMask)
+        byte irqMask,
+        IrqPipelineReplayState? interruptPipeline = null)
     {
         _portA = portA;
         _portB = portB;
@@ -542,8 +739,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _timerA.Latch = timerALatch;
         _timerA.Control = (byte)(cra & 0xEF);
         _timerA.Running = (cra & 0x01) != 0;
-        _timerA.LoadDelay = 0;
-        _timerA.CountDelay = 0;
+        _timerA.Pipeline = GetSteadyTimerPipeline(_timerA, (cra & 0x20) == 0);
         _registers[0x0E] = _timerA.Control;
 
         _timerB.Counter = timerBCounter;
@@ -555,19 +751,34 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         var timerBOneShotStoppedAtLatch =
             (crb & 0x09) == 0x09 && timerBCounter == timerBLatch;
         _timerB.Running = (crb & 0x01) != 0 && !timerBOneShotStoppedAtLatch;
-        _timerB.LoadDelay = 0;
-        _timerB.CountDelay = 0;
+        _timerB.Pipeline = GetSteadyTimerPipeline(_timerB, TimerBCountsPhi2());
         _registers[0x0F] = _timerB.Control;
 
-        _interruptFlags = (byte)(interruptFlags & 0x7F);
         _interruptMask = (byte)(irqMask & 0x7F);
-        RefreshIrqLine();
+        if (interruptPipeline is { } loaded)
+        {
+            loaded.Flags = interruptFlags;
+            InjectIrqPipeline(loaded);
+        }
+        else
+        {
+            _ifr = NewIrqPipeline();
+            _ifr.Flags = (byte)(interruptFlags & 0x7F);
+            var asserted = (_ifr.Flags & _interruptMask) != 0;
+            if (asserted)
+                _ifr.Flags |= IcrMaster;
+            SetIrqOutput(asserted, _ifr.Clock);
+        }
+        ArmTimerAlarms(TimerInterrupts);
         // VICE ciacore_snapshot_read_module calls undump_ciapa with
         // PRA | ~DDRA. The live write path uses the same pin value.
         // Assigning the latches alone leaves the VIC bank at power-up
         // when the $DD00 write was not replayed through the bus.
-        PortAOutputChanged?.Invoke(ComposePortPins(_portA, _portADir));
-        PortBOutputChanged?.Invoke(ComposePortPins(_portB, _portBDir));
+        PublishPortA(ComposePortPins(_portA, _portADir), liveChange: false, PortAUpdate.Undump);
+        _timerPortToggles = 0;
+        _timerPortPulses = 0;
+        _publishedPortB = ComposePortPins(_portB, _portBDir);
+        PortBOutputChanged?.Invoke(_publishedPortB);
     }
 
     public byte Peek(ushort address)
@@ -578,7 +789,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         return register switch
         {
             0x00 => ReadPortValue(_portA, _portADir, PortAInput, PortAExternalInputMask),
-            0x01 => ReadPortValue(_portB, _portBDir, PortBInput),
+            0x01 => ApplyTimerPortB(ReadPortValue(_portB, _portBDir, PortBInput)),
             0x02 => _portADir,
             0x03 => _portBDir,
             0x04 => (byte)_timerA.Counter,
@@ -590,7 +801,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
             0x0A => _todLatched ? _todLatchedMinutes : _todMinutes,
             0x0B => _todLatched ? _todLatchedHours : _todHours,
             0x0C => _sdr,
-            0x0D => (byte)(_interruptFlags | (((_interruptFlags & _interruptMask) != 0) ? 0x80 : 0x00)),
+            0x0D => _ifr.Flags,
             0x0E => ReadControl(_timerA.Control, _timerA.Running),
             0x0F => ReadControl(_timerB.Control, _timerB.Running),
             _ => _registers[register]
@@ -600,20 +811,18 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     public byte Read(ushort address)
     {
         int register = (address - BaseAddress) & 0x0F;
+        SynchronizeTimerRegister(register);
         return register switch
         {
             0x00 => ReadPortValue(_portA, _portADir, PortAInput, PortAExternalInputMask),
-            0x01 => ReadPortValue(_portB, _portBDir, PortBInput),
+            0x01 => ApplyTimerPortB(ReadPortValue(_portB, _portBDir, PortBInput)),
             0x02 => _portADir,
             0x03 => _portBDir,
             0x04 => (byte)_timerA.Counter,
             0x05 => (byte)(_timerA.Counter >> 8),
             0x06 => (byte)_timerB.Counter,
             0x07 => (byte)(_timerB.Counter >> 8),
-            0x08 => ReadTodTenths(),
-            0x09 => _todLatched ? _todLatchedSeconds : _todSeconds,
-            0x0A => _todLatched ? _todLatchedMinutes : _todMinutes,
-            0x0B => ReadTodHours(),
+            0x08 or 0x09 or 0x0A or 0x0B => ReadTod(register),
             0x0C => _sdr,
             0x0D => ReadInterruptControlRegister(),
             // VICE ciacore.c CIA_CRA and CIA_CRB: (c_cia & ~CIA_CR_START) | running.
@@ -626,19 +835,8 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     private static byte ReadControl(byte control, bool running)
         => (byte)((control & 0xFE) | (running ? 1 : 0));
 
-    private byte ReadTodTenths()
-    {
-        if (_todLatched)
-        {
-            // TENTHS read releases the latch (VICE / 6526 spec).
-            var latched = _todLatchedTenths;
-            _todLatched = false;
-            return latched;
-        }
-        return _todTenths;
-    }
-
-    private byte ReadTodHours()
+    /// <summary>2026-11-26, FR-CIA-002 ac-04. Synchronize the read buffer when it is unlocked.</summary>
+    private byte ReadTod(int register)
     {
         // Reading HOUR latches a snapshot of the current TOD; subsequent
         // reads of MIN/SEC return the latched values until TENTHS is read.
@@ -648,117 +846,138 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
             _todLatchedSeconds = _todSeconds;
             _todLatchedMinutes = _todMinutes;
             _todLatchedHours = _todHours;
-            _todLatched = true;
         }
-        return _todLatchedHours;
+        if (register == 0x08)
+            _todLatched = false;
+        else if (register == 0x0B)
+            _todLatched = true;
+
+        return register switch
+        {
+            0x08 => _todLatchedTenths,
+            0x09 => _todLatchedSeconds,
+            0x0A => _todLatchedMinutes,
+            _ => _todLatchedHours
+        };
     }
 
     public void Write(ushort address, byte value)
     {
         int register = (address - BaseAddress) & 0x0F;
+        SynchronizeTimerRegister(register);
         _registers[register] = value;
+        if (TryWriteTimer(register, value))
+            return;
         
         switch (register)
         {
-            // Timer A
-            case 0x04: _timerA.Latch = (ushort)((_timerA.Latch & 0xFF00) | value); break;
-            case 0x05: 
-                _timerA.Latch = (ushort)((_timerA.Latch & 0x00FF) | (value << 8));
-                if ((_timerA.Control & 0x01) == 0)
-                    _timerA.Counter = _timerA.Latch;
-                break;
-            case 0x0E:
-                {
-                    var wasRunning = _timerA.Running;
-                    var wasOutput = (_timerA.Control & 0x40) != 0;
-                    _timerA.Control = (byte)(value & 0xEF);
-                    _registers[register] = _timerA.Control;
-                    _timerA.Running = (value & 0x01) != 0;
-                    var nowOutput = (_timerA.Control & 0x40) != 0;
-                    if (wasOutput != nowOutput)
-                    {
-                        // VICE clears the shifter when SP mode changes and
-                        // drives CNT high on the switch into output mode.
-                        _srBits = 0;
-                        _sdrShifter = 0;
-                        _sdrPending = false;
-                        _sdrValid = false;
-                        _sdrTransmitting = false;
-                        if (nowOutput)
-                            SerialClockPin = true;
-                    }
+            case 0x0B: WriteTodOrAlarm(register, ref _todHours, ref _todAlarmHours, value); break;
+            case 0x0A: WriteTodOrAlarm(register, ref _todMinutes, ref _todAlarmMinutes, value); break;
+            case 0x09: WriteTodOrAlarm(register, ref _todSeconds, ref _todAlarmSeconds, value); break;
+            case 0x08: WriteTodOrAlarm(register, ref _todTenths, ref _todAlarmTenths, value); break;
 
-                    ScheduleControlPipeline(ref _timerA, value, wasRunning);
-                    break;
-                }
-                
-            // Timer B
-            case 0x06: _timerB.Latch = (ushort)((_timerB.Latch & 0xFF00) | value); break;
-            case 0x07:
-                _timerB.Latch = (ushort)((_timerB.Latch & 0x00FF) | (value << 8));
-                if ((_timerB.Control & 0x01) == 0)
-                    _timerB.Counter = _timerB.Latch;
-                break;
-            case 0x0F:
-                {
-                    var wasRunning = _timerB.Running;
-                    _timerB.Control = (byte)(value & 0xEF);
-                    _registers[register] = _timerB.Control;
-                    _timerB.Running = (value & 0x01) != 0;
-                    ScheduleControlPipeline(ref _timerB, value, wasRunning);
-                    break;
-                }
-            case 0x0B: WriteTodOrAlarm(ref _todHours, ref _todAlarmHours, value); break;
-            case 0x0A: WriteTodOrAlarm(ref _todMinutes, ref _todAlarmMinutes, value); break;
-            case 0x09: WriteTodOrAlarm(ref _todSeconds, ref _todAlarmSeconds, value); break;
-            case 0x08: WriteTodOrAlarm(ref _todTenths, ref _todAlarmTenths, value); break;
-
-            // SDR ($DC0C): VICE stores the byte. A write while output mode
-            // is idle sets sdr_valid-equivalent pending. A write during a
-            // byte queues the next byte. A write before CRA bit 6 turns on
-            // is cleared by the mode switch and does not arm a transfer.
             case 0x0C:
                 _sdr = value;
                 _registers[0x0C] = value;
                 if ((_timerA.Control & 0x40) != 0)
-                {
-                    // A write while idle arms the next 16 half-cycles.
-                    // A write during a byte is the buffered next byte.
-                    if (_srBits == 0)
-                        _sdrPending = true;
-                    else
-                        _sdrValid = true;
-                }
+                    _sdrDelay |= LoadSdrNextClock;
 
                 break;
                 
             // Ports
             case 0x00:
-                _portA = value;
-                PortAOutputChanged?.Invoke(ComposePortPins(_portA, _portADir));
+                WritePortA(ref _portA, value);
                 break;
             case 0x02:
-                _portADir = value;
-                PortAOutputChanged?.Invoke(ComposePortPins(_portA, _portADir));
+                WritePortA(ref _portADir, value, directionRegister: true);
                 break;
             case 0x01:
                 _portB = value;
-                PortBOutputChanged?.Invoke(ComposePortPins(_portB, _portBDir));
+                PublishPortB();
                 break;
             case 0x03:
                 _portBDir = value;
-                PortBOutputChanged?.Invoke(ComposePortPins(_portB, _portBDir));
+                PublishPortB();
                 break;
             
             // Interrupt mask
             case 0x0D:
-                if ((value & 0x80) != 0)
-                    _interruptMask |= (byte)(value & 0x7F);
-                else
-                    _interruptMask &= (byte)(~value & 0x7F);
-                ScheduleIrqLineFromFlags();
+                WriteInterruptMask(value);
                 break;
         }
+    }
+
+    /// <summary>Dispatch a synchronized timer-register write after storing its raw byte.</summary>
+    /// <remarks>2026-12-12, FR-CIA-001/ac-timer-latch-writes-during-load and ac-07: factor the existing latch/control paths without changing LOAD or alarm order.</remarks>
+    /// <param name="register">Mirrored CIA register number, already synchronized by the caller.</param>
+    /// <param name="value">Original guest write byte.</param>
+    /// <returns>True after handling one of the six timer registers; false for every other register.</returns>
+    private bool TryWriteTimer(int register, byte value)
+    {
+        switch (register)
+        {
+            case 0x04:
+                WriteTimerLatchLow(ref _timerA, value);
+                ArmTimerAlarms(TimerAInterrupt);
+                break;
+            case 0x05:
+                WriteTimerLatchHigh(ref _timerA, value);
+                ArmTimerAlarms(TimerAInterrupt);
+                break;
+            case 0x0E:
+                WriteTimerAControl(register, value);
+                break;
+            case 0x06:
+                WriteTimerLatchLow(ref _timerB, value);
+                ArmTimerAlarms(TimerBInterrupt);
+                break;
+            case 0x07:
+                WriteTimerLatchHigh(ref _timerB, value);
+                ArmTimerAlarms(TimerBInterrupt);
+                break;
+            case 0x0F:
+                WriteTimerBControl(register, value);
+                break;
+            default:
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Apply the existing Timer A control, serial-direction, alarm, and port sequence.</summary>
+    /// <remarks>2026-12-12, FR-CIA-001/ac-07 and ac-timer-output-pb6-pb7: retain force-load scheduling and output-latch ordering.</remarks>
+    /// <param name="register">Control register slot receiving the stored control byte.</param>
+    /// <param name="value">Original guest control byte, including the transient force-load strobe.</param>
+    private void WriteTimerAControl(int register, byte value)
+    {
+        var wasOutput = (_timerA.Control & 0x40) != 0;
+        if ((value & 1) != 0 && (_timerA.Control & 1) == 0)
+            _timerPortToggles |= TimerAPortBit;
+        _timerA.Control = (byte)(value & 0xEF);
+        _registers[register] = _timerA.Control;
+        _timerA.Running = (value & 0x01) != 0;
+        var nowOutput = (_timerA.Control & 0x40) != 0;
+        if (wasOutput != nowOutput)
+            ChangeSerialDirection(nowOutput);
+        ScheduleForceLoad(ref _timerA, value);
+        ArmTimerAlarms(TimerAInterrupt);
+        PublishPortB();
+    }
+
+    /// <summary>Apply Timer B control while retaining its Timer A underflow alarm selection.</summary>
+    /// <remarks>2026-12-12, FR-CIA-001/ac-07 and ac-timer-b-clock-and-cascade-pipeline: retain the existing force-load and cascade scheduling.</remarks>
+    /// <param name="register">Control register slot receiving the stored control byte.</param>
+    /// <param name="value">Original guest control byte.</param>
+    private void WriteTimerBControl(int register, byte value)
+    {
+        if ((value & 1) != 0 && (_timerB.Control & 1) == 0)
+            _timerPortToggles |= TimerBPortBit;
+        _timerB.Control = (byte)(value & 0xEF);
+        _registers[register] = _timerB.Control;
+        _timerB.Running = (value & 0x01) != 0;
+        ScheduleForceLoad(ref _timerB, value);
+        ArmTimerAlarms(TimerBCountsTimerAUnderflow() ? TimerInterrupts : TimerBInterrupt);
+        PublishPortB();
     }
 
     public bool HandlesAddress(ushort address) => address >= BaseAddress && address < BaseAddress + 0x0100;
@@ -775,159 +994,269 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         return (byte)(outputLatch | ~dataDirection);
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-cia2-iec.
+    /// Compare the full driven pin byte before and after either port-register write.
+    /// 2026-11-27, ac-c64-native-glue-bank-alarm. Report only an actual DDR change as such.
+    /// </summary>
+    private void WritePortA(ref byte register, byte value, bool directionRegister = false)
+    {
+        byte previous = ComposePortPins(_portA, _portADir);
+        var update = directionRegister && register != value ? PortAUpdate.DirectionChange : PortAUpdate.RegisterWrite;
+        register = value;
+        byte pins = ComposePortPins(_portA, _portADir);
+        PublishPortA(pins, liveChange: pins != previous, update);
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-cia2-iec.
+    /// Publish the pins to the existing port hook, then signal the owning interface.
+    /// </summary>
+    private void PublishPortA(byte pins, bool liveChange, PortAUpdate update)
+    {
+        PortAOutputChanged?.Invoke(pins);
+        PortAOutputPublished?.Invoke(pins, liveChange, update);
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-CIA-001 ac-timer-output-pb6-pb7. Overlay the enabled
+    /// timer pins on either the read inputs or the write-driven port pins.
+    /// </summary>
+    private byte ApplyTimerPortB(byte pins)
+    {
+        pins = ApplyTimerPortBit(pins, _timerA.Control, TimerAPortBit);
+        return ApplyTimerPortBit(pins, _timerB.Control, TimerBPortBit);
+    }
+
+    private byte ApplyTimerPortBit(byte pins, byte control, byte mask)
+    {
+        if ((control & TimerPortEnabled) == 0)
+            return pins;
+        byte levels = (control & TimerPortToggleMode) != 0 ? _timerPortToggles : _timerPortPulses;
+        return (byte)((pins & ~mask) | (levels & mask));
+    }
+
+    /// <summary>2026-11-26, FR-CIA-001 ac-timer-output-pb6-pb7. Publish driven Port B after a register write.</summary>
+    private void PublishPortB() => PublishPortB(ApplyTimerPortB(ComposePortPins(_portB, _portBDir)));
+
+    private void PublishPortB(byte pins)
+    {
+        if (_publishedPortB == pins)
+            return;
+
+        _publishedPortB = pins;
+        PortBOutputChanged?.Invoke(pins);
+    }
+
     private static TimerState CreateResetTimer() => new()
     {
         Latch = 0xFFFF,
         Counter = 0xFFFF
     };
 
-    private static void ScheduleControlPipeline(ref TimerState timer, byte control, bool wasRunning)
+    /// <summary>
+    /// 2026-11-26, FR-CIA-001 ac-07. Schedule VICE's FLOAD to LOAD1 to LOAD
+    /// sequence. The register write path masks the strobe from readback.
+    /// A subsequent write replaces FLOAD and preserves any stage already advanced.
+    /// </summary>
+    private static void ScheduleForceLoad(ref TimerState timer, byte control)
     {
-        // FR-CIA-TIMER (BACKFILL-CIA): CRA / CRB bit 4 is the FORCE_LOAD
-        // strobe. Real 6526 reloads the counter from the latch on the
-        // cycle the write hits the bus, then the strobe auto-clears
-        // (handled by the & 0xEF mask in the CRA / CRB write path). The
-        // load is immediate so software writing CRA |= 0x10 sees the
-        // reloaded counter without an intervening tick.
-        var forceLoad = (control & 0x10) != 0;
-        if (forceLoad)
-        {
-            // VICE ciatimer: FLOAD sets LOAD1, the next clock sets LOAD,
-            // which copies latch into cnt (ciatimer.h ciat_init_table /
-            // ciat_update). Do not reload on the CRA/CRB write cycle
-            // (Wolf64 2060404 nTA=$0913 mTA=$4024 after KERNAL CRA=$11).
-            timer.LoadDelay = 2;
-        }
-
-        // Pipeline delay rules:
-        //   * Fresh start (was stopped, now running): 2 cycles of count
-        //     delay before the first decrement; +1 extra when force-load
-        //     is combined with the start because VICE LOAD clears COUNT3.
-        //   * Already running + force-load: keep counting the old value
-        //     until LOAD; CountDelay stays 0 so the pre-load ticks still
-        //     decrement.
-        //   * Stopped (bit 0 = 0): no count delay; LOAD still fires.
-        if (timer.Running)
-        {
-            if (!wasRunning)
-                timer.CountDelay = 2;
-        }
-        else
-        {
-            timer.CountDelay = 0;
-        }
+        timer.Pipeline &= ~TimerPipeline.ForceLoad;
+        if ((control & 0x10) != 0)
+            timer.Pipeline |= TimerPipeline.ForceLoad;
     }
 
-    private static bool TickTimer(ref TimerState timer)
+    /// <summary>2026-11-26, FR-CIA-001 ac-06/ac-timer-latch-writes-during-load. During LOAD, change the counter low byte too.</summary>
+    private static void WriteTimerLatchLow(ref TimerState timer, byte value)
     {
-        if (timer.LoadDelay > 0)
-        {
-            timer.LoadDelay--;
-            if (timer.LoadDelay == 0)
-            {
-                timer.Counter = timer.Latch;
-                // VICE LOAD clears COUNT3; COUNT2/COUNT3 must re-prime
-                // before the next decrement (Wolf64 2060406 nTA=$4025 mTA=$4024).
-                timer.CountDelay = 1;
-                return false;
-            }
-        }
+        timer.Latch = (ushort)((timer.Latch & 0xFF00) | value);
+        if ((timer.Pipeline & TimerPipeline.Load) != TimerPipeline.None)
+            timer.Counter = (ushort)((timer.Counter & 0xFF00) | value);
+    }
 
-        if (!timer.Running)
-            return false;
+    /// <summary>2026-11-26, FR-CIA-001 ac-06/ac-timer-latch-writes-during-load. Copy the full latch during LOAD or while stopped.</summary>
+    private static void WriteTimerLatchHigh(ref TimerState timer, byte value)
+    {
+        timer.Latch = (ushort)((timer.Latch & 0x00FF) | (value << 8));
+        if (!timer.Running || (timer.Pipeline & TimerPipeline.Load) != TimerPipeline.None)
+            timer.Counter = timer.Latch;
+    }
 
-        if (timer.CountDelay > 0)
-        {
-            timer.CountDelay--;
-            return false;
-        }
+    /// <summary>2026-11-26, FR-SNP-003. Infer steady stages for register-only snapshots.</summary>
+    private static TimerPipeline GetSteadyTimerPipeline(TimerState timer, bool phi2)
+    {
+        var steady = timer.Running && phi2 ? TimerPipeline.Count2 | TimerPipeline.Count3 : TimerPipeline.None;
+        if ((timer.Control & 0x08) != 0)
+            steady |= TimerPipeline.OneShot0 | TimerPipeline.OneShot;
+        return steady;
+    }
 
-        if (timer.Counter != 0)
+    /// <summary>
+    /// 2026-11-26, FR-CIA-001 ac-timer-a-count-source-pipeline. The previous
+    /// COUNT3 decrements the counter before the transition.
+    /// 2026-11-26, FR-CIA-001 ac-03, ac-timer-b-clock-and-cascade-pipeline, and
+    /// ac-timer-one-shot-underflow-window. Advance the VICE stages and resolve
+    /// underflow, reload, and live START in native order (ciatimer.c:130-160,
+    /// ciatimer.h:321-341).
+    /// </summary>
+    private static bool TickTimer(ref TimerState timer, bool phi2)
+    {
+        var old = timer.Pipeline;
+        if ((old & TimerPipeline.Count3) != TimerPipeline.None && timer.Counter != 0)
             timer.Counter--;
 
-        return timer.Counter == 0;
+        var next = timer.Running && phi2 ? TimerPipeline.Count2 : TimerPipeline.None;
+        if ((old & TimerPipeline.Count2) != TimerPipeline.None ||
+            (timer.Running && (old & TimerPipeline.Step) != TimerPipeline.None))
+            next |= TimerPipeline.Count3;
+        if ((old & TimerPipeline.ForceLoad) != TimerPipeline.None)
+            next |= TimerPipeline.Load1;
+        if ((old & TimerPipeline.Load1) != TimerPipeline.None)
+            next |= TimerPipeline.Load;
+        if ((timer.Control & 0x08) != 0)
+            next |= TimerPipeline.OneShot0;
+        if ((old & TimerPipeline.OneShot0) != TimerPipeline.None)
+            next |= TimerPipeline.OneShot;
+
+        bool underflow = timer.Counter == 0 && (next & TimerPipeline.Count3) != TimerPipeline.None;
+        if (underflow)
+            next |= TimerPipeline.Load;
+        if ((next & TimerPipeline.Load) != TimerPipeline.None)
+        {
+            timer.Counter = timer.Latch;
+            next &= ~TimerPipeline.Count3;
+        }
+        if (underflow && (next & (TimerPipeline.OneShot0 | TimerPipeline.OneShot)) != TimerPipeline.None)
+        {
+            timer.Running = false;
+            next &= ~TimerPipeline.Count2;
+        }
+
+        timer.Pipeline = next;
+        return underflow;
     }
 
     private void UnderflowTimerA()
     {
-        _timerA.Counter = _timerA.Latch;
-        if ((_timerA.Control & 0x08) != 0)
-        {
-            _timerA.Running = false;
-            _timerA.CountDelay = 0;
-        }
-        else
-        {
-            _timerA.CountDelay = 1;
-        }
-
-        SetInterruptFlag(0x01);
+        _ifr.QueuedUnderflows |= TimerAInterrupt;
 
         // VICE ciacore_intta: output mode (CRA bit 6) advances one
         // half-cycle per Timer A underflow. Input mode is CNT-driven.
-        if ((_timerA.Control & 0x40) != 0)
-            AdvanceSerialOutput();
+        if ((_timerA.Control & 0x40) != 0 && (_srBits != 0 || _sdrValid))
+        {
+            var adjacentUnderflow = (_sdrDelay & (CntNextClock | SuppressCntNextClock)) != 0;
+            _sdrDelay |= adjacentUnderflow ? SuppressCntInTwoClocks : CntInTwoClocks;
+        }
     }
 
-    private void AdvanceSerialOutput()
+    /// <summary>2026-11-24, FR-CIA-005 ac-04. Load or queue the effective SDR write.</summary>
+    private void LoadSerialShifter()
     {
-        // VICE ciacore_intta schedules a half-cycle only when a byte is
-        // in progress or a fresh SDR write is waiting. An idle shifter
-        // does not start another copy of the same byte.
         if (_srBits == 0)
         {
-            if (!_sdrPending && !_sdrValid)
-                return;
-
             _srBits = 16;
             _sdrShifter = _sdr << 1;
-            _sdrPending = false;
-            _sdrValid = false;
             _sdrTransmitting = true;
         }
-
-        if ((_srBits & 1) == 0)
+        else if (_srBits == 1)
         {
-            // Even count before the decrement: this phase drives CNT low
-            // and emits the bit just left of the byte.
-            _srBits--;
+            _sdrShifter |= _sdr;
+            _srBits = 17;
+        }
+        else
+            _sdrValid = true;
+    }
+
+    /// <summary>2026-11-24, FR-CIA-005 ac-01/ac-03/ac-06. Advance the serial events and publish IRQ.</summary>
+    private void TickSerialOutput()
+    {
+        var finish = 0u;
+        if ((_sdrDelay & CntNow) != 0 && AdvanceSerialOutput())
+            finish = FinishInTwoClocks;
+
+        if ((_sdrDelay & FinishNow) != 0)
+            LatchInterrupt(0x08);
+        AdvanceInterrupts();
+
+        _sdrDelay = (((_sdrDelay | finish) << 1) & SerialRetainedEvents) |
+            (_cntOutput ? CntHistoryNow : 0);
+    }
+
+    /// <summary>2026-11-24, FR-CIA-005 ac-01/ac-03/ac-06. Emit one scheduled CNT half-cycle.</summary>
+    private bool AdvanceSerialOutput()
+    {
+        if (_srBits != 0 && (--_srBits & 1) != 0)
+        {
             SerialPortPin = ((_sdrShifter >> 8) & 1) != 0;
+            _cntOutput = false;
             SerialClockPin = false;
             _sdrShiftRegister = (byte)(_sdrShifter & 0xFF);
-            if (_srBits == 1)
+            if (_srBits != 1)
+                return false;
+
+            if (_sdrValid)
             {
-                SetInterruptFlag(0x08);
-                if (_sdrValid)
-                {
-                    _sdrShifter |= _sdr;
-                    _sdrValid = false;
-                    _srBits = 17;
-                }
+                _sdrShifter |= _sdr;
+                _sdrValid = false;
+                _srBits = 17;
             }
+            return true;
+        }
+
+        _sdrShifter = (_sdrShifter << 1) & 0xFFFF;
+        _cntOutput = true;
+        SerialClockPin = true;
+        _sdrShiftRegister = (byte)(_sdrShifter & 0xFF);
+        if (_srBits == 0)
+            _sdrTransmitting = false;
+        return false;
+    }
+
+    /// <summary>2026-11-24, FR-CIA-005 ac-02/ac-03. Preserve VICE's partial-byte completion on CRA changes.</summary>
+    private void ChangeSerialDirection(bool output)
+    {
+        if (_srBits is > 1 and < 15 || (_srBits == 15 && (_sdrDelay & CntHistoryTwoClocksAgo) == 0))
+            _sdrDelay |= FinishInTwoClocks;
+
+        if (output)
+        {
+            if (_sdrForceFinish)
+                _sdrDelay |= FinishInTwoClocks;
+            _sdrForceFinish = false;
+            SerialClockPin = true;
         }
         else
         {
-            _srBits--;
-            _sdrShifter = (_sdrShifter << 1) & 0xFFFF;
-            SerialClockPin = true;
-            _sdrShiftRegister = (byte)(_sdrShifter & 0xFF);
-            if (_srBits == 0)
-                _sdrTransmitting = false;
+            _sdrForceFinish = (_sdrDelay & CntHistoryPreviousTwo) != CntHistoryPreviousTwo ||
+                (_srBits != 2 && (_sdrDelay & (CntInTwoClocks | CntNextClock | CntNow)) == CntNow);
         }
+
+        _srBits = 0;
+        _sdrValid = false;
+        _sdrTransmitting = false;
+        _cntOutput = true;
+        _sdrDelay &= ~SerialCntEvents;
     }
 
     /// <summary>
-    /// FR/TR: FR-CIA (BACKFILL-CIA FLAG pin).
-    /// Models a high-to-low transition on the CIA FLAG pin (FLG, pin 24).
-    /// The transition latches ICR bit 4 and recomputes the IRQ output
-    /// via the shared interrupt path; IMR bit 4 gates the IRQ assert.
-    /// Surfaces only the generic pin-edge contract so board-level glue can
-    /// drive the latch.
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-c64-native-cia-cnt-input.
+    /// Drive the CNT input level. An unchanged level has no side effects.
     /// </summary>
+    public void SetSerialClockInput(bool high)
+    {
+        if (high == _cntInput)
+            return;
+        _cntInput = high;
+        if (high)
+            TriggerCntEdge();
+    }
+
     /// <summary>
     /// FR-CIA-005. One external CNT edge. In input mode (CRA bit 6 clear)
     /// eight edges latch ICR bit 3. Output mode clocks from Timer A, so an
     /// external edge does not shift.
+    /// 2026-11-24, FR-CIA-005 ac-05 and ac-03. The SDR flag latches on the
+    /// eighth rising edge. VICE runs the asynchronous IRQ on a later gate.
     /// </summary>
     public void TriggerCntEdge()
     {
@@ -943,148 +1272,103 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
         _sdr = _sdrInputShifter;
         _sdrInputEdges = 0;
         _sdrInputShifter = 0;
-        SetInterruptFlag(0x08);
+        LatchPinInterrupt(0x08);
     }
 
-    public void TriggerFlagPin()
-    {
-        // ICR bit 4 = FLG interrupt source. SetInterruptFlag latches the
-        // bit and refreshes the IRQ output using the same path used by
-        // Timer A / B underflows, the SDR shift-complete event, and the
-        // TOD alarm match.
-        SetInterruptFlag(0x10);
-    }
-
-    private void UnderflowTimerB()
-    {
-        _timerB.Counter = _timerB.Latch;
-        if ((_timerB.Control & 0x08) != 0)
-        {
-            _timerB.Running = false;
-            _timerB.CountDelay = 0;
-        }
-        else
-        {
-            _timerB.CountDelay = 1;
-        }
-
-        SetInterruptFlag(0x02);
-    }
+    /// <summary>
+    /// FR/TR: FR-CIA (BACKFILL-CIA FLAG pin).
+    /// Models a high-to-low transition on the CIA FLAG pin (FLG, pin 24).
+    /// 2026-11-24, FR-CIA-007 ac-02/ac-06. The edge sets ICR bit 4 before
+    /// the asynchronous alarm advances the shared interrupt stages.
+    /// </summary>
+    public void TriggerFlagPin() => LatchPinInterrupt(0x10);
 
     // Timer B input-source select (CRB bits 5-6, INMODE):
     //   00 -> phi2 cycles (default; counts every Tick).
     //   01 -> CNT pin transitions (NOT IMPLEMENTED; CNT not yet plumbed).
     //   10 -> Timer A underflow events (chained mode for 32-bit timers).
-    //   11 -> Timer A underflow gated by CNT high (NOT IMPLEMENTED;
-    //         currently behaves like mode 10 because CNT is not plumbed).
-    // FR-CIA-TIMER (BACKFILL-CIA): mode 10 is the demo-relevant chain;
-    // modes 01 + 11 stay deferred until CNT pin plumbing lands.
+    //   11 -> shares the underflow STEP path with mode 10 in pinned VICE.
     private bool TimerBCountsPhi2() => (_timerB.Control & 0x60) == 0x00;
 
     private bool TimerBCountsTimerAUnderflow() => (_timerB.Control & 0x40) != 0;
 
-    private void WriteTodOrAlarm(ref byte clockRegister, ref byte alarmRegister, byte value)
+    /// <summary>
+    /// 2026-11-26, FR-CIA-007 ac-timer-b-cascade-irq-clock. A queued STEP
+    /// primes COUNT3 on the next gate. With a zero counter, VICE schedules
+    /// that gate as Timer B's own alarm (ciatimer.h:155-223,382-389).
+    /// </summary>
+    private bool TimerBStepWillUnderflow()
+        => _timerB.Running && _timerB.Counter == 0 && (_timerB.Pipeline & TimerPipeline.Step) != TimerPipeline.None;
+
+    /// <summary>
+    /// 2026-11-26, FR-CIA-002 ac-03/ac-tod-pinned-hours-and-digit-carry/ac-tod-alarm-on-changed-value.
+    /// Mask time or alarm writes, handle the live divider, and test actual changes for an alarm match.
+    /// </summary>
+    private void WriteTodOrAlarm(int register, ref byte clockRegister, ref byte alarmRegister, byte value)
     {
-        if ((_timerB.Control & 0x80) != 0)
+        bool alarm = (_timerB.Control & 0x80) != 0;
+        value &= register switch
         {
-            alarmRegister = value;
-        }
-        else
+            0x08 => (byte)0x0F,
+            0x0B => (byte)0x9F,
+            _ => (byte)0x7F
+        };
+
+        if (!alarm)
         {
-            clockRegister = value;
-        }
-    }
-
-    private static byte IncrementBcd(byte value, byte max)
-    {
-        if (value >= max)
-            return 0x00;
-
-        var low = (value + 1) & 0x0F;
-        var high = value & 0xF0;
-
-        if (low <= 0x09)
-            return (byte)(high | low);
-
-        return (byte)(((high + 0x10) & 0xF0) | 0x00);
-    }
-
-    // FR-CIA-TOD (#45 followup): real 6526 HOUR is 12-hour BCD with AM/PM
-    // in bit 7. Increment cycles 1..12 in the low five bits; the 12 -> 1
-    // boundary toggles bit 7. Bits 5 and 6 are reserved (0) and the low
-    // five bits cover BCD up to 0x12.
-    private static byte IncrementTodHourBcd(byte hour)
-    {
-        var amPm = (byte)(hour & 0x80);
-        var bcd = (byte)(hour & 0x1F);
-
-        byte nextBcd;
-        if (bcd == 0x12)
-        {
-            // 12 -> 1; toggle AM/PM.
-            nextBcd = 0x01;
-            amPm ^= 0x80;
-        }
-        else if ((bcd & 0x0F) == 0x09)
-        {
-            // 09 -> 10; carry into the BCD tens nibble.
-            nextBcd = (byte)((bcd & 0xF0) + 0x10);
-        }
-        else
-        {
-            nextBcd = (byte)(bcd + 1);
-        }
-
-        return (byte)(amPm | (nextBcd & 0x1F));
-    }
-
-    private void SetInterruptFlag(byte flag)
-    {
-        _interruptFlags |= flag;
-        ScheduleIrqLineFromFlags();
-    }
-
-    private byte ReadInterruptControlRegister()
-    {
-        var result = (byte)(_interruptFlags | (((_interruptFlags & _interruptMask) != 0) ? 0x80 : 0x00));
-        _interruptFlags = 0;
-        _irqLineRaiseDelay = 0;
-        _cyclesSinceIcrRead = 0;
-        // VICE read_icr: my_set_int(false) even if flags drain on ACK1.
-        // Always Release so a desynced _irqAsserted cannot leave the CPU
-        // IRQ line high (Wolf64 2208208 nirq never returned to 0).
-        _irqAsserted = false;
-        _irqLine.Release(this);
-        return result;
-    }
-
-    private void ScheduleIrqLineFromFlags()
-    {
-        var shouldAssert = (_interruptFlags & _interruptMask) != 0;
-        if (shouldAssert)
-        {
-            if (!_irqAsserted && _irqLineRaiseDelay == 0)
+            if (register == 0x0B)
             {
-                // VICE new CIA: rdi+1==rclk uses RAISE1 (2 clocks), else RAISE0 (1).
-                _irqLineRaiseDelay = _cyclesSinceIcrRead <= 1 ? 2 : 1;
+                _todStopped = true;
+                if ((value & 0x1F) == 0x12)
+                    value ^= 0x80;
             }
-            return;
+            else if (register == 0x08 && _todStopped)
+            {
+                _todStopped = false;
+                _todDivider = 0;
+            }
         }
 
-        _irqLineRaiseDelay = 0;
-        RefreshIrqLine();
-    }
-
-    private void RefreshIrqLine()
-    {
-        var shouldAssert = (_interruptFlags & _interruptMask) != 0;
-        if (shouldAssert == _irqAsserted)
+        ref byte target = ref (alarm ? ref alarmRegister : ref clockRegister);
+        if (target == value)
             return;
 
-        _irqAsserted = shouldAssert;
-        if (shouldAssert)
-            _irqLine.Assert(this);
-        else
-            _irqLine.Release(this);
+        target = value;
+        CheckTodAlarm();
+        AdvanceInterrupts();
     }
+
+    /// <summary>2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry. Carry only at the pinned equality values.</summary>
+    private static bool AdvanceTodPair(ref byte value)
+    {
+        int low = (value + 1) & 0x0F;
+        int high = value & 0x70;
+        if (low == 10)
+        {
+            low = 0;
+            high = (high + 0x10) & 0x70;
+            if (high == 0x60)
+            {
+                value = 0;
+                return true;
+            }
+        }
+
+        value = (byte)(high | low);
+        return false;
+    }
+
+    /// <summary>2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry. Flip AM/PM when the clock enters twelve.</summary>
+    private static byte AdvanceTodHour(byte hour)
+    {
+        int next = (hour & 0x1F) switch
+        {
+            0x09 => 0x10,
+            0x12 => 0x01,
+            _ => (hour & 0x10) | ((hour + 1) & 0x0F)
+        };
+        int amPm = hour & 0x80;
+        return (byte)(next | (next == 0x12 ? amPm ^ 0x80 : amPm));
+    }
+
 }

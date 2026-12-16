@@ -9,6 +9,7 @@ using Xunit;
 /// Linux desktop deployment contract: every case carries the Host=Linux trait, and the BuildTest target
 /// excludes that trait on other hosts by filter (TR-BUILD-001 ac-12), so no case is ever skipped.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Host", "Linux")]
 public sealed class UserLocalDeploymentTests
 {
@@ -43,7 +44,7 @@ public sealed class UserLocalDeploymentTests
         Assert.Equal("existing user data", File.ReadAllText(data));
         Assert.Equal("keymap", File.ReadAllText(Path.Combine(result.ReleasePath, "data", "C64", "synthetic.vkm")));
         string[] arguments = ["space argument", "quote'\" $HOME %f `literal` \\", "--flag"];
-        var launched = await Launch(paths.Launcher, arguments, fixture.Root);
+        var launched = await (Launch(paths.Launcher, arguments, fixture.Root)).ConfigureAwait(true);
         Assert.Equal(new[] { "first" }.Concat(arguments), launched);
 
         string desktop = File.ReadAllText(paths.Desktop);
@@ -51,12 +52,12 @@ public sealed class UserLocalDeploymentTests
         Assert.Contains("%%", desktop, StringComparison.Ordinal);
         Assert.Contains("\\\\$cash", desktop, StringComparison.Ordinal);
         Assert.DoesNotContain("Exec=vicesharp", desktop, StringComparison.Ordinal);
-        if (Environment.GetEnvironmentVariable("VICESHARP_DEPLOY_TEST_DESKTOP_TOOLS") == "1")
+        if (string.Equals(Environment.GetEnvironmentVariable("VICESHARP_DEPLOY_TEST_DESKTOP_TOOLS"), "1", global::System.StringComparison.Ordinal))
         {
-            await Run("desktop-file-validate", [paths.Desktop], fixture.Root);
+            await (Run("desktop-file-validate", [paths.Desktop], fixture.Root)).ConfigureAwait(true);
             string game = Path.Combine(fixture.Root, "game space '$cash%\"`.t64");
             File.WriteAllText(game, "synthetic argument only");
-            var desktopLaunch = await Launch("gio", ["launch", paths.Desktop, game], fixture.Root);
+            var desktopLaunch = await (Launch("gio", ["launch", paths.Desktop, game], fixture.Root)).ConfigureAwait(true);
             Assert.Equal(new[] { "first", game }, desktopLaunch);
         }
     }
@@ -73,8 +74,8 @@ public sealed class UserLocalDeploymentTests
 
         Assert.NotEqual(first.ReleasePath, second.ReleasePath);
         Assert.True(Directory.Exists(first.ReleasePath));
-        Assert.Equal(new[] { "first" }, await Launch(Path.Combine(first.ReleasePath, "ViceSharp.Avalonia"), [], fixture.Root));
-        Assert.Equal(new[] { "second" }, await Launch(paths.Launcher, [], fixture.Root));
+        Assert.Equal(new[] { "first" }, await (Launch(Path.Combine(first.ReleasePath, "ViceSharp.Avalonia"), [], fixture.Root)).ConfigureAwait(true));
+        Assert.Equal(new[] { "second" }, await (Launch(paths.Launcher, [], fixture.Root)).ConfigureAwait(true));
         Assert.Equal(second.ReleasePath, new DirectoryInfo(paths.Current).ResolveLinkTarget(true)!.FullName);
     }
 
@@ -113,7 +114,7 @@ public sealed class UserLocalDeploymentTests
         Assert.Equal(externalBin, new DirectoryInfo(binAlias).LinkTarget);
         Assert.Equal(second.ReleasePath, new DirectoryInfo(paths.Current).ResolveLinkTarget(false)!.FullName);
         Assert.True(Directory.Exists(first.ReleasePath));
-        Assert.Equal(new[] { "second" }, await Launch(paths.Launcher, [], fixture.Root));
+        Assert.Equal(new[] { "second" }, await (Launch(paths.Launcher, [], fixture.Root)).ConfigureAwait(true));
     }
 
     [Fact]
@@ -132,7 +133,7 @@ public sealed class UserLocalDeploymentTests
         Assert.Equal(first.ReleasePath, new DirectoryInfo(paths.Current).ResolveLinkTarget(true)!.FullName);
         Assert.Equal(launcher, File.ReadAllText(paths.Launcher));
         Assert.Equal(desktop, File.ReadAllText(paths.Desktop));
-        Assert.Equal(new[] { "first" }, await Launch(paths.Launcher, [], fixture.Root));
+        Assert.Equal(new[] { "first" }, await (Launch(paths.Launcher, [], fixture.Root)).ConfigureAwait(true));
         Assert.Equal(2, Directory.GetDirectories(paths.Releases).Length);
     }
 
@@ -145,9 +146,9 @@ public sealed class UserLocalDeploymentTests
     {
         var fixture = Fixture.Create();
         Assert.ThrowsAny<ArgumentException>(() => UserLocalDeployment.CreatePaths(
-            kind == "root-home" ? "/" : fixture.Home,
+            string.Equals(kind, "root-home", global::System.StringComparison.Ordinal) ? "/" : fixture.Home,
             kind switch { "relative" => "relative/data", "outside" => Path.Combine(fixture.Root, "outside"), _ => null },
-            isRoot: kind == "root"));
+            isRoot: string.Equals(kind, "root", global::System.StringComparison.Ordinal)));
         Assert.False(Directory.Exists(Path.Combine(fixture.Home, ".local")));
     }
 
@@ -161,35 +162,35 @@ public sealed class UserLocalDeploymentTests
     {
         var fixture = Fixture.Create();
         var paths = UserLocalDeployment.CreatePaths(fixture.Home, null, false);
-        if (kind == "destination-link")
+        if (string.Equals(kind, "destination-link", global::System.StringComparison.Ordinal))
             Directory.CreateSymbolicLink(Path.Combine(fixture.Home, ".local"), fixture.Root);
-        if (kind == "payload-link")
+        if (string.Equals(kind, "payload-link", global::System.StringComparison.Ordinal))
             File.CreateSymbolicLink(Path.Combine(fixture.Payload, "external"), fixture.Icon);
-        if (kind == "unmanaged-launcher")
+        if (string.Equals(kind, "unmanaged-launcher", global::System.StringComparison.Ordinal))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(paths.Launcher)!);
             File.WriteAllText(paths.Launcher, "user-created launcher");
         }
-        if (kind == "incomplete-payload")
+        if (string.Equals(kind, "incomplete-payload", global::System.StringComparison.Ordinal))
             File.Move(Path.Combine(fixture.Payload, "libcoreclr.so"), Path.Combine(fixture.Root, "retained-libcoreclr.so"));
 
         Assert.Throws<InvalidOperationException>(() => UserLocalDeployment.Install(fixture.Payload, fixture.Icon,
-            kind == "unsafe-version" ? "../bad" : "1.2.3", paths));
+            string.Equals(kind, "unsafe-version", global::System.StringComparison.Ordinal) ? "../bad" : "1.2.3", paths));
 
         Assert.Null(new DirectoryInfo(paths.Current).LinkTarget);
-        if (kind == "unmanaged-launcher")
+        if (string.Equals(kind, "unmanaged-launcher", global::System.StringComparison.Ordinal))
             Assert.Equal("user-created launcher", File.ReadAllText(paths.Launcher));
     }
 
     private static async Task<string[]> Launch(string executable, string[] arguments, string workingDirectory)
     {
-        string receipt = Path.Combine(workingDirectory, "launch-" + Guid.NewGuid().ToString("N") + ".txt");
-        await Run(executable, arguments, workingDirectory, receipt);
+        string receipt = Path.Combine(workingDirectory, "launch-" + Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture) + ".txt");
+        await (Run(executable, arguments, workingDirectory, receipt)).ConfigureAwait(true);
         var deadline = Stopwatch.StartNew();
         while (!File.Exists(receipt) && deadline.Elapsed < TimeSpan.FromSeconds(5))
-            await Task.Delay(20, TestContext.Current.CancellationToken);
+            await (Task.Delay(20, TestContext.Current.CancellationToken)).ConfigureAwait(true);
         Assert.True(File.Exists(receipt), "The fake payload must actually launch and write its arguments.");
-        return await File.ReadAllLinesAsync(receipt, TestContext.Current.CancellationToken);
+        return await (File.ReadAllLinesAsync(receipt, TestContext.Current.CancellationToken)).ConfigureAwait(true);
     }
 
     private static async Task Run(string executable, string[] arguments, string workingDirectory, string? receipt = null)
@@ -208,8 +209,8 @@ public sealed class UserLocalDeploymentTests
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True(process.ExitCode == 0, $"{executable} exited {process.ExitCode}: {await stdout} {await stderr}");
+        await (process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10))).ConfigureAwait(true);
+        Assert.True(process.ExitCode == 0, $"{executable} exited {process.ExitCode}: {await (stdout).ConfigureAwait(true)} {await (stderr).ConfigureAwait(true)}");
     }
 
     private sealed record Fixture(string Root, string Home, string Payload, string Icon)

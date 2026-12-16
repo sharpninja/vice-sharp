@@ -17,6 +17,8 @@ using Protocol = ViceSharp.Protocol;
 
 namespace ViceSharp.Avalonia;
 
+/// <summary>Owns the existing desktop session presentation and UI event wiring.</summary>
+/// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: retain captured UI continuations, ordinal profile/options comparisons, enum values, and intentionally discarded dialog completion while making analyzer intent explicit.</remarks>
 public partial class MainWindow : Window
 {
     private readonly IHostProtocolClient _hostClient;
@@ -42,20 +44,19 @@ public partial class MainWindow : Window
     private Control? _iecMonitor;
     private readonly string? _startupFile;
 
+    /// <summary>Construct the existing desktop session, view instances, and UI event wiring.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: factor contiguous wiring sections while retaining readonly initialization, UI callback semantics, layout order, and timer intervals.</remarks>
     public MainWindow()
     {
         InitializeComponent();
         _startupFile = DesktopFileAssociations.TryGetOpenPath(Environment.GetCommandLineArgs());
-
         // Opt-in UI-thread pinning (TR-HOST-AFFINITY-001): VICESHARP_UI_CPU names the
         // logical CPU the Avalonia UI thread runs on, complementing VICESHARP_EMU_CPU
         // for the emulation worker. Unset/invalid -> scheduler-managed as before.
         ViceSharp.Host.Services.ThreadAffinity.TryPinCurrentThreadFromEnvironment("VICESHARP_UI_CPU");
-
         // Show the running build's semantic version in the title bar so a screen capture
         // always identifies which deployed build produced it (removes "did it deploy?" doubt).
         Title = $"ViceSharp {AppSemVer}";
-
         var hostConnection = CreateHostClient();
         _hostClient = hostConnection.Client;
         _localHost = hostConnection.LocalHost;
@@ -65,11 +66,9 @@ public partial class MainWindow : Window
         _attachViewModel = new AttachPanelViewModel(_hostClient);
         _shell = new ShellViewModel(_hostClient, _attachViewModel);
         DataContext = _attachViewModel;
-
         // PLAN-ROMM-001 (A2/A3): the desktop RomM library tab. The launcher drives the shell; downloads
         // land in the per-user cache. Runtime browse/attach against a live server is the [V] E2E step.
         var romMLibrary = new RomMLibraryViewModel(_shell, RomMCacheDirectory());
-
         _attachPanel = new AttachPanelView(_attachViewModel, romMLibrary)
         {
             PickFileAsync = PickMediaFileAsync,
@@ -80,21 +79,40 @@ public partial class MainWindow : Window
         // aspect). No Viewbox: a fixed natural size + Uniform Viewbox locked height to ~272px
         // and left black chrome under NTSC.
         _video = new VideoSurface();
+        WireVideoInput();
+        InjectShellHosts();
+        WireContentReflow();
+        Opened += OnWindowOpened;
+        _ = InitializeViewModelAsync();
+        StartUiRefreshTimers();
+    }
+
+
+    /// <summary>Register the existing video input and Action-based focus callback in order.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: preserve the existing UI/host boundary, control order, and instance-captured callbacks while factoring constructor wiring.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "MA0147:Avoid async void method for delegate", Justification = "Keep the existing Action focus callback and its async-void UI exception/context semantics. Changing the Action contract or observing a replacement Task is a separate behavior change.")]
+    private void WireVideoInput()
+    {
         _video.KeyDown += OnVideoKeyDown;
         _video.KeyUp += OnVideoKeyUp;
         // Autoplay (drop, Library attach+play, Lists attach+play, Run 8) focuses the video surface.
         _shell.FocusEmulator = FocusEmulatorSurface;
         AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+    }
 
+
+    /// <summary>Inject the existing view instances into their named shell hosts in the original order.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: preserve the existing UI/host boundary, control order, and instance-captured callbacks while factoring constructor wiring.</remarks>
+    private void InjectShellHosts()
+    {
         // Inject the live views into the declarative shell's named hosts. The
         // sidebar pane and video content stay code-behind-owned for now; the
         // reusable PeripheralCardView / SidebarView land in S2.
-        if (this.FindControl<Panel>("PART_StatusHost") is { } statusHost)
+        if (this.FindControl<Panel>("PART_StatusHost")is { } statusHost)
             statusHost.DataContext = _statusBarViewModel;
-
         _menuBar = this.FindControl<Control>("PART_Menu");
         _statusBar = this.FindControl<Control>("PART_StatusBar");
-        if (this.FindControl<Views.IecMonitorView>("PART_IecMonitor") is { } iecMonitor)
+        if (this.FindControl<Views.IecMonitorView>("PART_IecMonitor")is { } iecMonitor)
         {
             iecMonitor.DataContext = _iecMonitorViewModel;
             _iecMonitor = iecMonitor;
@@ -111,8 +129,15 @@ public partial class MainWindow : Window
             _videoHost.Content = _video;
             ConfigureVideoDropSurface(_videoHost);
         }
-        _contentPanel = this.FindControl<DockPanel>("PART_ContentPanel");
 
+        _contentPanel = this.FindControl<DockPanel>("PART_ContentPanel");
+    }
+
+
+    /// <summary>Register the existing layout notification and perform the initial aspect/layout updates.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: preserve the existing UI/host boundary, control order, and instance-captured callbacks while factoring constructor wiring.</remarks>
+    private void WireContentReflow()
+    {
         // The sidebar stretches to fill the width the aspect-sized display does not use.
         // Re-flow when the sidebar is collapsed/opened or flipped to the other edge.
         // FIX-XASPECT-002: also re-feed the video surface's display aspect whenever the
@@ -120,38 +145,32 @@ public partial class MainWindow : Window
         // by the picker AND by settings adopt-back after Apply/restart.
         _attachViewModel.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(AttachPanelViewModel.IsPaneOpen)
-                or nameof(AttachPanelViewModel.PanePlacement)
-                or nameof(AttachPanelViewModel.DockSide))
+            if (e.PropertyName is nameof(AttachPanelViewModel.IsPaneOpen) or nameof(AttachPanelViewModel.PanePlacement) or nameof(AttachPanelViewModel.DockSide))
             {
                 ApplyContentLayout();
             }
 
-            if (e.PropertyName is nameof(AttachPanelViewModel.SelectedMachineProfile)
-                or nameof(AttachPanelViewModel.SelectedAspectMode))
+            if (e.PropertyName is nameof(AttachPanelViewModel.SelectedMachineProfile) or nameof(AttachPanelViewModel.SelectedAspectMode))
             {
                 UpdateVideoAspect();
             }
         };
         UpdateVideoAspect();
         ApplyContentLayout();
+    }
 
-        Opened += OnWindowOpened;
 
-        _ = InitializeViewModelAsync();
-
-        var renderTimer = new DispatcherTimer(
-            TimeSpan.FromSeconds(1.0 / 50.0),
-            DispatcherPriority.Render,
-            async (_, _) => await RefreshFrameAsync().ConfigureAwait(true));
+    /// <summary>Start the existing render and status timers with unchanged event delegates and intervals.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: preserve the existing UI/host boundary, control order, and instance-captured callbacks while factoring constructor wiring.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "MA0147:Avoid async void method for delegate", Justification = "Avalonia DispatcherTimer takes the existing void EventHandler callbacks. Preserve their async-void UI context and exception behavior rather than substituting unobserved Tasks or a new scheduling policy.")]
+    private void StartUiRefreshTimers()
+    {
+        var renderTimer = new DispatcherTimer(TimeSpan.FromSeconds(1.0 / 50.0), DispatcherPriority.Render, async (_, _) => await RefreshFrameAsync().ConfigureAwait(true));
         renderTimer.Start();
-
-        var statusTimer = new DispatcherTimer(
-            TimeSpan.FromMilliseconds(500),
-            DispatcherPriority.Background,
-            async (_, _) => await UpdateStatusAsync().ConfigureAwait(true));
+        var statusTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, async (_, _) => await UpdateStatusAsync().ConfigureAwait(true));
         statusTimer.Start();
     }
+
 
     /// <summary>
     /// The running build's semantic version for the window title. Reads the assembly
@@ -207,7 +226,7 @@ public partial class MainWindow : Window
         // VIC-I is near-square pixels; C64 VIC-II uses classic PAL/NTSC PAR tables.
         var pixelAspect = isVic20 ? 1.0
             : isNtsc ? 0.75
-            : canonicalProfileId == "paln" ? 0.90769231
+            : string.Equals(canonicalProfileId, "paln", StringComparison.Ordinal) ? 0.90769231
             : 0.93650794;
 
         _video.PixelAspect = pixelAspect;
@@ -274,8 +293,8 @@ public partial class MainWindow : Window
             return relevant == KeyModifiers.None;
 
         return (key is Key.Return or Key.Enter)
-            && (relevant & KeyModifiers.Alt) != 0
-            && (relevant & (KeyModifiers.Control | KeyModifiers.Shift)) == 0;
+            && (relevant & KeyModifiers.Alt) != KeyModifiers.None
+            && (relevant & (KeyModifiers.Control | KeyModifiers.Shift)) == KeyModifiers.None;
     }
 
     /// <summary>
@@ -545,7 +564,7 @@ public partial class MainWindow : Window
                 new FilePickerFileType("PNG image") { Patterns = ["*.png"] },
                 new FilePickerFileType("BMP image") { Patterns = ["*.bmp"] }
             ]
-        });
+        }).ConfigureAwait(true);
 
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
@@ -586,7 +605,7 @@ public partial class MainWindow : Window
             SuggestedFileName = "vicesharp",
             DefaultExtension = "wav",
             FileTypeChoices = [new FilePickerFileType("WAV audio") { Patterns = ["*.wav"] }]
-        });
+        }).ConfigureAwait(true);
 
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
@@ -638,7 +657,7 @@ public partial class MainWindow : Window
                 new FilePickerFileType("Matroska video") { Patterns = ["*.mkv"] },
                 new FilePickerFileType("AVI video") { Patterns = ["*.avi"] }
             ]
-        });
+        }).ConfigureAwait(true);
 
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
@@ -690,13 +709,13 @@ public partial class MainWindow : Window
                 ? "Choose output folder (unique BMP frames)"
                 : "Choose output folder (all BMP frames)",
             AllowMultiple = false
-        });
+        }).ConfigureAwait(true);
 
         var dir = folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
         if (string.IsNullOrWhiteSpace(dir))
             return;
 
-        var options = new global::System.Collections.Generic.Dictionary<string, string>
+        var options = new global::System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["frames"] = uniqueFrames ? "unique" : "all",
         };
@@ -774,12 +793,17 @@ public partial class MainWindow : Window
         return await topLevel.StorageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);
     }
 
+    /// <summary>Register the existing drag-over and drop event handlers.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3: retain Avalonia's existing void routed-event subscription and async drop-handler behavior.</remarks>
+    /// <param name="control">Original video drop surface receiving both handlers.</param>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "MA0147:Avoid async void method for delegate", Justification = "The existing Avalonia routed Drop event requires a void handler. Preserve its UI context, exception behavior, and event ordering without changing the routed-event contract.")]
     private void ConfigureVideoDropSurface(Control control)
     {
         DragDrop.SetAllowDrop(control, true);
         control.AddHandler(DragDrop.DragOverEvent, OnVideoHostDragOver);
         control.AddHandler(DragDrop.DropEvent, OnVideoHostDrop);
     }
+
 
     private static string? GetDroppedLocalFilePath(DragEventArgs e)
     {
@@ -920,7 +944,7 @@ public partial class MainWindow : Window
             }
         });
         closeButton.Click += (_, _) => about.Close();
-        about.ShowDialog(this);
+        _ = about.ShowDialog(this);
     }
 
     private void OnMenuSmartAttach(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
@@ -1093,7 +1117,7 @@ public partial class MainWindow : Window
         const KeyModifiers required = KeyModifiers.Control | KeyModifiers.Shift;
         return e.Key == Key.R
             && (e.KeyModifiers & required) == required
-            && (e.KeyModifiers & KeyModifiers.Alt) == 0;
+            && (e.KeyModifiers & KeyModifiers.Alt) == KeyModifiers.None;
     }
 
     private async void OnVideoKeyUp(object? sender, KeyEventArgs e)
@@ -1149,10 +1173,10 @@ public partial class MainWindow : Window
 
     private static string? ToHostKeyName(KeyEventArgs e)
     {
-        if ((e.KeyModifiers & KeyModifiers.Alt) != 0 && e.Key == Key.F4)
+        if ((e.KeyModifiers & KeyModifiers.Alt) != KeyModifiers.None && e.Key == Key.F4)
             return null;
 
-        var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        var shift = (e.KeyModifiers & KeyModifiers.Shift) != KeyModifiers.None;
         return e.Key switch
         {
             Key.None => null,
@@ -1196,7 +1220,7 @@ public partial class MainWindow : Window
             AllowMultiple = false,
             FileTypeFilter = fileTypes,
             Title = $"Attach {slot.Title}"
-        });
+        }).ConfigureAwait(true);
 
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }
@@ -1218,7 +1242,7 @@ public partial class MainWindow : Window
                 }
             ],
             Title = "Select VICE keyboard map"
-        });
+        }).ConfigureAwait(true);
 
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }

@@ -4,6 +4,7 @@ using FluentAssertions;
 using ViceSharp.Chips.Tape;
 using ViceSharp.Core;
 using Xunit;
+using Xunit.Sdk;
 
 /// <summary>
 /// FR/TR: FR-TAPE (BACKFILL-TAPE chip-level tests).
@@ -129,6 +130,94 @@ public sealed class TapImageTests
 
         emitted.Should().BeTrue();
         cycles.Should().Be(64);
+    }
+
+    /// <summary>
+    /// 2026-11-28, FR-TAP-002 ac-v1-live-extension-cursor. Exercise the shared
+    /// assertions with pinned gap observations and reject incorrect intervals,
+    /// availability, and cursor advancement.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0x123456, 2500)]
+    [InlineData(1, 0x123456, 2500)]
+    [InlineData(2, 0x123456, 2500)]
+    [InlineData(3, 0x123456, 2500)]
+    [InlineData(3, 0, 2673)]
+    [InlineData(3, 0, 0)]
+    public void Mock_live_v1_extension_and_cursor(int extensionBytes, int encodedGap, int zeroGapDelay)
+    {
+        var extension = extensionBytes == 3
+            ? new LivePulse(encodedGap != 0 || zeroGapDelay != 0, encodedGap == 0 ? zeroGapDelay : encodedGap, 5)
+            : new LivePulse(false, 0, 1);
+        var successor = extensionBytes == 3 ? new LivePulse(true, 56, 6) : new LivePulse(false, 0, 1);
+        var script = new[] { new LivePulse(true, 40, 1), extension, successor };
+        AssertScript(script);
+
+        for (var index = 0; index < script.Length; index++)
+        {
+            var expected = script[index];
+            foreach (var wrong in new[]
+            {
+                expected with { HasPulse = !expected.HasPulse },
+                expected with { Cycles = expected.Cycles + 1 },
+                expected with { Offset = expected.Offset + 1 }
+            })
+            {
+                var altered = (LivePulse[])script.Clone();
+                altered[index] = wrong;
+                Assert.ThrowsAny<XunitException>(() => AssertScript(altered));
+            }
+        }
+
+        void AssertScript(LivePulse[] observations)
+        {
+            var source = new Queue<LivePulse>(observations);
+            AssertLiveV1Extension(extensionBytes, encodedGap, zeroGapDelay, source.Dequeue);
+            Assert.Empty(source);
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-28, FR-TAP-002 ac-v1-live-extension-cursor. Bind the same
+    /// pulse-by-pulse contract to the live mounted-image decoder.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0x123456, 2500)]
+    [InlineData(1, 0x123456, 2500)]
+    [InlineData(2, 0x123456, 2500)]
+    [InlineData(3, 0x123456, 2500)]
+    [InlineData(3, 0, 2673)]
+    [InlineData(3, 0, 0)]
+    public void Live_v1_extension_and_cursor(int extensionBytes, int encodedGap, int zeroGapDelay)
+    {
+        byte[] payload = [5, 0, (byte)encodedGap, (byte)(encodedGap >> 8), (byte)(encodedGap >> 16), 7];
+        var length = extensionBytes == 3 ? payload.Length : 2 + extensionBytes;
+        Assert.True(TapImage.TryAttach(BuildTapImage(1, payload[..length]), out var image));
+        var reader = image!.CreatePulseReader(zeroGapDelay);
+        AssertLiveV1Extension(extensionBytes, encodedGap, zeroGapDelay, () =>
+        {
+            bool hasPulse = reader.TryReadNextPulse(out int cycles);
+            return new(hasPulse, cycles, reader.Offset);
+        });
+    }
+
+    /// <summary>2026-11-28, ac-v1-live-extension-cursor. Observe the result, duration and position of each read.</summary>
+    private readonly record struct LivePulse(bool HasPulse, int Cycles, int Offset);
+
+    /// <summary>2026-11-28, ac-v1-live-extension-cursor. Compare three consecutive reads to the pinned cursor rules.</summary>
+    private static void AssertLiveV1Extension(int extensionBytes, int encodedGap, int zeroGapDelay, Func<LivePulse> read)
+    {
+        Assert.Equal(new(true, 40, 1), read());
+        if (extensionBytes < 3)
+        {
+            Assert.Equal(new(false, 0, 1), read());
+            Assert.Equal(new(false, 0, 1), read());
+            return;
+        }
+
+        int expectedGap = encodedGap == 0 ? zeroGapDelay : encodedGap;
+        Assert.Equal(new(expectedGap > 0, expectedGap, 5), read());
+        Assert.Equal(new(true, 56, 6), read());
     }
 
     private static byte[] BuildTapImage(byte version, byte[] pulseData)

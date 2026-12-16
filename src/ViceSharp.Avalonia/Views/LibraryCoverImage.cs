@@ -8,6 +8,7 @@ namespace ViceSharp.Avalonia.Views;
 /// FR-ROMM-COVER-001 AC-COVER-03/04: an owned cover bitmap with latest-request-wins
 /// publication. Detached/off-screen images cancel pending work and release their bitmap.
 /// </summary>
+/// <remarks>2026-12-12, FR-ROMM-COVER-001 ac-04. Mechanical analyzer repair retains declarations, defaults, existing await context and operation order; no acceptance claim.</remarks>
 public sealed class LibraryCoverImage : Image
 {
     private CancellationTokenSource? _request;
@@ -22,7 +23,7 @@ public sealed class LibraryCoverImage : Image
         Bitmap? bitmap = null;
         try
         {
-            bitmap = await loader(request.Token);
+            bitmap = await loader(request.Token).ConfigureAwait(true);
             if (ReferenceEquals(_request, request) && !request.IsCancellationRequested)
             {
                 Source = bitmap;

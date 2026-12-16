@@ -67,6 +67,7 @@ using Xunit;
 /// for the AppContainer/Kestrel-free invariant).
 /// </para>
 /// </summary>
+/// <remarks>2026-12-12: FR-XBOXTOPO-001; TEST-XBOXAOT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxAotLinkTests
 {
@@ -87,6 +88,8 @@ public sealed class XboxAotLinkTests
     /// The AOT/trim-hostile runtime patterns. Each is matched against the
     /// comment/literal-stripped source so only real usages count.
     /// </summary>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "BannedPatterns: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     private static readonly (Regex Pattern, string Name)[] BannedPatterns =
     {
         (new Regex(@"\bActivator\s*\.\s*CreateInstance\b", RegexOptions.Compiled), "Activator.CreateInstance"),
@@ -112,6 +115,7 @@ public sealed class XboxAotLinkTests
     /// <c>using System.Reflection;</c> for an attribute read) is in the scanned set
     /// and must still pass; <c>ViceNative.cs</c> is proven excluded.
     /// </summary>
+    /// <remarks>2026-12-12, TR-XBOXAOT-001 and TR-XBOXAOT-003: keep the existing graph-scan assertions and anchor on the matching ConsoleHost declaration file after type separation.</remarks>
     [Fact]
     public void ShippedGraph_ContainsNoAotHostilePatterns()
     {
@@ -121,7 +125,7 @@ public sealed class XboxAotLinkTests
         // Non-vacuity: the walk actually reached the graph. Anchor on two known
         // files and prove the native-interop file is excluded.
         Assert.True(files.Length > 50, $"Expected the shipped graph walk to find many source files, found {files.Length}.");
-        Assert.Contains(files, f => string.Equals(Path.GetFileName(f), "ConsoleEmulatorHost.cs", StringComparison.Ordinal));
+        Assert.Contains(files, f => string.Equals(Path.GetFileName(f), "ConsoleHost.cs", StringComparison.Ordinal));
         Assert.Contains(files, f => string.Equals(Path.GetFileName(f), "DiagnosticsServiceHost.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(files, f => string.Equals(Path.GetFileName(f), ExcludedCoreFile, StringComparison.Ordinal));
 
@@ -249,6 +253,9 @@ public sealed class XboxAotLinkTests
     /// an interpolation hole would be hidden - an accepted, documented limitation; no
     /// such case exists in the shipped graph).
     /// </summary>
+    /// <param name="src">The existing src input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-XBOXTOPO-001; TEST-XBOXAOT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static string StripCommentsAndLiterals(string src)
     {
         var sb = new StringBuilder(src.Length);
@@ -271,45 +278,14 @@ public sealed class XboxAotLinkTests
             // Block comment: /* ... */
             if (c == '/' && i + 1 < n && src[i + 1] == '*')
             {
-                i += 2;
-                while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/'))
-                    i++;
-                i += 2;
-                sb.Append(' ');
+        BanachConsumeBlockComment(src, ref i, n, sb);
                 continue;
             }
 
             // Raw string literal: """ ... """ (opening run of >= 3 quotes).
             if (c == '"' && i + 2 < n && src[i + 1] == '"' && src[i + 2] == '"')
             {
-                var open = 0;
-                while (i < n && src[i] == '"')
-                {
-                    open++;
-                    i++;
-                }
-
-                while (i < n)
-                {
-                    if (src[i] == '"')
-                    {
-                        var run = 0;
-                        while (i < n && src[i] == '"')
-                        {
-                            run++;
-                            i++;
-                        }
-
-                        if (run >= open)
-                            break;
-                    }
-                    else
-                    {
-                        i++;
-                    }
-                }
-
-                sb.Append(' ');
+        BanachConsumeRawLiteral(src, ref i, n, sb);
                 continue;
             }
 
@@ -323,50 +299,14 @@ public sealed class XboxAotLinkTests
             // Regular / interpolated string: "..." and $"..." (with \ escapes).
             if (c == '"')
             {
-                i++;
-                while (i < n)
-                {
-                    if (src[i] == '\\')
-                    {
-                        i += 2;
-                        continue;
-                    }
-
-                    if (src[i] == '"')
-                    {
-                        i++;
-                        break;
-                    }
-
-                    i++;
-                }
-
-                sb.Append(' ');
+        BanachConsumeStringLiteral(src, ref i, n, sb);
                 continue;
             }
 
             // Char literal: '...'
             if (c == '\'')
             {
-                i++;
-                while (i < n)
-                {
-                    if (src[i] == '\\')
-                    {
-                        i += 2;
-                        continue;
-                    }
-
-                    if (src[i] == '\'')
-                    {
-                        i++;
-                        break;
-                    }
-
-                    i++;
-                }
-
-                sb.Append(' ');
+        BanachConsumeCharacterLiteral(src, ref i, n, sb);
                 continue;
             }
 
@@ -431,5 +371,116 @@ public sealed class XboxAotLinkTests
 
             return directory.FullName;
         }
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="src">The existing src input.</param>
+    /// <param name="i">The existing i input, retaining the caller's shared cell.</param>
+    /// <param name="n">The existing n input.</param>
+    /// <param name="sb">The existing sb input.</param>
+    /// <remarks>2026-12-12: FR-XBOXTOPO-001; TEST-XBOXAOT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static void BanachConsumeRawLiteral(string src, ref int i, int n, StringBuilder sb) {
+                var open = 0;
+                while (i < n && src[i] == '"')
+                {
+                    open++;
+                    i++;
+                }
+
+                while (i < n)
+                {
+                    if (src[i] == '"')
+                    {
+                        var run = 0;
+                        while (i < n && src[i] == '"')
+                        {
+                            run++;
+                            i++;
+                        }
+
+                        if (run >= open)
+                            break;
+                    }
+                    else
+                    {
+                        i++;
+                    }
+                }
+
+                sb.Append(' ');
+
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="src">The existing src input.</param>
+    /// <param name="i">The existing i input, retaining the caller's shared cell.</param>
+    /// <param name="n">The existing n input.</param>
+    /// <param name="sb">The existing sb input.</param>
+    /// <remarks>2026-12-12: FR-XBOXTOPO-001; TEST-XBOXAOT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static void BanachConsumeStringLiteral(string src, ref int i, int n, StringBuilder sb) {
+                i++;
+                while (i < n)
+                {
+                    if (src[i] == '\\')
+                    {
+                        i += 2;
+                        continue;
+                    }
+
+                    if (src[i] == '"')
+                    {
+                        i++;
+                        break;
+                    }
+
+                    i++;
+                }
+
+                sb.Append(' ');
+
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="src">The existing src input.</param>
+    /// <param name="i">The existing i input, retaining the caller's shared cell.</param>
+    /// <param name="n">The existing n input.</param>
+    /// <param name="sb">The existing sb input.</param>
+    /// <remarks>2026-12-12: FR-XBOXTOPO-001; TEST-XBOXAOT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static void BanachConsumeCharacterLiteral(string src, ref int i, int n, StringBuilder sb) {
+                i++;
+                while (i < n)
+                {
+                    if (src[i] == '\\')
+                    {
+                        i += 2;
+                        continue;
+                    }
+
+                    if (src[i] == '\'')
+                    {
+                        i++;
+                        break;
+                    }
+
+                    i++;
+                }
+
+                sb.Append(' ');
+
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="src">The existing src input.</param>
+    /// <param name="i">The existing i input, retaining the caller's shared cell.</param>
+    /// <param name="n">The existing n input.</param>
+    /// <param name="sb">The existing sb input.</param>
+    /// <remarks>2026-12-12: FR-XBOXTOPO-001; TEST-XBOXAOT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static void BanachConsumeBlockComment(string src, ref int i, int n, StringBuilder sb) {
+                i += 2;
+                while (i + 1 < n && !(src[i] == '*' && src[i + 1] == '/'))
+                    i++;
+                i += 2;
+                sb.Append(' ');
+
     }
 }

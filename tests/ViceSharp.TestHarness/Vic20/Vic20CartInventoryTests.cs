@@ -9,6 +9,7 @@ using Xunit;
 /// Use case: whole-machine Exact claim requires documented cart matrix.
 /// Acceptance: every type in the shim-side cart inventory has a disposition.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class Vic20CartInventoryTests
 {
     /// <summary>
@@ -36,6 +37,8 @@ public sealed class Vic20CartInventoryTests
         ("mascuerade-stubs.c", "ExplicitMissing: stub"),
     ];
 
+    /// <summary>Runs the existing Inventory_CoversViceCartDirectory_WithDisposition contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void Inventory_CoversViceCartDirectory_WithDisposition()
     {
@@ -47,9 +50,9 @@ public sealed class Vic20CartInventoryTests
         }
 
         // Core Exact cart set must map to managed types.
-        Assert.Contains(Inventory, e => e.ViceSource == "finalexpansion.c" && e.Disposition == nameof(FinalExpansion3Cartridge));
-        Assert.Contains(Inventory, e => e.ViceSource == "ultimem.c" && e.Disposition == nameof(UltimemCartridge));
-        Assert.Contains(Inventory, e => e.ViceSource == "megacart.c" && e.Disposition == nameof(MegaCartCartridge));
-        Assert.Contains(Inventory, e => e.ViceSource == "vic20-generic.c" && e.Disposition == nameof(Vic20Cartridge));
+        Assert.Contains(Inventory, e => string.Equals(e.ViceSource, "finalexpansion.c", global::System.StringComparison.Ordinal) && string.Equals(e.Disposition, nameof(FinalExpansion3Cartridge), global::System.StringComparison.Ordinal));
+        Assert.Contains(Inventory, e => string.Equals(e.ViceSource, "ultimem.c", global::System.StringComparison.Ordinal) && string.Equals(e.Disposition, nameof(UltimemCartridge), global::System.StringComparison.Ordinal));
+        Assert.Contains(Inventory, e => string.Equals(e.ViceSource, "megacart.c", global::System.StringComparison.Ordinal) && string.Equals(e.Disposition, nameof(MegaCartCartridge), global::System.StringComparison.Ordinal));
+        Assert.Contains(Inventory, e => string.Equals(e.ViceSource, "vic20-generic.c", global::System.StringComparison.Ordinal) && string.Equals(e.Disposition, nameof(Vic20Cartridge), global::System.StringComparison.Ordinal));
     }
 }

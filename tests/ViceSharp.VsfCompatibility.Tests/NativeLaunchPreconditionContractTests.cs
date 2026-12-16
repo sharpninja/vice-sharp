@@ -12,6 +12,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// for exactly those units, last on the command line. initcmdline.c 279 to 286: -limitcycles is an absolute
 /// maincpu_clk limit. Mock-first: correct mocks pass every assertion and wrong mocks are rejected.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class NativeLaunchPreconditionContractTests
 {
     /// <summary>
@@ -140,16 +141,16 @@ public sealed class NativeLaunchPreconditionContractTests
         Assert.NotNull(args);
         Assert.Equal("-autostart", args[0]);
         Assert.Equal(path, args[1]);
-        Assert.Contains("+logcolorize", args);
+        Assert.Contains("+logcolorize", args, global::System.StringComparer.Ordinal);
         var seed = Array.IndexOf(args, "-seed");
-        Assert.True(seed >= 0 && args[seed + 1] == "1", "-seed 1 is required for deterministic RAM init");
+        Assert.True(seed >= 0 && string.Equals(args[seed + 1], "1", global::System.StringComparison.Ordinal), "-seed 1 is required for deterministic RAM init");
         var limitIndex = Array.IndexOf(args, "-limitcycles");
         Assert.True(limitIndex >= 0, "-limitcycles is required");
         Assert.Equal(limit.ToString(System.Globalization.CultureInfo.InvariantCulture), args[limitIndex + 1]);
         // The precondition flags are the last tokens, so no later argument can override them (N05).
         Assert.Equal(precondition, args[(args.Length - precondition.Length)..]);
-        Assert.Equal(1, args.Count(a => a == "-limitcycles"));
-        Assert.Equal(1, args.Count(a => a == "-autostart"));
+        Assert.Equal(1, args.Count(a => string.Equals(a, "-limitcycles", global::System.StringComparison.Ordinal)));
+        Assert.Equal(1, args.Count(a => string.Equals(a, "-autostart", global::System.StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -218,7 +219,7 @@ public sealed class NativeLaunchPreconditionContractTests
     public void Budget_rejects_an_empty_window_and_overflow()
     {
         var correct = Substitute.For<ILaunchAdapter>();
-        correct.ComputeBudget(10, 0, 100).Returns(_ => throw new ArgumentOutOfRangeException("window"));
+        correct.ComputeBudget(10, 0, 100).Returns(call => RejectScriptedEmptyWindow(call.ArgAt<ulong>(1)));
         Assert.Throws<ArgumentOutOfRangeException>(() => correct.ComputeBudget(10, 0, 100));
         correct.ComputeBudget(ulong.MaxValue, 1, 100).Returns(_ => throw new OverflowException());
         Assert.Throws<OverflowException>(() => correct.ComputeBudget(ulong.MaxValue, 1, 100));
@@ -250,4 +251,14 @@ public sealed class NativeLaunchPreconditionContractTests
         wrongLimit.BuildArguments(path, precondition, limit).Returns(["-autostart", path, "+logcolorize", "-seed", "1", "-limitcycles", (limit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), .. precondition]);
         Assert.ThrowsAny<XunitException>(() => AssertArguments(wrongLimit.BuildArguments, path, precondition, limit));
     }
+
+    /// <summary>
+    /// 2026-12-12, TR-VSFLOCKSTEP-RESUME-001 AC1, PLAN-NATIVERESTORE-001 D1:
+    /// preserve the scripted budget rejection while forwarding its actual window argument.
+    /// </summary>
+    /// <param name="window">The window supplied to the negative mock.</param>
+    /// <returns>Never returns for this scripted rejection.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Always, with the existing window parameter payload.</exception>
+    private static LaunchBudget RejectScriptedEmptyWindow(ulong window)
+        => throw new ArgumentOutOfRangeException(nameof(window));
 }

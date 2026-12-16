@@ -20,10 +20,10 @@ Traceability policy: see `Requirements-Traceability-Policy.md`.
 | FR-CIA-005 | Tracked | Functional-Requirements.md |
 | FR-CIA-006 | Tracked | Functional-Requirements.md |
 | FR-CIA-007 | Tracked | Functional-Requirements.md |
-| FR-CPU-001 | Tracked | Functional-Requirements.md |
-| FR-CPU-002 | Tracked | Functional-Requirements.md |
-| FR-CPU-003 | Tracked | Functional-Requirements.md |
-| FR-CPU-004 | Tracked | Functional-Requirements.md |
+| FR-MOS6510-ISA-001 | Tracked | Functional-Requirements.md |
+| FR-MOS6510-TIMING-001 | Tracked | Functional-Requirements.md |
+| FR-MOS6510-INTERRUPT-001 | Tracked | Functional-Requirements.md |
+| FR-MOS6510-PORT-001 | Tracked | Functional-Requirements.md |
 | FR-CPU-005 | Tracked | Functional-Requirements.md |
 | FR-CRT-001 | Tracked | Functional-Requirements.md |
 | FR-CRT-002 | Tracked | Functional-Requirements.md |

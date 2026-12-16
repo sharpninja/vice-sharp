@@ -6,6 +6,7 @@ using GrpcContracts = ViceSharp.Protocol.Grpc;
 
 namespace ViceSharp.Avalonia.Host;
 
+/// <remarks>2026-12-12, TR-GRPC-BOUNDARY-001 tr-grpc-boundary-ac-1. Mechanical analyzer repair retains declarations, defaults, existing await context and operation order; no acceptance claim.</remarks>
 public sealed class GrpcHostProtocolClient : IHostProtocolClient, IDisposable
 {
     private readonly GrpcChannel _channel;
@@ -38,6 +39,8 @@ public sealed class GrpcHostProtocolClient : IHostProtocolClient, IDisposable
 
     public string SessionId => _sessionId;
 
+    /// <remarks>2026-12-12, TR-GRPC-BOUNDARY-001 tr-grpc-boundary-ac-1. Existing subscribers receive the session ID string directly; replacing it with EventArgs would break the public event signature. Compatibility-only exception preserving the existing public contract; no behavior change.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0046", Justification = "2026-12-12, TR-GRPC-BOUNDARY-001 tr-grpc-boundary-ac-1. Existing subscribers receive the session ID string directly; replacing it with EventArgs would break the public event signature. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public event EventHandler<string>? SessionIdChanged;
 
     public bool TrueDrive => _trueDrive;
@@ -46,7 +49,7 @@ public sealed class GrpcHostProtocolClient : IHostProtocolClient, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         var disk = diskImagePath ?? string.Empty;
-        if (_trueDrive == enabled && _trueDriveDevice == driveDevice && _trueDriveDiskImagePath == disk)
+        if (_trueDrive == enabled && _trueDriveDevice == driveDevice && string.Equals(_trueDriveDiskImagePath, disk, StringComparison.Ordinal))
         {
             // A prior transport failure may have left this selection without a session.
             await EnsureSessionAsync(cancellationToken).ConfigureAwait(false);

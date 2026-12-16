@@ -15,6 +15,7 @@ namespace ViceSharp.Architectures.Multisystem;
 /// model with manual field binding. The reflection-emit IDeserializer path
 /// is intentionally avoided so this loader stays NativeAOT and trim-safe.
 /// </remarks>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class MultiSystemYamlLoader
 {
     private const int SupportedSchemaVersion = 1;
@@ -350,7 +351,7 @@ public sealed class MultiSystemYamlLoader
             if (!systemIds.Add(p.Id!))
                 throw new MultiSystemValidationException($"duplicate system id '{p.Id}'.");
             var role = string.IsNullOrWhiteSpace(p.Role) ? "Independent" : p.Role!;
-            if (role != "Independent")
+            if (!string.Equals(role, "Independent", StringComparison.Ordinal))
                 throw new MultiSystemValidationException(
                     $"coordinator.peripherals[].role '{role}' is not supported in schema v1 (use 'Independent' or omit).");
             var yaml = ResolveYamlTextOptional(p.YamlPath, p.YamlInline, basePath);

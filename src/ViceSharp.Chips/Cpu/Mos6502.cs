@@ -38,14 +38,31 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     public byte Flags { get => P; set => P = value; }
     public byte P;
 
+    /// <summary>
+    /// FR-CFG-005 ac-testbench-refreshes-instruction-view. Redirect a paused
+    /// CPU to its next instruction. The staged CPU refreshes its translated
+    /// bank as VICE does on a host register import.
+    /// </summary>
+    /// <param name="address">Address of the next opcode.</param>
+    public void SetNextInstructionAddress(ushort address)
+    {
+        PC = address;
+        ActiveCycleExecution?.RestartFromRestoredRegisters();
+    }
+
     // FR-CPUTICK-001: this CPU's own executed-cycle counter (incremented per Tick()).
     private long _executedCycles;
     public long ExecutedCycles => _executedCycles;
 
-    public bool IsInstructionBoundary =>
-        _cycle == 0
-        && _interruptSequenceRemaining == 0
-        && (!_suppressBootstrapBoundary || _interruptSampleDespiteSuppress);
+    /// <summary>
+    /// Whether the active CPU is ready for an opcode boundary.
+    /// 2026-11-26, FR-CPU-TRACE-001 and TR-PUBSUB-CPU-001.
+    /// Use the staged fetch state when the machine clock registered that engine.
+    /// </summary>
+    public bool IsInstructionBoundary => ActiveCycleExecution is { } staged
+        ? staged.IsInstructionBoundary
+        : _cycle == 0 && _interruptSequenceRemaining == 0 &&
+          (!_suppressBootstrapBoundary || _interruptSampleDespiteSuppress);
     /// <summary>
     /// VICE <c>OPINFO_DELAYS_INTERRUPT</c> / <c>OPCODE_DELAYS_INTERRUPT</c>:
     /// taken branch with no page-boundary cross delays IRQ/NMI by one extra
@@ -60,6 +77,9 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// (Wolf64 2060428 nS=$FF mS=$FE).
     /// </summary>
     public bool LastOpcodeEnablesIrq => _lastOpcodeEnablesIrq;
+
+    /// <summary>2026-11-28, ac-vic20-native-maincpu-pending-nmi. VICE delays NMI after opcode zero.</summary>
+    internal bool LastOpcodeWasBrk => _opcode == 0;
 
     /// <summary>
     /// False on host ticks that have no VICE <c>CLK_INC</c> (taken same-page
@@ -184,46 +204,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         // keep opcode PC until FETCH of the next insn (Wolf64 2093351 nPC=$F69F).
         // Check this before branch-dummy returns so a sticky fallthrough flag
         // cannot swallow the zp RMW notify.
-        if (IsZeroPageIncrementDecrementOpcode(_opcode) && _cycle > 0)
-        {
-            _zpRmwPcDeferredFromSteal = true;
-            _dummyTakenBneAfterStolenInc = true;
-            return;
-        }
-
-        // Extra FETCH CLK of a 3-CLK taken BNE is still VICE FETCH_OPCODE
-        // (opcode PC). check_ba delays that CLK; first unstall must not
-        // INC_PC yet (Wolf64 2050510 nPC=$FF61 mPC=$FF63). Dummy INC_PC is
-        // the following host cycle (6510dtvcore BRANCH after FETCH).
-        // Do not arm staged fallthrough for every stolen taken-BNE FETCH:
-        // baDelayed dummy at x=55 breaks the KERNAL wait loop (2053534
-        // nPC=$FF63) and skipping baDelayed dummy at x=55 is early vs
-        // Wolf64 4139087 (nPC=$A602 at x=55, nPC=$A604 at x=56).
-        if (_holdTakenBranchOpcodePc && _cycle >= 2)
-        {
-            _baDelayedFetchClk = true;
-            _holdTakenBranchOpcodePc = false;
-            _takenBranchStagedFallthrough = true;
-            _skipAbsLoadLastClkHold = true;
-            _loadAEarlyAfterStagedBranch = true;
-            return;
-        }
-
-        if (_holdTakenBranchOpcodePc)
-            return;
-
-        // LDA abs,Y then taken BNE: stolen FETCH is still VICE FETCH_OPCODE.
-        // First unstall keeps opcode PC (4139087 nPC=$A602 at x=55); next CLK
-        // is BRANCH dummy INC_PC (nPC=$A604 at x=56). Do not use this for
-        // LDA abs $AD (KERNAL $FF61 already dummies at x=55, 2053534).
-        if (IsBranchOpcode(_opcode) && IsBranchTaken(_opcode) && _cycle >= 2
-            && _previousOpcode == 0xB9)
-        {
-            _baDelayedFetchClk = true;
-            _takenBranchStagedFallthrough = true;
-            _stolenTakenBranchAfterAbsY = true;
-            return;
-        }
+        { if (TryOnStolenCyclePhase38()) return; }
 
         // Stolen taken BPL/BNE after INY/DEY: dummy INC_PC after unstall,
         // then VICE JUMP has no CLK so that host tick already shows the
@@ -241,47 +222,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
 
         // Further BA clocks on the same dummy must not latch delayed FETCH:
         // that froze DebugCycle=2 at x=56 (Wolf64 2050511 nPC=$FF63).
-        if (_takenBranchStagedFallthrough)
-            return;
-
-        // STA abs write cycle stolen on a badline: after unstall, FETCH the
-        // following BEQ dummy (Wolf64 2520240 nPC=$E5D6 nS=$F3). Unstolen
-        // STA still samples IRQ before the next FETCH (2142523 nS=$F2).
-        if (_opcode == 0x8D && _cycle == 1)
-        {
-            _staAbsWriteCycleStolen = true;
-            return;
-        }
-
-        // LDA zp data-read stolen on a badline: GET_ZERO is not DO_INTERRUPT.
-        // After unstall, FETCH the following STA (Wolf64 3505560 nPC=$E5D1
-        // nS=$F3 vs mS=$F2 irqSeq).
-        if (_opcode == 0xA5 && _cycle == 1)
-        {
-            _ldaZpDataReadStolen = true;
-            return;
-        }
-
-        // STA zp apply remaining stolen on a badline: STORE CLK is not
-        // DO_INTERRUPT. After unstall, FETCH the following STA abs
-        // (Wolf64 3899688 nLastOp=$8D nS=$F3 vs mS=$F2 irqSeq).
-        // Cycle 0 last-CLK dwell is the same STORE (Wolf64 2717304).
-        if (_opcode == 0x85 && _cycle <= 1)
-        {
-            _staZpApplyStolen = true;
-            _skipIrqSampleAtNextFetch = true;
-            return;
-        }
-
-        // STA abs p2 FETCH frozen by mandatory BA: VICE check_ba loops CLK
-        // without an extra dummy. First unstall must run the FETCH.
-        if (_opcode == 0x8D)
-            return;
-
-        // Delay the next FETCH CLK without `--` so the first unstall still
-        // runs this micro-op (JSR STACK_PEEK at Wolf64 2018254; LDA/BPL tests).
-        if (_cycle > 0 && _interruptSequenceRemaining == 0)
-            _baDelayedFetchClk = true;
+        { if (TryOnStolenCyclePhase14()) return; }
     }
 
     public bool CanForceStealCurrentCycle
@@ -368,14 +309,28 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// three pushes, two vector reads). A no-op when I is set or a sequence is
     /// already in flight. Tick() consumes the armed sequence one cycle at a
     /// time so BA steals can interleave exactly as on the single-cycle core.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
+    /// With paired stack writes, both dummy reads occur after admission.
     /// </summary>
     public void Irq()
     {
         if ((P & 0x04) != 0 || _interruptSequenceRemaining > 0)
             return;
 
+        QueueIrq(_useDriveInstructionCoreTiming ? 7 : 6);
+    }
+
+    /// <summary>
+    /// 2026-11-28, ac-vic20-native-maincpu-released-irq and ac-vic20-native-maincpu-pending-nmi.
+    /// A validated xvic request starts with both dummy reads and keeps its vector kind.
+    /// </summary>
+    internal void StartRestoredVicInterrupt(bool nmi) => QueueIrq(7, nmi ? NativeVicInterrupt.Nmi : NativeVicInterrupt.Irq);
+
+    private void QueueIrq(int clocks, NativeVicInterrupt vicInterrupt = NativeVicInterrupt.None)
+    {
         var visiblePcAtBoundary = _visiblePC;
-        _interruptSequenceRemaining = 6;
+        _interruptSequenceRemaining = clocks;
+        _restoredVicInterruptSequence = vicInterrupt;
         _interruptReturnPc = _pc;
         // The interrupted PC stays visible through the whole sequence (VICE
         // keeps exporting reg_pc until the JUMP after the vector fetch).
@@ -411,11 +366,19 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// the VISIBLE PC stays at the interrupted address until the handler's
     /// first fetch cycle, exactly like the hosted per-cycle register export
     /// (JUMP exported by the next CLK_INC in c64cpusc.c).
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
+    /// The paired variant runs two dummy reads and writes both return-address
+    /// bytes through the bus before two clocks elapse. The status write follows.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-vector.
+    /// The instruction core reads both vector bytes before advancing two clocks.
     /// </summary>
+    /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001: The single-source-clock interrupt sequencer retains the documented pinned 6510dtvcore.c DO_IRQBRK phases and paired 1541 stack/vector observations (ac-c64-native-c1541-irq-entry/ac-c64-native-c1541-irq-vector), including the VIC-20 NMI publication boundary.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, TR-LOCKSTEP-VSF-001: The single-source-clock interrupt sequencer retains the documented pinned 6510dtvcore.c DO_IRQBRK phases and paired 1541 stack/vector observations (ac-c64-native-c1541-irq-entry/ac-c64-native-c1541-irq-vector), including the VIC-20 NMI publication boundary.")]
     private void ExecuteInterruptSequenceCycle()
     {
         switch (_interruptSequenceRemaining)
         {
+            case 7:
             case 6:
                 Read(_interruptReturnPc);
                 break;
@@ -425,19 +388,51 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 // stayed set in managed P).
                 P = (byte)(P & ~0x10);
                 Push((byte)(_interruptReturnPc >> 8));
+                if (_useDriveInstructionCoreTiming)
+                    Push((byte)_interruptReturnPc);
                 break;
             case 4:
-                Push((byte)_interruptReturnPc);
+                if (!_useDriveInstructionCoreTiming)
+                    Push((byte)_interruptReturnPc);
                 break;
             case 3:
                 Push((byte)(P & ~0x10));
                 break;
             case 2:
-                P |= 0x04;
-                _interruptVector = Read(0xFFFE);
+                bool nativeVicNmi = _restoredVicInterruptSequence == NativeVicInterrupt.Nmi;
+                if (!nativeVicNmi)
+                    P |= 0x04;
+                _interruptVector = Read(nativeVicNmi ? (ushort)0xFFFA : (ushort)0xFFFE);
+                if (_useDriveInstructionCoreTiming)
+                {
+                    _interruptVector |= (ushort)(Read(0xFFFF) << 8);
+                    _pc = _instructionPC = _visiblePC = _interruptVector;
+                    _opcode = 0;
+                    _lastOpcodeDelaysInterrupt = false;
+                    _lastOpcodeEnablesIrq = false;
+                    _delayNextFetch = false;
+                }
                 break;
             case 1:
-                _interruptVector |= (ushort)(Read(0xFFFF) << 8);
+                if (_useDriveInstructionCoreTiming)
+                    break;
+                _interruptVector |= (ushort)(Read(_restoredVicInterruptSequence == NativeVicInterrupt.Nmi
+                    ? (ushort)0xFFFB : (ushort)0xFFFF) << 8);
+                if (_restoredVicInterruptSequence != NativeVicInterrupt.None)
+                {
+                    // 2026-11-28, ac-vic20-native-maincpu-pending-nmi and
+                    // ac-vic20-native-maincpu-released-irq. xvic sets I on
+                    // NMI after the high read and jumps before the next fetch.
+                    P |= 0x04;
+                    _pc = _instructionPC = _visiblePC = _interruptVector;
+                    _opcode = 0;
+                    _lastOpcodeDelaysInterrupt = false;
+                    _lastOpcodeEnablesIrq = false;
+                    _suppressBootstrapBoundary = false;
+                    _delayNextFetch = false;
+                    _restoredVicInterruptSequence = NativeVicInterrupt.None;
+                    break;
+                }
                 _pc = _interruptVector;
                 // The interrupted PC stays visible through this cycle (VICE
                 // exports the JUMP only at the handler's first fetch cycle);
@@ -455,6 +450,23 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     }
 
     private readonly IBus _bus;
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry and ac-c64-native-c1541-irq-vector.
+    /// Board IRQ timing with paired mapped stack writes and vector reads.
+    /// 2026-11-27, ac-c64-native-c1541-taken-branch-resume. Use the drive's source clock for branch transfers.
+    /// 2026-11-27, ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read. Stage the absolute operands and data at the drive clock.
+    /// </summary>
+    private readonly bool _useDriveInstructionCoreTiming;
+    /// <summary>
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-vic20-native-ready-host-branch-clocks.
+    /// The VIC-20 and 1541 use the same mapped operand and taken-branch dummy reads.
+    /// </summary>
+    private readonly bool _useInstructionCoreBranchTiming;
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
+    /// The drive's absolute instruction has completed Phi2 and still owes its trailing-edge action.
+    /// </summary>
+    private bool _driveBusCompletionPending;
     private IPubSub? _pubSub;
 
     public Func<ushort, bool>? ShouldDeferAbsoluteStore { get; set; }
@@ -468,6 +480,21 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     public Action? TrySampleInterruptBeforeFetch { get; set; }
 
     /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-branch-so.
+    /// Sample the drive board's SO signal at the V-dependent branch decision.
+    /// 2026-11-27, ac-c64-native-c1541-status-so. Also sample before PHP stacks V.
+    /// </summary>
+    internal Action? SampleDriveOverflowInput { get; set; }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-status-so.
+    /// Advance the drive board through the CLV fetch and discard its pending SO edge.
+    /// 2026-11-27, ac-c64-native-c1541-bit-so. Also run after a BIT data read that clears V.
+    /// 2026-11-27, ac-c64-native-c1541-immediate-so. Apply at immediate arithmetic completion when V is clear.
+    /// </summary>
+    internal Action? DiscardDriveOverflowEdge { get; set; }
+
+    /// <summary>
     /// Optional KERNAL-trap hook (the VICE serial-trap equivalent). Invoked at
     /// each instruction boundary with the address about to be fetched. If it
     /// returns true the trapped instruction is skipped: the handler has already
@@ -477,9 +504,36 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// </summary>
     public Func<ushort, bool>? SerialTrapHook { get; set; }
 
-    public Mos6502(IBus bus)
+    public Mos6502(IBus bus) : this(bus, useDriveInstructionCoreTiming: false)
+    {
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry and ac-c64-native-c1541-irq-vector.
+    /// Configure the mapped transfer timing used during IRQ entry.
+    /// 2026-11-27, ac-c64-native-c1541-taken-branch-resume. Configure the instruction-core branch clocks.
+    /// 2026-11-28, ac-vic20-native-ready-host-branch-clocks. Allow the VIC-20 to share
+    /// these branch clocks while retaining its own interrupt and SO wiring.
+    /// </summary>
+    /// <param name="bus">The mapped CPU bus.</param>
+    /// <param name="useDriveInstructionCoreTiming">Whether the board uses the 1541's instruction-core timing.</param>
+    /// <param name="useInstructionCoreBranchTiming">Whether to use source-clocked instruction-core branches.</param>
+    internal Mos6502(IBus bus, bool useDriveInstructionCoreTiming, bool useInstructionCoreBranchTiming = false)
     {
         _bus = bus;
+        _useDriveInstructionCoreTiming = useDriveInstructionCoreTiming;
+        _useInstructionCoreBranchTiming = useInstructionCoreBranchTiming || useDriveInstructionCoreTiming;
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
+    /// An IRQ admitted during a fetch tick carries out the first dummy read on that tick in paired mode.
+    /// </summary>
+    private void SampleInterruptBeforeFetch()
+    {
+        TrySampleInterruptBeforeFetch?.Invoke();
+        if (_interruptSequenceRemaining == 7)
+            ExecuteInterruptSequenceCycle();
     }
 
     public void ConnectPubSub(IPubSub pubSub)
@@ -811,6 +865,10 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     private int _interruptSequenceRemaining;
     private ushort _interruptReturnPc;
     private ushort _interruptVector;
+    private NativeVicInterrupt _restoredVicInterruptSequence;
+
+    /// <summary>2026-11-28, ac-vic20-native-maincpu-pending-nmi. Vector selected by the xvic admission path.</summary>
+    private enum NativeVicInterrupt : byte { None, Irq, Nmi }
 
     public void Tick()
     {
@@ -847,8 +905,57 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         }
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-taken-branch-resume.
+    /// Run a drive branch's mapped phases at consecutive source clocks.
+    /// 2026-11-27, ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read. Dispatch the drive's absolute data phases.
+    /// 2026-11-27, ac-c64-native-c1541-status-so. Dispatch drive PHP, CLV and PLP at their own bus phases.
+    /// 2026-11-27, ac-c64-native-c1541-bit-so. Dispatch both drive BIT forms with a mapped data read.
+    /// 2026-11-27, ac-c64-native-c1541-immediate-so. Apply the SO side effect on the operand clock.
+    /// 2026-11-27, ac-c64-native-c1541-mapped-alu-so. Route the mapped ADC and SBC addressing phases.
+    /// 2026-11-27, ac-c64-native-c1541-rmw-alu-so. Route the compound arithmetic reads and post-clock writes.
+    /// 2026-11-27, ac-c64-native-c1541-stack-sequence. Route the drive stack and return phases.
+    /// 2026-11-28, ac-vic20-native-ready-host-branch-clocks. Share the mapped branch phases with the VIC-20.
+    /// </summary>
+    /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001: One host tick preserves source-derived FETCH, stolen-clock, pending IRQ and visible-PC publication across the shared VIC-20/1541 entry points (ac-vic20-native-ready-host-branch-clocks and ac-c64-native-c1541-stack-sequence). Its ordered timing dispatch remains intact rather than introducing a new CPU phase architecture for MA0051.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, TR-LOCKSTEP-VSF-001: One host tick preserves source-derived FETCH, stolen-clock, pending IRQ and visible-PC publication across the shared VIC-20/1541 entry points (ac-vic20-native-ready-host-branch-clocks and ac-c64-native-c1541-stack-sequence). Its ordered timing dispatch remains intact rather than introducing a new CPU phase architecture for MA0051.")]
     private void TickCore()
     {
+        if (_useInstructionCoreBranchTiming && _cycle > 0 && IsBranchOpcode(_opcode))
+        {
+            AdvanceInstructionCoreBranch();
+            return;
+        }
+
+        if (_useDriveInstructionCoreTiming && _cycle > 0)
+        {
+            if (IsDriveAbsoluteAccess(_opcode))
+            {
+                AdvanceDriveAbsoluteAccess();
+                return;
+            }
+            if (IsDriveStatusAccess(_opcode))
+            {
+                AdvanceDriveStatusAccess();
+                return;
+            }
+            if (DriveStackClocks(_opcode) != 0)
+            {
+                AdvanceDriveStack();
+                return;
+            }
+            if (DriveMappedArithmeticClocks(_opcode) != 0)
+            {
+                AdvanceDriveMappedArithmetic();
+                return;
+            }
+            if (DriveCompoundArithmeticClocks(_opcode) != 0)
+            {
+                AdvanceDriveCompoundArithmetic();
+                return;
+            }
+        }
+
         var completedImmediateLoadBeforeFetch = false;
         var fetchingBranchTarget = false;
         var fetchingNonOverlappedCallTarget = false;
@@ -900,7 +1007,12 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         {
             _sampleIrqBeforeNextFetch = false;
             var interruptWasInactive = _interruptSequenceRemaining == 0;
-            TrySampleInterruptBeforeFetch?.Invoke();
+            SampleInterruptBeforeFetch();
+            if (_useDriveInstructionCoreTiming && _interruptSequenceRemaining > 0)
+            {
+                _branchIrqArmingDummy = false;
+                return;
+            }
             if (interruptWasInactive && _interruptSequenceRemaining > 0 && !_branchIrqArmingDummy)
             {
                 // Ordinary pre-FETCH entry reaches this checkpoint after VICE's
@@ -1073,7 +1185,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 // (NTSC c=520829). If IRQ arms, skip FETCH this tick.
                 _suppressBootstrapBoundary = false;
                 _interruptSampleDespiteSuppress = true;
-                TrySampleInterruptBeforeFetch?.Invoke();
+                SampleInterruptBeforeFetch();
                 if (_interruptSequenceRemaining > 0)
                     return;
                 _suppressBootstrapBoundary = true;
@@ -1173,7 +1285,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             // 3899688): FETCH the following insn instead.
             if (!_skipIrqSampleAtNextFetch)
             {
-                TrySampleInterruptBeforeFetch?.Invoke();
+                SampleInterruptBeforeFetch();
                 if (_interruptSequenceRemaining > 0)
                     return;
             }
@@ -1247,6 +1359,35 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 _deferZpRmwPcAdvanceOne = false;
             _instructionExecuted = true; // a real instruction has now been fetched/executed
             _instructionCompletionPending = true;
+            if ((_useInstructionCoreBranchTiming && IsBranchOpcode(_opcode))
+                || (_useDriveInstructionCoreTiming && IsDriveAbsoluteAccess(_opcode)))
+            {
+                _cycle = 3;
+                _suppressBootstrapBoundary = false;
+                return;
+            }
+            if (_useDriveInstructionCoreTiming && IsDriveStatusAccess(_opcode))
+            {
+                _cycle = _opcode == 0x24 ? 2 : 1;
+                _suppressBootstrapBoundary = false;
+                return;
+            }
+
+            if (_useDriveInstructionCoreTiming)
+            {
+                int driveClocks = DriveStackClocks(_opcode);
+                if (driveClocks == 0)
+                    driveClocks = DriveMappedArithmeticClocks(_opcode);
+                if (driveClocks == 0)
+                    driveClocks = DriveCompoundArithmeticClocks(_opcode);
+                if (driveClocks != 0)
+                {
+                    _cycle = driveClocks;
+                    _suppressBootstrapBoundary = false;
+                    return;
+                }
+            }
+
             _cycle = GetCycleCount(_opcode);
             // Match host-visible xvic taken-branch length (VICE BRANCH is always
             // 3 CLK; first FETCH may be overlapped with the previous opcode's
@@ -1575,7 +1716,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 _ldaSkippedLastClkHold = false;
             }
 
-    
+
             _indexedLoadPageCrossDelayConsumed = false;
             _rtsPrefetchedByNotTakenBranch = false;
             _stagedReturnAddress = 0;
@@ -1867,7 +2008,12 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 _fuseImpliedAfterIndyLoad = true;
                 // fall through to ExecuteOpcode (fused)
             }
+            // 2026-12-15, FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync.
+            // Stock drivecpu_execute can stop at the end of the instruction
+            // following a store. Register-only opcodes such as INX retire
+            // after the last FETCH clock, before the next instruction starts.
             else if (IsImpliedRegisterOrFlagOpcode(_opcode)
+                && !(_useDriveInstructionCoreTiming && IsStoreOpcode(_previousOpcode))
                 && ((IsImmediateLoadOpcode(_previousOpcode)
                     // LD(GET_IMM) INC_PC has no CLK. The following implied's
                     // two FETCH clocks still export opcode PC; SEI/TXS/CLD run
@@ -2072,6 +2218,10 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 && !IsBranchTaken(_previousOpcode));
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-mos6502-shared-jsr-operands.
+    /// Latch the JSR low operand on the second clock, before the stack can overwrite it.
+    /// </summary>
     private bool TryExecuteCycleStagedOpcode()
     {
         if (_opcode != 0x20)
@@ -2096,33 +2246,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 _visiblePC = _instructionPC;
                 return true;
             case 4:
+                _fetched = Read((ushort)(_instructionPC + 1));
                 _visiblePC = _instructionPC;
                 return true;
             case 3:
-                if (_deferJsrPushAfterBranch)
-                {
-                    // Short taken-branch lag: one extra peek-shaped CLK.
-                    _deferJsrPushAfterBranch = false;
-                    _cycle = 4;
-                    _visiblePC = _instructionPC;
-                    _suppressBootstrapBoundary = true;
-                    return true;
-                }
-
-                if (nonOverlappedJsr)
-                {
-                    // Clean first FETCH: keep PC at the opcode for the STACK_PEEK
-                    // CLK as well (VICE: 2 FETCH + PEEK all export reg_pc at JSR).
-                    _visiblePC = _instructionPC;
-                    return true;
-                }
-
-                // Overlapped first FETCH (common after lag-shaped previous insn):
-                // this CLK is already the post-peek INC_PC + PUSH high.
-                _pc = (ushort)(_instructionPC + 2);
-                _visiblePC = _pc;
-                Push((byte)(_pc >> 8));
-                return true;
+                return CompleteExecuteCycleStagedOpcodePhase27(ref @nonOverlappedJsr);
             case 2:
                 if (nonOverlappedJsr && _visiblePC == _instructionPC)
                 {
@@ -2151,13 +2279,15 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         }
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-mos6502-shared-jsr-operands.
+    /// Complete JSR from the saved low operand and the late high operand.
+    /// </summary>
     private void CompleteJsrTargetFetch()
     {
         var source = _instructionPC;
-        var lo = Read((ushort)(_instructionPC + 1));
         // _pc is already instructionPC+2 after the push phase (VICE loads MSB here).
-        var hi = Read(_pc);
-        var target = (ushort)(lo | (hi << 8));
+        var target = ReadJsrTarget(_pc, _fetched);
         var returnPc = (ushort)(source + 3);
         // Same non-overlapped predicate as the push-phase switch (trail==1 after
         // 2-byte imm or JMP ind is overlapped end-to-end: c=541160; c=559248).
@@ -2195,11 +2325,20 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _interruptSampleDespiteSuppress = true;
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-mos6502-shared-jsr-operands.
+    /// Form the target after both stack writes, using the low byte from before the writes.
+    /// </summary>
+    private ushort ReadJsrTarget(ushort highAddress, byte lowOperand)
+        => (ushort)(lowOperand | (Read(highAddress) << 8));
+
     private void PublishControlTransfer(ushort source, ushort target, ushort returnPc, byte opcode)
     {
         _pubSub?.Publish(CpuControlTransferEvent.Topic, new CpuControlTransferEvent(source, target, returnPc, opcode));
     }
 
+    /// <remarks>2026-12-12, TR-CYCLE-001: This is the complete source-clock memory-read opcode dispatcher: operand bus phases, page/wrap leaves, latched data, deferred flags and public-PC commit remain in one auditable decision tree. Splitting it solely for size would separate the ordered observer contract from the pinned 6510core.c addressing leaves.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, TR-CYCLE-001: This is the complete source-clock memory-read opcode dispatcher: operand bus phases, page/wrap leaves, latched data, deferred flags and public-PC commit remain in one auditable decision tree. Splitting it solely for size would separate the ordered observer contract from the pinned 6510core.c addressing leaves.")]
     private bool TryExecuteCycleStagedMemoryReadOpcode()
     {
         if (TryExecuteCycleStagedBranchOpcode())
@@ -3374,6 +3513,191 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         }
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-taken-branch-resume.
+    /// Follow pinned VICE 6510core.c BRANCH: consume the displacement, then
+    /// read the fall-through and, on a page crossing, the old-page address.
+    /// Jump after the last mapped dummy read without adding a source clock.
+    /// 2026-11-27, ac-c64-native-c1541-branch-so. Sample SO after the
+    /// displacement read and before BVC or BVS observes V.
+    /// 2026-11-28, ac-vic20-native-ready-host-branch-clocks. The same branch in
+    /// pinned 6510dtvcore.c gives the VIC-20 one transfer per clock.
+    /// </summary>
+    private void AdvanceInstructionCoreBranch()
+    {
+        switch (_cycle--)
+        {
+            case 3:
+                var displacement = (sbyte)Read(_pc++);
+                if (_opcode is 0x50 or 0x70)
+                    SampleDriveOverflowInput?.Invoke();
+                if (IsBranchTaken(_opcode))
+                {
+                    _effectiveAddress = (ushort)(_pc + displacement);
+                    _visiblePC = _pc;
+                }
+                else
+                {
+                    _cycle = 0;
+                }
+                break;
+            case 2:
+                Read(_pc);
+                if (((_pc ^ _effectiveAddress) & 0xff00) == 0)
+                {
+                    _lastOpcodeDelaysInterrupt = true;
+                    _pc = _effectiveAddress;
+                    _cycle = 0;
+                }
+                break;
+            case 1:
+                Read((ushort)((_pc & 0xff00) | (_effectiveAddress & 0x00ff)));
+                _pc = _effectiveAddress;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-status-so, ac-c64-native-c1541-bit-so,
+    /// ac-c64-native-c1541-immediate-so. Select instructions with a status action at a measured clock.
+    /// 2026-11-27, ac-c64-native-c1541-stack-sequence. The drive stack path owns PHP and PLP.
+    /// </summary>
+    private static bool IsDriveStatusAccess(byte opcode) =>
+        opcode is 0x24 or 0x69 or 0x6b or 0xb8 or 0xe9 or 0xeb;
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-status-so.
+    /// Complete the dummy fetch before CLV drops SO. The grouped stack path retains the PHP and PLP timing.
+    /// 2026-11-27, ac-c64-native-c1541-bit-so. Read the zero-page operand on the third clock.
+    /// 2026-11-27, ac-c64-native-c1541-immediate-so. Apply immediate arithmetic on the second clock.
+    /// </summary>
+    private void AdvanceDriveStatusAccess()
+    {
+        var remaining = _cycle--;
+        if (_opcode is 0x69 or 0x6b or 0xe9 or 0xeb)
+        {
+            ApplyDriveArithmetic(Read(_pc++));
+            return;
+        }
+
+        if (_opcode == 0x24)
+        {
+            if (remaining == 2)
+                _effectiveAddress = Read(_pc++);
+            else
+                ApplyDriveBit();
+            return;
+        }
+
+        Read(_pc);
+        DiscardDriveOverflowEdge?.Invoke();
+        ClearFlag(0x40);
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-immediate-so.
+    /// Apply the shared arithmetic, then discard the drive edge only when the result clears V.
+    /// 2026-11-27, ac-c64-native-c1541-mapped-alu-so. Add mapped ADC and SBC without duplicating the ALU.
+    /// 2026-11-27, ac-c64-native-c1541-rmw-alu-so. Also use the ALU between the two compound writes.
+    /// </summary>
+    private void ApplyDriveArithmetic(byte operand)
+    {
+        if (_opcode == 0x6b)
+            ApplyArr(operand);
+        else if ((_opcode & 0x80) != 0)
+            SBC(operand);
+        else
+            ADC(operand);
+
+        if ((P & 0x40) == 0)
+            DiscardDriveOverflowEdge?.Invoke();
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
+    /// Select the measured instructions with a two-byte address in the mapped drive path.
+    /// 2026-11-27, ac-c64-native-c1541-bit-so. Use the two address fetches for BIT absolute.
+    /// </summary>
+    private static bool IsDriveAbsoluteAccess(byte opcode) => opcode is 0x8d or 0xad or 0x2c;
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
+    /// Follow pinned VICE 6510core.c FETCH_OPCODE and STA/LDA. Read the two
+    /// address bytes on separate clocks. LDA reads before the fourth clock
+    /// advances. STA advances its PC before that clock and writes afterwards.
+    /// 2026-11-27, ac-c64-native-c1541-bit-so. Apply BIT at the fourth clock's mapped read.
+    /// </summary>
+    private void AdvanceDriveAbsoluteAccess()
+    {
+        switch (_cycle)
+        {
+            case 3:
+                _effectiveAddress = Read(_pc++);
+                _cycle--;
+                break;
+            case 2:
+                _effectiveAddress |= (ushort)(Read(_pc++) << 8);
+                _cycle--;
+                break;
+            case 1 when _opcode == 0x2c:
+                ApplyDriveBit();
+                _cycle = 0;
+                break;
+            case 1:
+                if (_opcode == 0xad)
+                    A = Read(_effectiveAddress);
+                else
+                    _visiblePC = _pc;
+                _driveBusCompletionPending = true;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-bit-so.
+    /// Read the mapped byte, then apply VICE's drive overflow rule before committing the flags.
+    /// </summary>
+    private void ApplyDriveBit()
+    {
+        byte value = Read(_effectiveAddress);
+        if ((value & 0x40) == 0)
+            DiscardDriveOverflowEdge?.Invoke();
+        TestBits(value);
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
+    /// Apply the post-clock action before IRQ admission or another opcode fetch.
+    /// 2026-11-27, ac-c64-native-c1541-rmw-alu-so. Complete either compound write on its elapsed clock.
+    /// 2026-11-27, ac-c64-native-c1541-stack-sequence. Apply grouped stack operations on completed clocks.
+    /// </summary>
+    internal void CompleteDriveBusAccess()
+    {
+        if (!_driveBusCompletionPending)
+            return;
+
+        _driveBusCompletionPending = false;
+        if (DriveStackClocks(_opcode) != 0)
+        {
+            CompleteDriveStackAccess();
+            return;
+        }
+        if (DriveCompoundArithmeticClocks(_opcode) != 0)
+        {
+            CompleteDriveCompoundWrite();
+            return;
+        }
+
+        _cycle = 0;
+        if (_opcode == 0x8d)
+            _bus.Write(_effectiveAddress, A);
+        else
+            UpdateNZ(A);
+        _visiblePC = _pc;
+    }
+
+    /// <remarks>2026-12-12, FR-MOS6510-OP-BNE-REL-001: The source-derived branch timing decision tree jointly defines taken/untaken and page/wrap paths, BA-held dummy reads, successor PC and IRQ-delay publication. The R9/branch gate comparator observes this atomic contract; keep its sequence together.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, FR-MOS6510-OP-BNE-REL-001: The source-derived branch timing decision tree jointly defines taken/untaken and page/wrap paths, BA-held dummy reads, successor PC and IRQ-delay publication. The R9/branch gate comparator observes this atomic contract; keep its sequence together.")]
     private bool TryExecuteCycleStagedBranchOpcode()
     {
         if (!IsBranchOpcode(_opcode))
@@ -3672,6 +3996,14 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
 
     private void PrefetchOpcodeAt(ushort address)
     {
+        InitializePrefetchedOpcode(address);
+        ClearPrefetchedBranchState(address);
+        ClearPrefetchedDeferredState(address);
+    }
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the next ordered PrefetchOpcodeAt operations without changing their observations.</summary>
+    private void InitializePrefetchedOpcode(ushort address)
+    {
         _instructionPC = address;
         _visiblePC = address;
         _pc = address;
@@ -3701,6 +4033,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _deferIndexedStorePcAdvanceAfterBranch = false;
         _deferZeroPageIndexedStorePcAdvanceAfterBranch = false;
         _zpRmwModifyCommitted = false;
+    }
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the next ordered PrefetchOpcodeAt operations without changing their observations.</summary>
+    private void ClearPrefetchedBranchState(ushort address)
+    {
         _impliedFlagLastClkExportedNextPc = false;
         _pendingPlaCompletion = false;
         _pendingPlpStatus = false;
@@ -3730,6 +4067,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _immediateLoadFollowsSoftDeferredBody = false;
         _immediateLoadCompletedWithoutDistinctFetch = false;
         _softDeferImpliedAfterHeldIndYStore = false;
+    }
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the next ordered PrefetchOpcodeAt operations without changing their observations.</summary>
+    private void ClearPrefetchedDeferredState(ushort address)
+    {
         _softDeferCompareCommit = false;
         _pendingSoftCompareCommit = false;
         _softDeferredImpliedOp = false;
@@ -4061,11 +4403,20 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             return;
 
         _instructionCompletionPending = false;
+        PublishInstructionCompletion(_currentInstructionPc, _opcode);
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-CPU-TRACE-001 and TR-PUBSUB-CPU-001.
+    /// Publish the actual committed opcode through the shared subscription gate.
+    /// </summary>
+    private void PublishInstructionCompletion(ushort instructionAddress, byte opcode)
+    {
         if (_pubSub is { SubscriptionCount: > 0 } pubSub)
         {
             pubSub.Publish(
                 CpuInstructionCompletedEvent.Topic,
-                new CpuInstructionCompletedEvent(_currentInstructionPc, _opcode, A, X, Y, S, P, _pc));
+                new CpuInstructionCompletedEvent(instructionAddress, opcode, A, X, Y, S, P, _pc));
         }
     }
 
@@ -4315,44 +4666,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             // JMP applies JUMP immediately before the target's distinct FETCH.
             // SET_ZERO has only one operand-fetch clock and therefore still
             // exposes opcode PC here; SET_ABS has crossed its second FETCH.
-            var softDeferredJmpZeroPageTarget =
-                _targetInstructionFollowsSoftDeferredJmp
-                && instructionLength == 2;
-            var advanceAfterJmp =
-                afterJmp && !softDeferredJmpZeroPageTarget;
-            // Advance when VICE ST INC_PC has already run before SET_ABS CLK:
-            // load/not-taken-branch trail==1, ALU #imm, or an already-exposed
-            // JMP target fetch (Wolf64 2060359 and 2060383).
-            var advanceOnTrail1 = IsLoadOpcode(_previousOpcode)
-                || (IsBranchOpcode(_previousOpcode) && !afterTakenBranch)
-                || aluImmPrevious
-                || advanceAfterJmp
-                || _advanceStorePcAfterFusedImplied
-                || IsAbsoluteAluOpcode(_previousOpcode);
-            // STA zp STORE CLK after EOR # whose last CLK still showed the
-            // EOR opcode (trail==0): VICE SET_ZERO CLK still exports STA
-            // opcode PC (Wolf64 4132756 nPC=$E68C mPC=$E68E). ALU #imm still
-            // advances STA abs at trail==0 (2060359).
-            var aluImmAdvancesAbsStore = aluImmPrevious && _opcode != 0x85;
-            // When a predecessor owns the control-transfer checkpoint, the
-            // target FETCH begins on the next host clock. VICE GET_ZERO then
-            // exports the target opcode address before INC_PC. Keep each source
-            // phase scoped to the single latched target instruction.
-            var deferredJumpTargetZeroPageStoreHolds =
-                (_targetInstructionFollowsDeferredBranchJump
-                    && instructionLength == 2)
-                || softDeferredJmpZeroPageTarget;
-            var holdOpcodePc = (trail == 0 && !aluImmAdvancesAbsStore && !advanceAfterJmp
-                    && !_advanceStorePcAfterFusedImplied)
-                || (trail == 1 && !advanceOnTrail1)
-                || deferredJumpTargetZeroPageStoreHolds;
-            if (holdOpcodePc)
-            {
-                _visiblePC = _opcodeAddress;
-                _suppressBootstrapBoundary = true;
-                _stagedMemoryReadCompleted = true;
-                return;
-            }
+            { if (TryFinishStagedMemoryWritePhase23(ref @afterJmp, ref @afterTakenBranch, ref @aluImmPrevious, ref @instructionLength, ref @trail)) return; }
         }
 
         _visiblePC = _pc;
@@ -4413,6 +4727,25 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         P = p;
         PC = pc;
         ResetInFlightState();
+        // 2026-11-26, FR-SNP-003 ac-03. Managed v2/v3 contain registers without a pending staged operation.
+        ActiveCycleExecution?.RestartFromRestoredRegisters();
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-cpu-install.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Use the same paused NMOS 6502
+    /// instruction boundary on the 1541 and VIC-20. Resume fetching at the
+    /// saved PC without the x64sc host bootstrap delay.
+    /// </summary>
+    internal void AdoptNativeInstructionBoundary(byte a, byte x, byte y, byte s, byte p, ushort pc, uint lastOpcodeInfo)
+    {
+        InjectSnapshotResumeState(a, x, y, s, p, pc);
+        _bootstrapCycles = 0;
+        _suppressBootstrapBoundary = false;
+        // Pinned 6510core.h: preserve the opcode and admission flags used by this core.
+        _opcode = unchecked((byte)lastOpcodeInfo);
+        _lastOpcodeDelaysInterrupt = (lastOpcodeInfo & 0x100) != 0;
+        _lastOpcodeEnablesIrq = (lastOpcodeInfo & 0x400) != 0;
     }
 
     public void Reset()
@@ -4443,6 +4776,17 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// </summary>
     private void ResetInFlightState()
     {
+        ResetInFlightFetchState();
+        ResetInFlightBranchState();
+        ResetInFlightDeferredState();
+        ResetInFlightInterruptState();
+        ResetInFlightFinalState();
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered ResetInFlightState operations without changing their observations.</summary>
+    private void ResetInFlightFetchState()
+    {
+        _driveBusCompletionPending = false;
         _opcode = 0;
         _cycle = 0;
         _instructionCompletionPending = false;
@@ -4470,6 +4814,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _stagedCarryUpdate = false;
         _stagedCarryValue = false;
         _branchTargetFetchPending = false;
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered ResetInFlightState operations without changing their observations.</summary>
+    private void ResetInFlightBranchState()
+    {
         _branchPageCrossExtraPending = false;
         _trailingCyclesAtNextPc = 0;
         _currentInsnTrailingAtNextPc = 0;
@@ -4498,6 +4847,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _fuseNonLoadImmAfterLoadBranch = false;
         _fusedNonLoadImmediateConsumedFetch = false;
         _branchFollowsFusedNonLoadImmediate = false;
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered ResetInFlightState operations without changing their observations.</summary>
+    private void ResetInFlightDeferredState()
+    {
         _skipSoftImmAfterStagedTakenBranch = false;
         _skipImmediateLoadAfterAbsoluteStoreBranch = false;
         _applySkipSoftImmThisInsn = false;
@@ -4527,6 +4881,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _targetInstructionFollowsSoftDeferredJmp = false;
         _takenBranchStagedFallthrough = false;
         _stolenTakenBranchAfterAbsY = false;
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered ResetInFlightState operations without changing their observations.</summary>
+    private void ResetInFlightInterruptState()
+    {
         _fetchAfterStolenB9Jump = false;
         _holdTakenBranchOpcodePc = false;
         _skipSoftImmAfterStagedTakenBranch = false;
@@ -4556,6 +4915,12 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _interruptSequenceRemaining = 0;
         _interruptReturnPc = 0;
         _interruptVector = 0;
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered ResetInFlightState operations without changing their observations.</summary>
+    private void ResetInFlightFinalState()
+    {
+        _restoredVicInterruptSequence = NativeVicInterrupt.None;
     }
 
     public virtual byte Read(ushort address) => _bus.Read(address);
@@ -4679,4 +5044,174 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     private partial void ExecuteOpcode(byte opcode);
 
     public bool HandlesAddress(ushort address) => false;
+
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the ordered OnStolenCycle operations and their original early-return boundary.</summary>
+    private bool TryOnStolenCyclePhase14()
+    {
+        if (_takenBranchStagedFallthrough)
+            return true;
+
+        // STA abs write cycle stolen on a badline: after unstall, FETCH the
+        // following BEQ dummy (Wolf64 2520240 nPC=$E5D6 nS=$F3). Unstolen
+        // STA still samples IRQ before the next FETCH (2142523 nS=$F2).
+        if (_opcode == 0x8D && _cycle == 1)
+        {
+            _staAbsWriteCycleStolen = true;
+            return true;
+        }
+
+        // LDA zp data-read stolen on a badline: GET_ZERO is not DO_INTERRUPT.
+        // After unstall, FETCH the following STA (Wolf64 3505560 nPC=$E5D1
+        // nS=$F3 vs mS=$F2 irqSeq).
+        if (_opcode == 0xA5 && _cycle == 1)
+        {
+            _ldaZpDataReadStolen = true;
+            return true;
+        }
+
+        // STA zp apply remaining stolen on a badline: STORE CLK is not
+        // DO_INTERRUPT. After unstall, FETCH the following STA abs
+        // (Wolf64 3899688 nLastOp=$8D nS=$F3 vs mS=$F2 irqSeq).
+        // Cycle 0 last-CLK dwell is the same STORE (Wolf64 2717304).
+        if (_opcode == 0x85 && _cycle <= 1)
+        {
+            _staZpApplyStolen = true;
+            _skipIrqSampleAtNextFetch = true;
+            return true;
+        }
+
+        // STA abs p2 FETCH frozen by mandatory BA: VICE check_ba loops CLK
+        // without an extra dummy. First unstall must run the FETCH.
+        if (_opcode == 0x8D)
+            return true;
+
+        // Delay the next FETCH CLK without `--` so the first unstall still
+        // runs this micro-op (JSR STACK_PEEK at Wolf64 2018254; LDA/BPL tests).
+        if (_cycle > 0 && _interruptSequenceRemaining == 0)
+            _baDelayedFetchClk = true;
+        return false;
+    }
+
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the ordered FinishStagedMemoryWrite operations and their original early-return boundary.</summary>
+    private bool TryFinishStagedMemoryWritePhase23(ref bool @afterJmp, ref bool @afterTakenBranch, ref bool @aluImmPrevious, ref int @instructionLength, ref int @trail)
+    {
+        var softDeferredJmpZeroPageTarget =
+                _targetInstructionFollowsSoftDeferredJmp
+                && instructionLength == 2;
+            var advanceAfterJmp =
+                afterJmp && !softDeferredJmpZeroPageTarget;
+            // Advance when VICE ST INC_PC has already run before SET_ABS CLK:
+            // load/not-taken-branch trail==1, ALU #imm, or an already-exposed
+            // JMP target fetch (Wolf64 2060359 and 2060383).
+            var advanceOnTrail1 = IsLoadOpcode(_previousOpcode)
+                || (IsBranchOpcode(_previousOpcode) && !afterTakenBranch)
+                || aluImmPrevious
+                || advanceAfterJmp
+                || _advanceStorePcAfterFusedImplied
+                || IsAbsoluteAluOpcode(_previousOpcode);
+            // STA zp STORE CLK after EOR # whose last CLK still showed the
+            // EOR opcode (trail==0): VICE SET_ZERO CLK still exports STA
+            // opcode PC (Wolf64 4132756 nPC=$E68C mPC=$E68E). ALU #imm still
+            // advances STA abs at trail==0 (2060359).
+            var aluImmAdvancesAbsStore = aluImmPrevious && _opcode != 0x85;
+            // When a predecessor owns the control-transfer checkpoint, the
+            // target FETCH begins on the next host clock. VICE GET_ZERO then
+            // exports the target opcode address before INC_PC. Keep each source
+            // phase scoped to the single latched target instruction.
+            var deferredJumpTargetZeroPageStoreHolds =
+                (_targetInstructionFollowsDeferredBranchJump
+                    && instructionLength == 2)
+                || softDeferredJmpZeroPageTarget;
+            var holdOpcodePc = (trail == 0 && !aluImmAdvancesAbsStore && !advanceAfterJmp
+                    && !_advanceStorePcAfterFusedImplied)
+                || (trail == 1 && !advanceOnTrail1)
+                || deferredJumpTargetZeroPageStoreHolds;
+            if (holdOpcodePc)
+            {
+                _visiblePC = _opcodeAddress;
+                _suppressBootstrapBoundary = true;
+                _stagedMemoryReadCompleted = true;
+                return true;
+            }
+        return false;
+    }
+
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the ordered ExecuteCycleStagedOpcode operations and their original early-return boundary.</summary>
+    private bool CompleteExecuteCycleStagedOpcodePhase27(ref bool @nonOverlappedJsr)
+    {
+        if (_deferJsrPushAfterBranch)
+                {
+                    // Short taken-branch lag: one extra peek-shaped CLK.
+                    _deferJsrPushAfterBranch = false;
+                    _cycle = 4;
+                    _visiblePC = _instructionPC;
+                    _suppressBootstrapBoundary = true;
+                    return true;
+                }
+
+                if (nonOverlappedJsr)
+                {
+                    // Clean first FETCH: keep PC at the opcode for the STACK_PEEK
+                    // CLK as well (VICE: 2 FETCH + PEEK all export reg_pc at JSR).
+                    _visiblePC = _instructionPC;
+                    return true;
+                }
+
+                // Overlapped first FETCH (common after lag-shaped previous insn):
+                // this CLK is already the post-peek INC_PC + PUSH high.
+                _pc = (ushort)(_instructionPC + 2);
+                _visiblePC = _pc;
+                Push((byte)(_pc >> 8));
+                return true;
+    }
+
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve the ordered OnStolenCycle operations and their original early-return boundary.</summary>
+    private bool TryOnStolenCyclePhase38()
+    {
+        if (IsZeroPageIncrementDecrementOpcode(_opcode) && _cycle > 0)
+        {
+            _zpRmwPcDeferredFromSteal = true;
+            _dummyTakenBneAfterStolenInc = true;
+            return true;
+        }
+
+        // Extra FETCH CLK of a 3-CLK taken BNE is still VICE FETCH_OPCODE
+        // (opcode PC). check_ba delays that CLK; first unstall must not
+        // INC_PC yet (Wolf64 2050510 nPC=$FF61 mPC=$FF63). Dummy INC_PC is
+        // the following host cycle (6510dtvcore BRANCH after FETCH).
+        // Do not arm staged fallthrough for every stolen taken-BNE FETCH:
+        // baDelayed dummy at x=55 breaks the KERNAL wait loop (2053534
+        // nPC=$FF63) and skipping baDelayed dummy at x=55 is early vs
+        // Wolf64 4139087 (nPC=$A602 at x=55, nPC=$A604 at x=56).
+        if (_holdTakenBranchOpcodePc && _cycle >= 2)
+        {
+            _baDelayedFetchClk = true;
+            _holdTakenBranchOpcodePc = false;
+            _takenBranchStagedFallthrough = true;
+            _skipAbsLoadLastClkHold = true;
+            _loadAEarlyAfterStagedBranch = true;
+            return true;
+        }
+
+        if (_holdTakenBranchOpcodePc)
+            return true;
+
+        // LDA abs,Y then taken BNE: stolen FETCH is still VICE FETCH_OPCODE.
+        // First unstall keeps opcode PC (4139087 nPC=$A602 at x=55); next CLK
+        // is BRANCH dummy INC_PC (nPC=$A604 at x=56). Do not use this for
+        // LDA abs $AD (KERNAL $FF61 already dummies at x=55, 2053534).
+        if (IsBranchOpcode(_opcode) && IsBranchTaken(_opcode) && _cycle >= 2
+            && _previousOpcode == 0xB9)
+        {
+            _baDelayedFetchClk = true;
+            _takenBranchStagedFallthrough = true;
+            _stolenTakenBranchAfterAbsY = true;
+            return true;
+        }
+        return false;
+    }
 }

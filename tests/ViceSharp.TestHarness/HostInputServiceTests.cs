@@ -6,6 +6,9 @@ using ViceSharp.Host.Services;
 using ViceSharp.Protocol;
 using Xunit;
 
+    /// <summary>Retains the original HostInputServiceTests evidence contract.</summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-CIA-003, FR-CIA-004, FR-HOST-004, FR-INP-001, FR-INP-002, FR-INP-006, TR-CYCLE-001, TR-GRPC-BOUNDARY-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-01, FR-HOST-004/ac-02, FR-CIA-003/ac-06, FR-CIA-004/ac-01, FR-CIA-004/ac-02, FR-CIA-004/ac-05, FR-INP-006/ac-7, TEST-HOST-001, TEST-INPUT-001. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class HostInputServiceTests
 {
     /// <summary>
@@ -16,6 +19,7 @@ public sealed class HostInputServiceTests
     /// Acceptance: <c>IKeyboardMatrix</c>, <c>IMachineKeyboardInput</c>
     /// and <c>IMachineJoystickInput</c> are each present exactly once.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-01, FR-CIA-003/ac-06, FR-INP-006/ac-7. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void C64Machine_ExposesKeyboardMatrixToHostInput()
     {
@@ -35,6 +39,9 @@ public sealed class HostInputServiceTests
     /// returned input state mirrors the metadata; the recording
     /// keyboard observes exactly the press-release transition pair.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-CIA-003, FR-CIA-004, FR-HOST-004, FR-INP-001, FR-INP-002, FR-INP-006, TR-CYCLE-001, TR-GRPC-BOUNDARY-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-01, FR-CIA-003/ac-06, FR-INP-006/ac-7. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetKeyState_DelegatesToMachineKeyboardInput()
     {
@@ -55,13 +62,13 @@ public sealed class HostInputServiceTests
         Assert.Equal(RpcStatusCode.Ok, repeat.Status.Code);
         Assert.Equal(RpcStatusCode.Ok, up.Status.Code);
         Assert.Contains(down.InputState!.Keys, key =>
-            key.Key == "Space" &&
+            string.Equals(key.Key, "Space", global::System.StringComparison.Ordinal) &&
             key.IsPressed &&
             key.AppliedToRuntime &&
-            key.PhysicalKey == "Space" &&
-            key.Text == " " &&
+            string.Equals(key.PhysicalKey, "Space", global::System.StringComparison.Ordinal) &&
+            string.Equals(key.Text, " ", global::System.StringComparison.Ordinal) &&
             key.Modifiers == 1);
-        Assert.Contains(up.InputState!.Keys, key => key.Key == "Space" && !key.IsPressed && key.AppliedToRuntime);
+        Assert.Contains(up.InputState!.Keys, key => string.Equals(key.Key, "Space", global::System.StringComparison.Ordinal) && !key.IsPressed && key.AppliedToRuntime);
         Assert.Equal(
             [new KeyTransition("Space", true), new KeyTransition("Space", false)],
             keyboard.Transitions);
@@ -74,6 +81,9 @@ public sealed class HostInputServiceTests
     /// Acceptance: <c>SetKeyStateAsync</c> completes without waiting for
     /// <c>SyncRoot</c> and still applies the runtime key latch.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-CIA-003, FR-CIA-004, FR-HOST-004, FR-INP-001, FR-INP-002, FR-INP-006, TR-CYCLE-001, TR-GRPC-BOUNDARY-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-01, FR-CIA-003/ac-06, FR-INP-006/ac-7. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetKeyState_DoesNotWaitForSessionSyncRoot()
     {
@@ -113,7 +123,7 @@ public sealed class HostInputServiceTests
             var response = await setKey;
             Assert.Equal(RpcStatusCode.Ok, response.Status.Code);
             Assert.Contains(response.InputState!.Keys, key =>
-                key.Key == "A" &&
+                string.Equals(key.Key, "A", global::System.StringComparison.Ordinal) &&
                 key.IsPressed &&
                 key.AppliedToRuntime);
             Assert.Equal([new KeyTransition("A", true)], keyboard.Transitions);
@@ -133,6 +143,8 @@ public sealed class HostInputServiceTests
     /// Acceptance: With $DC01=$EF and Space pressed, $DC00 bit 7 reads
     /// low; after releasing Space, the same scan returns bit 7 high.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-01, FR-CIA-003/ac-06, FR-INP-006/ac-7. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetKeyState_UsesC64KeyboardInputToDriveCiaMatrixScan()
     {
@@ -170,6 +182,8 @@ public sealed class HostInputServiceTests
     /// scanning column $7F still reports shift bit 1 low; only after
     /// LeftShift is released does the same scan return bit 1 high.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-01, FR-CIA-003/ac-06, FR-INP-006/ac-7. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetKeyState_LeavesCompositeShiftPressedUntilAllMappedKeysRelease()
     {
@@ -212,6 +226,8 @@ public sealed class HostInputServiceTests
     /// CIA1 $DC00 read shows bits 0 and 4 cleared; releasing returns
     /// them to the idle pattern.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-02, FR-CIA-004/ac-01, FR-CIA-004/ac-02, FR-CIA-004/ac-05. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetJoystickState_UsesC64Joystick2ToDriveCia1PortA()
     {
@@ -251,6 +267,8 @@ public sealed class HostInputServiceTests
     /// CIA1 PB reports the asserted directions + fire bit pulled low; after
     /// release the bits return to idle high.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-02, FR-CIA-004/ac-01, FR-CIA-004/ac-02, FR-CIA-004/ac-05. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetJoystickState_UsesC64Joystick1ToDriveCia1PortB()
     {
@@ -290,6 +308,8 @@ public sealed class HostInputServiceTests
     /// PrimaryJoystick drives CIA1 PA (control port 2) and leaves CIA1 PB
     /// untouched.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-02, FR-CIA-004/ac-01, FR-CIA-004/ac-02, FR-CIA-004/ac-05. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetJoystickState_UsesPrimaryJoystickSettingToSelectRuntimeControlPort()
     {
@@ -326,6 +346,8 @@ public sealed class HostInputServiceTests
     /// Acceptance: Asserting Joystick1 still drives CIA1 PB regardless of
     /// the swap flag.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify host-normalized keyboard and joystick calls, nonblocking input dispatch, C64 CIA matrix scans, composite modifiers and explicit physical versus selected joystick ports. Current effective canonical context: FR-HOST-004/ac-02, FR-CIA-004/ac-01, FR-CIA-004/ac-02, FR-CIA-004/ac-05. Scope: Keyboard methods and joystick methods use their respective owner criteria; generic key-state fakes do not establish every mapping, NMI, ghosting or replay criterion. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SetJoystickState_KeepsExplicitJoystickPortsPhysicalWhenSwapEnabled()
     {

@@ -55,6 +55,14 @@ public sealed class D64Image
     /// </summary>
     public ReadOnlySpan<byte> RawData => _diskData;
 
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-virtual-drive-rollback. Restore the original image's backing bytes in place.</summary>
+    internal void RestoreCheckpointBytes(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length != _diskData.Length)
+            throw new ArgumentException("The rollback image and mounted D64 have different lengths.", nameof(bytes));
+        bytes.CopyTo(_diskData);
+    }
+
     private static int GetSectorOffset(int track, int sector)
     {
         int offset = 0;
@@ -173,7 +181,7 @@ public sealed class D64Image
         error = "D64 image does not contain a PRG directory entry.";
         return false;
     }
-    
+
     /// <summary>
     /// VICE-style: Read sector into buffer
     /// </summary>
@@ -183,7 +191,7 @@ public sealed class D64Image
         GetSector(track, sector).CopyTo(buffer);
         return true;
     }
-    
+
     /// <summary>
     /// VICE-style: Write sector from buffer
     /// </summary>
@@ -283,9 +291,4 @@ public sealed class D64Image
 
         return length == 0 ? "<unnamed>" : new string(chars[..length]);
     }
-}
-
-public sealed record D64ProgramFile(string FileName, ushort LoadAddress, byte[] Payload)
-{
-    public ushort EndAddress => (ushort)(LoadAddress + Payload.Length);
 }

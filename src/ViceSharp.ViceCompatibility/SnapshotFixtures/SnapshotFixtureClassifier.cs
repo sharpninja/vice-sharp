@@ -9,6 +9,7 @@ namespace ViceSharp.ViceCompatibility.SnapshotFixtures;
 /// A one-host mismatch, a both-host mismatch, a differing hash or a missing host yields BLOCKED with the measured
 /// clocks of every host; never a pass and never a skip.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-VSFLOCKSTEP-RESUME-001 tr-vsflockstep-resume-001-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class SnapshotFixtureClassifier
 {
     /// <summary>The named blocker of a write clock that is not the literal trigger.</summary>
@@ -46,7 +47,7 @@ public static class SnapshotFixtureClassifier
         for (var i = 0; i < candidates.Count; i++)
         {
             var c = candidates[i];
-            if (c.FixtureId != fixtureId)
+            if (!string.Equals(c.FixtureId, fixtureId, StringComparison.Ordinal))
                 reasons.Add($"host {c.Host}: candidate belongs to fixture '{c.FixtureId}', not '{fixtureId}'");
             if (c.Trigger != trigger)
                 reasons.Add($"host {c.Host}: trigger {c.Trigger} is not the required {trigger}");
@@ -72,12 +73,12 @@ public static class SnapshotFixtureClassifier
             _ => null,
         };
         var latchException = hashes.Length > 1 && reasons.Count == 0 && retained is not null &&
-            viceCommit == FixtureManifest.PinnedViceCommit && trigger == 100_002 && model is not null &&
-            candidates.Count == 4 && candidates.Count(c => c.Host == "LAB-OMARCHY") == 2 &&
-            candidates.Count(c => c.Host == "PAYTON-LEGION2") == 2 &&
+            string.Equals(viceCommit, FixtureManifest.PinnedViceCommit, StringComparison.Ordinal) && trigger == 100_002 && model is not null &&
+            candidates.Count == 4 && candidates.Count(c => string.Equals(c.Host, "LAB-OMARCHY", StringComparison.Ordinal)) == 2 &&
+            candidates.Count(c => string.Equals(c.Host, "PAYTON-LEGION2", StringComparison.Ordinal)) == 2 &&
             candidates.All(c => !string.IsNullOrEmpty(c.CandidatePath)) &&
             candidates.Select(c => c.CandidatePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4 &&
-            candidates.All(c => c.Machine == "xvic" && c.Model == model) && MatchExceptUnusedVia1Latches(retained);
+            candidates.All(c => string.Equals(c.Machine, "xvic", StringComparison.Ordinal) && string.Equals(c.Model, model, StringComparison.Ordinal)) && MatchExceptUnusedVia1Latches(retained);
         if (hashes.Length > 1 && !latchException)
             reasons.Add("candidate bytes differ across runs or hosts: " + string.Join(", ", candidates.Select(c => c.Host + "=" + (c.CandidateSha256 ?? "absent"))));
         if (hashes.Length == 0 || (hashes.Length == 1 && hashes[0] is null))
@@ -135,7 +136,7 @@ public static class SnapshotFixtureClassifier
         var latchOffset = -1;
         foreach (var (name, offset, size) in X64ScNativeLaunch.Modules(snapshot))
         {
-            if (name != "VIA1") continue;
+            if (!string.Equals(name, "VIA1", StringComparison.Ordinal)) continue;
             if (latchOffset >= 0 || size != moduleHeader + 28 || snapshot[offset + 16] != 2 ||
                 snapshot[offset + 17] != 2 || !snapshot.Slice(offset, 16).SequenceEqual("VIA1\0\0\0\0\0\0\0\0\0\0\0\0"u8) ||
                 (snapshot[offset + moduleHeader + acr] & 0x03) != 0)

@@ -11,5 +11,6 @@
     <PackageReference Include="NSubstitute" />
     <Using Include="Xunit" />
     <None Update="Fixtures/*.vsf" CopyToOutputDirectory="PreserveNewest" />
+
   </ItemGroup>
-</Project>
+<ItemGroup><!-- 2026-12-13: isolate real VSF provider/receipt/observer cases; retain shared unit assertions through one-way friend access. --><Compile Remove="NativeViceSnapshotPrerequisiteTests.cs" /><Compile Remove="ImmutableViceBuildTests.cs" /><Compile Remove="NativeViceSnapshotFixtureGeneratorTests.cs" /><Compile Remove="NativeViceSnapshotResumeTests.cs" /><Compile Remove="ViceSnapshotStateTransferManifestTests.cs" /><Compile Remove="C64Slice3StateTransferManifestTests.cs" /><Compile Remove="VsfSlice1RealEvidence.cs" /><InternalsVisibleTo Include="ViceSharp.VsfCompatibility.IntegrationTests" /></ItemGroup></Project>

@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    2026-12-12: Apply MEMORY-BESTPRACTICE-100 section 12 to every C# project.
+    The late import observes projects that opt out of central package versions.
+    Analyzer assets stay private and use their stock diagnostic defaults.
+  -->
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
+    <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all">
+      <Version Condition="'$(ManagePackageVersionsCentrally)' != 'true'">$(MeziantouAnalyzerVersion)</Version>
+    </PackageReference>
+  </ItemGroup>
+  <!-- 2026-12-13: Keep compiler-injected source locations relative in the eight ordinary unit owners. -->
+  <Import Project="$(MSBuildThisFileDirectory)build/UnitTestSourcePaths.props"
+          Condition="'$(MSBuildProjectName)' == 'ViceSharp.Build.Tests' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.Heads.Tests' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.Library.Tests' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.NativeClockProbe.Tests' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.OracleContract.Tests' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.RemoteControlCli.Tests' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.TestHarness' Or
+                     '$(MSBuildProjectName)' == 'ViceSharp.VsfCompatibility.Tests'" />
+</Project>

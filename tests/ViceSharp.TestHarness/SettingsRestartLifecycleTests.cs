@@ -28,6 +28,7 @@ public sealed class SettingsRestartLifecycleTests
     /// playback. Stopping a recording waits for queued PCM and returns the finalized WAV data size.
     /// 2026-11-23: hold the PCM writer until finalization waits for it to catch early byte counts.
     /// </summary>
+    /// <remarks>2026-12-12: TR-SETTINGS-TXN-001 (existing criteria: ac-02). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task Restart_PreservesFactoryAudioTapAndWarpPolicy()
     {
@@ -66,7 +67,7 @@ public sealed class SettingsRestartLifecycleTests
             await output.PcmWriteStarted.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             stopThread.Start();
             waitedForWriter = SpinWait.SpinUntil(
-                () => (stopThread.ThreadState & ThreadState.WaitSleepJoin) != 0,
+                () => (stopThread.ThreadState & ThreadState.WaitSleepJoin) != ThreadState.Running,
                 TimeSpan.FromSeconds(5));
         }
         finally
@@ -285,6 +286,7 @@ public sealed class SettingsRestartLifecycleTests
     /// Use case: Replacement construction fails while the existing session records.
     /// Acceptance: The old session and its captures remain active.
     /// </summary>
+    /// <remarks>2026-12-12: TR-SETTINGS-TXN-001 (existing criteria: ac-03). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Theory]
     [InlineData("invalid-operation")]
     [InlineData("io")]
@@ -297,7 +299,7 @@ public sealed class SettingsRestartLifecycleTests
         {
             "io" => new IOException("synthetic factory failure"),
             "access" => new UnauthorizedAccessException("synthetic factory failure"),
-            "argument" => new ArgumentException("synthetic factory failure"),
+            "argument" => new ArgumentException("synthetic factory failure", paramName: null),
             _ => new InvalidOperationException("synthetic factory failure"),
         };
         var (registry, service) = CreateService(current, new RecordingFactory(_ => throw error));

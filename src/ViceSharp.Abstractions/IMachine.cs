@@ -4,20 +4,6 @@ using System.Collections.Generic;
 namespace ViceSharp.Abstractions;
 
 /// <summary>
-/// One CPU's entry in a machine's per-CPU roster: a display label, that CPU's own
-/// executed-cycle counter, and its clock rate (so a per-CPU speed = ExecutedCycles delta
-/// over wall time ÷ ClockHz can be derived for the status surface).
-/// </summary>
-public readonly record struct CpuInfo(string Label, long ExecutedCycles, long ClockHz);
-
-/// <summary>
-/// A measured per-CPU speed reading for the status surface: a CPU's label, its effective rate
-/// (its own ExecutedCycles delta over wall time), and that as a percentage of its target clock.
-/// One per CPU so the host and each peripheral CPU are listed distinctly.
-/// </summary>
-public readonly record struct CpuRateReading(string Label, double EffectiveClockHz, double EffectiveClockPercent);
-
-/// <summary>
 /// A fully-assembled emulated machine. Created by IArchitectureBuilder
 /// from an IArchitectureDescriptor. Owns the bus, clock, and all
 /// registered devices.
@@ -47,6 +33,13 @@ public interface IMachine
 
     /// <summary>Resets the machine to initial power-on state.</summary>
     void Reset();
+
+    /// <summary>
+    /// 2026-11-25, FR-HOST-006 and FR-MOS6510-PORT-001 ac-06.
+    /// Runs a warm reset using the machine's board behavior. Machines with a
+    /// single reset mode use their existing reset operation.
+    /// </summary>
+    void WarmReset() => Reset();
 
     /// <summary>
     /// The machine's pub/sub bus for diagnostic / debug events (CPU instruction boundaries,

@@ -34,12 +34,14 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     private byte _capBit7;
     private int _cap6Remaining;
     private int _cap7Remaining;
+    private byte _dataOut;
 
     /// <summary>
     /// Processor-port data latch. Reads through
     /// <see cref="ReadProcessorPort"/> mix this latch with the DDR mask;
-    /// the banking selector exposes the latch directly via
+    /// the banking selector exposes the resulting levels via
     /// <see cref="Loram"/>, <see cref="Hiram"/> and <see cref="Charen"/>.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-02. Undriven banking pins follow the board pull-ups.
     /// </summary>
     public byte DataRegister { get; private set; }
 
@@ -57,9 +59,22 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     /// </summary>
     public byte InputPullUp { get; set; } = 0x00;
 
-    public bool Loram => (DataRegister & 0x01) != 0;
-    public bool Hiram => (DataRegister & 0x02) != 0;
-    public bool Charen => (DataRegister & 0x04) != 0;
+    /// <summary>
+    /// Board composition owns floating pins when it supplies native discharge timing.
+    /// 2026-11-26, FR-MOS6510-PORT-001 ac-06. Preserve the PLA's driven output history.
+    /// </summary>
+    internal bool UsesBoardPortCharge { get; set; }
+
+    private byte PortPinLevels => (byte)((DataRegister & DataDirection) | (InputPullUp & ~DataDirection));
+
+    /// <summary>2026-11-25, FR-MOS6510-PORT-001 ac-02. Effective LORAM pin level.</summary>
+    public bool Loram => (PortPinLevels & 0x01) != 0;
+
+    /// <summary>2026-11-25, FR-MOS6510-PORT-001 ac-02. Effective HIRAM pin level.</summary>
+    public bool Hiram => (PortPinLevels & 0x02) != 0;
+
+    /// <summary>2026-11-25, FR-MOS6510-PORT-001 ac-02. Effective CHAREN pin level.</summary>
+    public bool Charen => (PortPinLevels & 0x04) != 0;
 
     private readonly IBus _bus;
 
@@ -88,6 +103,7 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     {
         DataDirection = 0x00;
         DataRegister = 0x00;
+        _dataOut = 0x00;
         _capBit6 = 0;
         _capBit7 = 0;
         _cap6Remaining = 0;
@@ -107,15 +123,17 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     }
 
     /// <summary>
-    /// Compute the value visible on the processor data port. Output bits
-    /// (DDR=1) return the latched data; input bits (DDR=0) return the
-    /// external pull-up state.
+    /// Compute processor data-port readback from the written latch, the
+    /// last driven output levels, and the external pull-ups.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-05/ac-06. Input writes retain the previous
+    /// output shadow, following VICE c64pla_config_changed.
     /// </summary>
     public byte ReadProcessorPort()
     {
-        var output = (byte)(DataRegister & DataDirection);
-        var input = (byte)(InputPullUp & (byte)~DataDirection);
-        var value = (byte)(output | input);
+        var value = (byte)((DataRegister | ~DataDirection) & (_dataOut | InputPullUp));
+        if (UsesBoardPortCharge)
+            return value;
+
         if ((DataDirection & 0x40) == 0)
             value = (byte)((value & 0xBF) | _capBit6);
         if ((DataDirection & 0x80) == 0)
@@ -127,32 +145,48 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     /// VICE <c>pport.data_set_bit6/7</c> and the falloff clocks. Not part
     /// of the serialized machine snapshot. Replay injects this after the
     /// DDR and data latches are written.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-06 and FR-SNP-003. Includes the last
+    /// driven output levels retained by undriven pins.
     /// </summary>
+    /// <remarks>2026-12-12, FR-MOS6510-PORT-001/ac-06: explicitly retain the measured Sequential layout and all existing port-charge replay fields.</remarks>
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     internal readonly struct PortChargeReplay
     {
         public byte Bit6 { get; init; }
         public byte Bit7 { get; init; }
         public int Remaining6 { get; init; }
         public int Remaining7 { get; init; }
+        public byte DataOut { get; init; }
     }
 
-    /// <summary>Copies the charged input bits. VICE c64memsnapshot saves them.</summary>
+    /// <summary>Copies input charge and the last driven output levels for in-process replay.</summary>
     internal PortChargeReplay CapturePortCharge() => new()
     {
         Bit6 = _capBit6,
         Bit7 = _capBit7,
         Remaining6 = _cap6Remaining,
-        Remaining7 = _cap7Remaining
+        Remaining7 = _cap7Remaining,
+        DataOut = _dataOut
     };
 
-    /// <summary>Writes charged input bits back after the DDR and data latches.</summary>
+    /// <summary>Restores pin history after the DDR and data latches.</summary>
     internal void InjectPortCharge(PortChargeReplay charge)
     {
         _capBit6 = charge.Bit6;
         _capBit7 = charge.Bit7;
         _cap6Remaining = charge.Remaining6;
         _cap7Remaining = charge.Remaining7;
+        _dataOut = charge.DataOut;
     }
+
+    /// <summary>
+    /// 2026-11-25, FR-SNP-003. For a legacy snapshot with only DDR and data,
+    /// initialize history from the saved driven outputs.
+    /// </summary>
+    public void RestoreOutputHistoryFromLatches() => _dataOut = (byte)(DataRegister & DataDirection);
+
+    private void UpdateOutputHistory()
+        => _dataOut = (byte)((_dataOut & ~DataDirection) | (DataRegister & DataDirection));
 
     /// <summary>
     /// Update the data-direction register. VICE stores the whole byte.
@@ -162,6 +196,10 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     {
         var previous = DataDirection;
         DataDirection = value;
+        UpdateOutputHistory();
+        if (UsesBoardPortCharge)
+            return;
+
         if ((previous & 0x40) != 0 && (value & 0x40) == 0)
         {
             _capBit6 = (byte)(DataRegister & 0x40);
@@ -183,6 +221,10 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     public void WriteDataPort(byte value)
     {
         DataRegister = value;
+        UpdateOutputHistory();
+        if (UsesBoardPortCharge)
+            return;
+
         if ((DataDirection & 0x40) != 0)
         {
             _capBit6 = (byte)(value & 0x40);
@@ -228,7 +270,8 @@ public sealed partial class Mos906114 : IAddressSpace, IClockedDevice
     }
 
     /// <summary>
-    /// VICE-style: Memory configuration from control register
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-02. Decode memory configuration from the
+    /// effective banking pin levels.
     /// </summary>
     public MemoryConfig GetMemoryConfig()
     {

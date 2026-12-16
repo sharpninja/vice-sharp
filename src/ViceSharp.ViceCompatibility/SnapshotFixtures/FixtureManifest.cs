@@ -8,6 +8,7 @@ namespace ViceSharp.ViceCompatibility.SnapshotFixtures;
 /// 2026-11-23, PLAN-NATIVERESTORE-001 D5b/R17: retain the complete loaded document so publishing preserves
 /// reader and supplied-fixture metadata supporting TR-VSFLOCKSTEP-RESUME-001 AC1 and TEST-VSFLOCKSTEP-001 AC1.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-VSFLOCKSTEP-RESUME-001 tr-vsflockstep-resume-001-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class FixtureManifest
 {
     /// <summary>The pinned VICE commit every fixture was generated from.</summary>
@@ -20,6 +21,8 @@ public sealed class FixtureManifest
     public string FixtureGeneratorVersion { get; set; } = GeneratorVersion;
     public ContainerFraming ContainerFraming { get; set; } = new();
     public string[] RomAllowlist { get; set; } = [.. SnapshotFixtures.RomAllowlist.BaseFixtureSubset.Values.Order(StringComparer.Ordinal)];
+    /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, TR-LOCKSTEP-VSF-001: Preserve the existing public mutable List property and serialized manifest contract. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public List<FixtureManifestEntry> Fixtures { get; set; } = [];
     public JsonElement? Machines { get; set; }
 
@@ -52,7 +55,7 @@ public sealed class FixtureManifest
             return true;
         }
         var existing = Fixtures[index];
-        if (Serialize(existing) == Serialize(entry))
+        if (string.Equals(Serialize(existing), Serialize(entry), StringComparison.Ordinal))
             return false;
         UpdateLoadedFixture(entry, index);
         Fixtures[index] = entry;

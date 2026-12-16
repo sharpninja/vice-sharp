@@ -6,6 +6,7 @@ namespace ViceSharp.Benchmarks;
 /// <summary>
 /// Stopwatch probe for FR-PERF-RUNFRAME-001 60-warmup / 600-frame measurement.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public static class RunFramePerfProbe
 {
     public const int DefaultWarmupFrames = 60;
@@ -80,7 +81,8 @@ public static class RunFramePerfProbe
         return sorted[index];
     }
 
-    public readonly record struct Result(
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+public readonly record struct Result(
         string ArchitectureName,
         int WarmupFrames,
         int MeasuredFrames,
