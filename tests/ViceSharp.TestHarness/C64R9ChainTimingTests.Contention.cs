@@ -51,6 +51,9 @@ public sealed partial class C64R9ChainTimingTests
     /// Acceptance: Accept every native row and reject missing, extra, shifted or altered observations.
     /// 2026-11-28, TEST-CPU-001 ac-r9-wait-and-hold-reference. Check all eight fixture scenarios.
     /// </summary>
+    /// <remarks>2026-12-16, TEST-CPU-001/ac-r9-wait-and-hold-reference,
+    /// FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock and FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch.
+    /// Pin the leading wait transfer and reject incorrect resumed branch transfers independently.</remarks>
     [Theory]
     [MemberData(nameof(ContentionCases))]
     public void Mock_R9_contention_gate_rejects_wrong_timing_and_state(string name, string model)
@@ -76,6 +79,7 @@ public sealed partial class C64R9ChainTimingTests
         }
         if (fixture.IsWait)
         {
+            Assert.Equal(new Gate(86, "dummy-read", 0x8009, 0), first);
             var sample = fixture.Irq[0];
             RejectIrq(sample with { Delay = sample.Delay + 1 });
             RejectIrq(sample with { Asserted = !sample.Asserted });
@@ -84,14 +88,7 @@ public sealed partial class C64R9ChainTimingTests
         }
         else
         {
-            var sample = fixture.Branch[1];
-            RejectBranch(sample with { PC = (ushort)(sample.PC ^ 1) });
-            if (sample.Held.HasValue)
-            {
-                RejectBranch(sample with { Held = !sample.Held });
-                RejectBranch(sample with { Ba = !sample.Ba });
-                RejectBranch(sample with { Aec = !sample.Aec });
-            }
+            AssertRejectsWrongBranchObservations(fixture);
         }
 
         void RejectIrq(IrqGate wrong)
@@ -100,12 +97,48 @@ public sealed partial class C64R9ChainTimingTests
             gates[0] = wrong;
             Assert.ThrowsAny<XunitException>(() => AssertContentionWindow(fixture, fixture.Transfers, gates, fixture.Branch));
         }
+    }
+
+    /// <summary>
+    /// 2026-12-16, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch.
+    /// Rejects altered resumed transfers, transfer during a hold, and altered observed bus pins.
+    /// </summary>
+    private static void AssertRejectsWrongBranchObservations(ContentionFixture fixture)
+    {
+        var sample = fixture.Branch[1];
+        var operand = fixture.Transfers[1];
+        var target = fixture.Transfers[^1];
+        RejectTransfer(1, operand with { Clock = operand.Clock - 1 });
+        RejectTransfer(1, operand with { Data = (byte)(operand.Data ^ 1) });
+        RejectTransfer(fixture.Transfers.Length - 1, target with { Address = (ushort)(target.Address ^ 1) });
+        Assert.ThrowsAny<XunitException>(() => AssertContentionWindow(fixture,
+            fixture.Transfers.Where((_, index) => index != 2), fixture.Irq, fixture.Branch));
+        if (sample.Held is true)
+        {
+            var extra = operand with { Clock = sample.Clock };
+            Assert.ThrowsAny<XunitException>(() => AssertContentionWindow(fixture,
+                fixture.Transfers.Take(1).Append(extra).Concat(fixture.Transfers.Skip(1)), fixture.Irq, fixture.Branch));
+        }
+        RejectBranch(sample with { PC = (ushort)(sample.PC ^ 1) });
+        if (sample.Held.HasValue)
+        {
+            RejectBranch(sample with { Held = !sample.Held });
+            RejectBranch(sample with { Ba = !sample.Ba });
+            RejectBranch(sample with { Aec = !sample.Aec });
+        }
 
         void RejectBranch(BranchGate wrong)
         {
             var gates = fixture.Branch.ToArray();
             gates[1] = wrong;
             Assert.ThrowsAny<XunitException>(() => AssertContentionWindow(fixture, fixture.Transfers, fixture.Irq, gates));
+        }
+
+        void RejectTransfer(int index, Gate wrong)
+        {
+            var transfers = fixture.Transfers.ToArray();
+            transfers[index] = wrong;
+            Assert.ThrowsAny<XunitException>(() => AssertContentionWindow(fixture, transfers, fixture.Irq, fixture.Branch));
         }
     }
 

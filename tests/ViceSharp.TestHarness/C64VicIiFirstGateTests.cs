@@ -183,10 +183,36 @@ public sealed class C64VicIiFirstGateTests
     }
 
     /// <summary>
+    /// 2026-12-16, FR-VIC-010/ac-reset-phi2-bus-latch and TEST-VIC-001/ac-reset-phi2-bus-latch.
+    /// Use case: Observe a VIC-II register write, reset, and first closing PHI2 on each PAL model.
+    /// Acceptance: Accept the scripted observations and reject a wrong write, premature idle,
+    /// wrong retained data, or a latch that fails to close.
+    /// </summary>
+    /// <param name="model">The PAL profile whose latch observations are scripted.</param>
+    [Theory]
+    [InlineData("c64")]
+    [InlineData("c64c")]
+    public void Mock_chip_reset_rejects_wrong_phi2_latch_observations(string model)
+    {
+        AssertPhi2LatchRetention(model, written: 0x5A, retained: 0x5A, firstClose: 0xFF);
+        Assert.ThrowsAny<XunitException>(() =>
+            AssertPhi2LatchRetention(model, written: 0x00, retained: 0x5A, firstClose: 0xFF));
+        Assert.ThrowsAny<XunitException>(() =>
+            AssertPhi2LatchRetention(model, written: 0x5A, retained: 0xFF, firstClose: 0xFF));
+        Assert.ThrowsAny<XunitException>(() =>
+            AssertPhi2LatchRetention(model, written: 0x5A, retained: 0xA5, firstClose: 0xFF));
+        Assert.ThrowsAny<XunitException>(() =>
+            AssertPhi2LatchRetention(model, written: 0x5A, retained: 0x5A, firstClose: 0x5A));
+    }
+
+    /// <summary>
     /// 2026-11-28, FR-VIC-010 and TEST-VIC-001 ac-reset-phi2-bus-latch.
     /// Use case: Write the VIC-II latch before a chip reset.
     /// Acceptance: The reset retains the written value. The next closing PHI2 restores the VICE idle value.
+    /// 2026-12-16, FR-VIC-010/ac-reset-phi2-bus-latch and TEST-VIC-001/ac-reset-phi2-bus-latch.
+    /// Captures the register write, reset, and first close for the assertion shared with the scripted cases.
     /// </summary>
+    /// <param name="model">The PAL profile whose physical VIC-II latch is sampled.</param>
     [Theory]
     [InlineData("c64")]
     [InlineData("c64c")]
@@ -195,11 +221,23 @@ public sealed class C64VicIiFirstGateTests
         var machine = CreateBoard(model);
         var vic = GetVic(machine);
         vic.Write(0xD020, 0x5A);
+        var written = vic.LastBusPhi2;
         vic.Reset();
-        Assert.Equal(0x5A, vic.LastBusPhi2);
+        var retained = vic.LastBusPhi2;
 
         machine.Clock.Step();
-        Assert.Equal(0xFF, vic.LastBusPhi2);
+        AssertPhi2LatchRetention(model, written, retained, vic.LastBusPhi2);
+    }
+
+    /// <summary>
+    /// 2026-12-16, FR-VIC-010/ac-reset-phi2-bus-latch and TEST-VIC-001/ac-reset-phi2-bus-latch.
+    /// Checks the exact PHI2 latch byte at each boundary using the same expectations for both providers.
+    /// </summary>
+    private static void AssertPhi2LatchRetention(string model, byte written, byte retained, byte firstClose)
+    {
+        Assert.True(written == 0x5A && retained == 0x5A && firstClose == 0xFF,
+            $"{model} PHI2 latch (write, reset, first close): expected $5A, $5A, $FF; " +
+            $"observed ${written:X2}, ${retained:X2}, ${firstClose:X2}.");
     }
 
     /// <summary>
