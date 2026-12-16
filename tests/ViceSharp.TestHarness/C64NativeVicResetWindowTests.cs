@@ -75,6 +75,9 @@ public sealed class C64NativeVicResetWindowTests
     /// <summary>
     /// 2026-12-16, TEST-SNP-002. Accept both warm stock captures and their independent
     /// same-clock re-dumps with the idle current word and the retained draw pipe.
+    /// TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// Use case: Compare each scripted warm PAL reset capture with its same-clock re-dump.
+    /// Acceptance: The idle current flag word and retained draw-pipe word are each preserved at the saved clock.
     /// </summary>
     /// <param name="model">The pinned MOS6569R3 (0) or MOS8565 (1) identifier.</param>
     [Theory]
@@ -104,6 +107,9 @@ public sealed class C64NativeVicResetWindowTests
     /// <summary>
     /// 2026-12-16, TEST-SNP-002. Check the first departing PHI2 and draw inputs before
     /// the pipe latches the newly selected cycle. The cold capture supplies an empty-pipe control.
+    /// TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// Use case: Compare the scripted first VIC-II close from warm and cold PAL reset captures.
+    /// Acceptance: Current zero suppresses departing PHI2. The saved warm or cold draw word is consumed before the new cycle word is latched.
     /// </summary>
     /// <param name="model">The pinned VIC-II model identifier.</param>
     /// <param name="warm">Whether the stock source retains a pre-reset draw word.</param>
@@ -145,6 +151,8 @@ public sealed class C64NativeVicResetWindowTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags and TEST-SNP-002.
     /// Bind same-clock native readback, public restore, the first managed draw and rollback.
+    /// Use case: Read back the pinned PAL reset captures and restore them through the public snapshot service.
+    /// Acceptance: Same-clock readback preserves both flag words. The first managed clock preserves the PHI2 and draw order, including after rollback.
     /// </summary>
     /// <param name="model">The pinned VIC-II model identifier.</param>
     /// <param name="warm">Whether the stock source retains an independent pre-reset draw word.</param>

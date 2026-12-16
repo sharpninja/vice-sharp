@@ -57,6 +57,9 @@ public sealed class C64NativeCiaSerialFirstCloseTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial. Discriminate a resumed transition
     /// that runs one cycle early, collapses an intermediate delay stage, or drops the restored callback.
+    /// TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close.
+    /// Use case: Compare the scripted CIA1 closes around the restored SDR alarm.
+    /// Acceptance: Clock 456 preserves the pending callback. Clock 457 reflects its dispatch, and each later delay stage and final disarm must match.
     /// </summary>
     [Fact]
     public void Mock_distinguishes_first_close_from_the_saved_alarm_dispatch()
@@ -91,6 +94,9 @@ public sealed class C64NativeCiaSerialFirstCloseTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial. Distinguish the active CIA2
     /// buffer and shifter from idle state and distinguish the first stock CIA2 Timer A driven CNT edge.
+    /// TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-timer-dispatch.
+    /// Use case: Compare the scripted active CIA2 buffered continuation around Timer A dispatch.
+    /// Acceptance: The Timer A close queues the SDR alarm with CNT high. The following close lowers CNT and consumes one half-edge while retaining the buffered byte.
     /// </summary>
     [Fact]
     public void Mock_CIA2_preserves_the_buffered_byte_through_the_first_CNT_edge()
@@ -118,6 +124,9 @@ public sealed class C64NativeCiaSerialFirstCloseTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-first-close and TEST-SNP-002/ac-01.
     /// Compare the real restored CIA phase against the stock physical closing-clock observations.
+    /// TR-LOCKSTEP-VSF-001/ac-c64-native-cia-serial-timer-dispatch.
+    /// Use case: Restore the CIA1 pending-alarm and CIA2 active-buffer fixtures on both PAL profiles.
+    /// Acceptance: The restored serial phase matches each pinned physical closing-clock observation for the selected fixture.
     /// </summary>
     /// <param name="profile">The receiving PAL C64 profile.</param>
     /// <param name="bufferedCia2">Whether to use the active CIA2 buffered fixture.</param>

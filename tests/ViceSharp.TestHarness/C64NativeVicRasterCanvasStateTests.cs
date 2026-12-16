@@ -74,6 +74,9 @@ public sealed class C64NativeVicRasterCanvasStateTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-04 and TEST-SNP-002/ac-01.
     /// Accept each pinned PAL wrap projection and discriminate incomplete, stale, or misordered restores.
+    /// TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas.
+    /// Use case: Compare a scripted restore at each pinned PAL frame-wrap checkpoint.
+    /// Acceptance: The expected canvas, scanline, and cursors pass. Stale state, incomplete state, and misordered cache invalidation fail.
     /// </summary>
     [Theory]
     [InlineData("c64", 0)]
@@ -116,6 +119,8 @@ public sealed class C64NativeVicRasterCanvasStateTests
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas and TEST-SNP-002/ac-01.
     /// Restore the stock frame-wrap image through the public PAL service and read the published BGRA immediately.
     /// Verify the independent cursor through the first resumed line close and restore the previous canvas on rollback.
+    /// Use case: Load a pinned PAL frame-wrap snapshot through the public service.
+    /// Acceptance: The published BGRA frame matches at restore, and the canvas cursor advances at the first resumed line close. Failed apply restores the prior canvas, cursor, and frame.
     /// </summary>
     /// <param name="profile">The PAL C64 machine profile.</param>
     /// <param name="fixtureSha256">SHA-256 of the original stock VSF, before any input adapter.</param>

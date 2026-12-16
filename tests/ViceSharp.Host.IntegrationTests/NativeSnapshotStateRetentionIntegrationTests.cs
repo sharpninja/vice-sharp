@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using ViceSharp.Abstractions;
 using ViceSharp.Architectures.C64;
+using ViceSharp.Chips.VicIi;
 using ViceSharp.Core;
 using ViceSharp.Core.Snapshots;
 using ViceSharp.Host.Runtime;
@@ -273,6 +274,9 @@ public sealed class NativeSnapshotStateRetentionIntegrationTests(ITestOutputHelp
         /// rollback borrows, never their captured arrays or checkpoint payloads.
         /// Clock topology is read explicitly because staged adapters need not
         /// appear in the board's public device registry.
+        /// 2026-12-16, FR-SNP-002/ac-9 and TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas.
+        /// The receiving VIC-II owns its renderer, so track the rollback canvas
+        /// and frame copies while leaving the renderer with the live board.
         /// </summary>
         private static HashSet<object> BorrowedBoardOwners(IMachine board)
         {
@@ -284,6 +288,10 @@ public sealed class NativeSnapshotStateRetentionIntegrationTests(ITestOutputHelp
                 ?? throw new InvalidOperationException("The clock topology observation seam changed.");
             foreach (var device in Assert.IsAssignableFrom<IEnumerable<IClockedDevice>>(clockDevices.GetValue(board.Clock)))
                 borrowed.Add(device);
+            var vic = Assert.IsAssignableFrom<Mos6569>(board.Devices.GetByRole(DeviceRole.VideoChip));
+            var renderer = typeof(Mos6569).GetField("_renderer", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("The VIC-II renderer ownership observation seam changed.");
+            borrowed.Add(Assert.IsType<VideoRenderer>(renderer.GetValue(vic)));
             var memory = Assert.IsType<C64MemoryMap>(board.Devices.GetByRole(DeviceRole.SystemRam));
             foreach (object? owner in new object?[] { memory.Datasette, memory.SerialTrap, memory.SerialDrive, memory.Reu1764Port })
             {

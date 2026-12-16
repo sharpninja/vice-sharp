@@ -33,6 +33,8 @@ public sealed class C64NativeCiaSnapshotEdgeTests
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-cia-snapshot-flag-ack.
     /// Verify the immediate MOS6526 and delayed MOS6526A acknowledgement, including a new
     /// FLAG at the acknowledgement clock before the old acknowledgement stage is processed.
+    /// Use case: Compare scripted MOS6526 and MOS6526A FLAG observations around an ICR acknowledgement.
+    /// Acceptance: The snapshot probe reflects the due acknowledgement and preserves a new FLAG edge at that boundary.
     /// </summary>
     [Theory]
     [InlineData(false, false)]
@@ -75,6 +77,9 @@ public sealed class C64NativeCiaSnapshotEdgeTests
     /// 2026-12-16, TEST-SNP-002/ac-01.
     /// Verify the saved serial force-finish bit causes the first input-to-output write to
     /// schedule completion and produces the SDR interrupt flag two source clocks later.
+    /// TR-LOCKSTEP-VSF-001/ac-04.
+    /// Use case: Compare scripted serial direction changes with the saved force-finish bit set and clear.
+    /// Acceptance: Only the set bit schedules completion, and the SDR flag appears only at the due clock.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -115,6 +120,8 @@ public sealed class C64NativeCiaSnapshotEdgeTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-cia-snapshot-flag-ack.
     /// Bind the mock-validated FLAG timeline to the clocked chip and native snapshot probe.
+    /// Use case: Sample the clocked CIA snapshot probe after an ICR read, with and without a new FLAG edge.
+    /// Acceptance: The probe matches the immediate or delayed acknowledgement timeline for the chip revision and retains a new edge.
     /// </summary>
     [Theory]
     [InlineData(false, false)]
@@ -163,6 +170,9 @@ public sealed class C64NativeCiaSnapshotEdgeTests
     /// 2026-12-16, TEST-SNP-002/ac-01.
     /// Transfer the saved serial state through native apply, then clock the actual CRA write
     /// and SDR alarm with the mock-validated timeline.
+    /// TR-LOCKSTEP-VSF-001/ac-04.
+    /// Use case: Apply the saved serial state to the CIA and clock the first CRA direction change.
+    /// Acceptance: The live alarm and SDR flag follow the scripted due-clock timeline for both values of the saved force-finish bit.
     /// </summary>
     [Theory]
     [InlineData(false)]

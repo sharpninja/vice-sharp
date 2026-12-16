@@ -40,6 +40,8 @@ public sealed class C64NativeVicCompatibleMinorStateTests
     /// <summary>
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-compatible-minor-fields. Exercise the expected
     /// complete-layout result and make each independently omitted or substituted field fail the comparison.
+    /// Use case: Compare the scripted continuation for complete VIC-II 1.0 through 1.3 payloads.
+    /// Acceptance: All complete versions match the same saved state, and substitutions of individual fields fail the comparison.
     /// </summary>
     /// <param name="minor">An admitted minor version of the complete VIC-II 1.x module.</param>
     [Theory]
@@ -73,6 +75,8 @@ public sealed class C64NativeVicCompatibleMinorStateTests
     /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-compatible-minor-fields; TEST-SNP-002/ac-01.
     /// Pass each minor version through the pinned native reader and production snapshot service.
     /// Keep the original fixture and compare a separately owned complete layout with distinct scroll and sprite state.
+    /// Use case: Restore a private copy of the complete PAL payload with each admitted minor version.
+    /// Acceptance: Public restore through the pinned reader preserves the saved continuation, including scroll distinct from D011. The truncated 1.0 control is rejected without changing the restored state or generation, and the original fixture hash is preserved.
     /// </summary>
     /// <param name="profile">The receiving PAL C64 profile.</param>
     /// <param name="minor">The admitted minor version to install in the private module header.</param>

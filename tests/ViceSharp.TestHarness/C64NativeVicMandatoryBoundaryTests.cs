@@ -58,6 +58,9 @@ public sealed class C64NativeVicMandatoryBoundaryTests
     /// <summary>
     /// 2026-12-16, TEST-SNP-002/ac-01. Accept pinned stock state at the pre-clock boundary
     /// and reject independently damaged readouts at the same boundary.
+    /// TR-LOCKSTEP-VSF-001/ac-04.
+    /// Use case: Compare scripted VIC-II state at the pinned PAL pre-clock boundary.
+    /// Acceptance: The stock register bank, memory, fetch, and IRQ observations pass. Independent corruption at the boundary fails.
     /// </summary>
     [Theory]
     [InlineData("DrawBottom")]
@@ -141,6 +144,9 @@ public sealed class C64NativeVicMandatoryBoundaryTests
     /// <summary>
     /// 2026-12-16, TEST-SNP-002/ac-01. Bind the pinned observations to the paused native
     /// export and to the synchronous managed VIC-II completion before another guest clock.
+    /// TR-LOCKSTEP-VSF-001/ac-04.
+    /// Use case: Restore the hash-pinned PAL fixture through the paused native export and managed apply.
+    /// Acceptance: Native export and synchronous managed completion match their pinned VIC-II observations before another guest clock.
     /// </summary>
     /// <param name="stockRow">The identity of the existing hash-pinned PAL observation.</param>
     /// <returns>The task that loads the snapshot and checks both boundaries.</returns>
