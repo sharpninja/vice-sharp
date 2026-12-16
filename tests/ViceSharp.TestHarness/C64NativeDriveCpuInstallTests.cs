@@ -34,6 +34,16 @@ public sealed class C64NativeDriveCpuInstallTests
         MissingRejected: true, WrongUnitRejected: true, ClockRejected: true, TruncatedRamRejected: true), actual);
 
     /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order, TEST-SNP-002.
+    /// The stock drive state must be present at its stage and still present when FSDRIVE finishes.
+    /// </summary>
+    private static void AssertDriveStage(Boundary? drive, Boundary? fsDrive)
+    {
+        Assert.Equal(Loaded, drive);
+        Assert.Equal(Loaded, fsDrive);
+    }
+
+    /// <summary>
     /// Use case: Drive cpu install mock rejects reset vector bootstrap and lost ram.
     /// Acceptance:
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-cpu-install.
@@ -67,6 +77,11 @@ public sealed class C64NativeDriveCpuInstallTests
             correct with { TruncatedRamRejected = false }
         })
             Assert.Throws<EqualException>(() => AssertTrace(incorrect));
+
+        AssertDriveStage(Loaded with { }, Loaded with { });
+        Assert.Throws<EqualException>(() => AssertDriveStage(Loaded with { Pc = 0xEAA0 }, Loaded));
+        Assert.Throws<EqualException>(() => AssertDriveStage(Loaded with { RamSha256 = "00" }, Loaded));
+        Assert.Throws<EqualException>(() => AssertDriveStage(Loaded, Loaded with { Drive = 3408 }));
     }
 
     /// <summary>
@@ -77,6 +92,7 @@ public sealed class C64NativeDriveCpuInstallTests
     /// </summary>
     /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
     /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001 (ac-c64-native-c1541-cpu-install). Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-16: TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order. Check the live drive CPU, clock and RAM at the DRIVE and FSDRIVE notifications before catch-up.</remarks>
     [Fact]
     [Trait("Category", "Integration")]
     [Trait("Host", "Linux")]
@@ -113,16 +129,27 @@ public sealed class C64NativeDriveCpuInstallTests
         bool clockRejected = RejectedWithoutMutation(rig, source with { LastHost = stock.Port.Clk + 2 });
         bool truncatedRejected = RejectedWithoutMutation(rig, source with { Ram = source.Ram[..^1] });
         long clocksBeforeInstall = -1;
+        Boundary? driveStage = null;
+        Boundary? fsDriveStage = null;
         transaction.Commit(starting, () => new C64NativeSnapshotRollback(rig).Restore, () =>
         {
-            C64ViceSnapshotStateBridge.Apply(rig, stock);
+            C64ViceSnapshotStateBridge.Apply(rig, stock, onModuleApplied: ObserveDriveStage);
             clocksBeforeInstall = cpu.ExecutedCycles;
         }, cancellation);
+        AssertDriveStage(driveStage, fsDriveStage);
         BanachVerifyInstalledDriveCpu(starting, session, clocksBeforeInstall, cpu, hostClock, rig, missingRejected, wrongUnitRejected, clockRejected, truncatedRejected, Observe);
 
         bool RejectedWithoutMutation(IMachine target, C64Native1541CpuContinuation input) => BanachRejectDriveCpuMutation(target, input, rig, cpu, ram, bus, stock, starting, session);
 
         Boundary Observe() => BanachObserveDriveCpu(rig, drive, hostClock, cpu, bus, ram);
+
+        void ObserveDriveStage(string stage)
+        {
+            if (string.Equals(stage, "DRIVE", StringComparison.Ordinal))
+                driveStage = Observe();
+            if (string.Equals(stage, "FSDRIVE", StringComparison.Ordinal))
+                fsDriveStage = Observe();
+        }
     }
 
     /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>

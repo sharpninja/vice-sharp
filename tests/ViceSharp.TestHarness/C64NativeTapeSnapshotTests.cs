@@ -39,6 +39,9 @@ public sealed class C64NativeTapeSnapshotTests
     private sealed record PlayResume(string ImageHex, PlayCheckpoint Before, PlayCheckpoint After,
         bool OldTapeRemains, bool OldFluxPending);
 
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order and TEST-SNP-002. Capture the installed tape before input restoration.</summary>
+    private sealed record TapeStage(bool Attached, bool Playing, bool Motor, int Position, long? Alarm, string ImageHex);
+
     /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-sense. Sample processor-port bit 4 as input and output.</summary>
     private sealed record Sense(byte Loaded, byte AfterPlay, byte DrivenHigh, byte DrivenLow);
 
@@ -74,6 +77,14 @@ public sealed class C64NativeTapeSnapshotTests
         Assert.Equal(new PlayCheckpoint(32404, 0x10, 2, 32660), actual.After);
         Assert.False(actual.OldTapeRemains);
         Assert.False(actual.OldFluxPending);
+    }
+
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order and TEST-SNP-002. Require the stock image, controls and alarm at both boundaries.</summary>
+    private static void AssertTapeStage(TapeStage? tapePort, TapeStage? keyboard)
+    {
+        var expected = new TapeStage(true, true, StockReload.Motor, StockReload.Position, (long)StockReload.AlarmClock, StockReload.ImageHex);
+        Assert.Equal(expected, tapePort);
+        Assert.Equal(expected, keyboard);
     }
 
     /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-sense. Verify the independent input and the guest latch.</summary>
@@ -179,6 +190,7 @@ public sealed class C64NativeTapeSnapshotTests
     /// Acceptance:
     /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-play-apply. Catch missed, early, shifted and duplicate flux delivery.
     /// </summary>
+    /// <remarks>2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order, TEST-SNP-002. Reject delayed tape selection, image, playback and alarms at the stage boundary.</remarks>
     [Fact]
     public void Mock_registered_play_rejects_wrong_flux_and_cursor()
     {
@@ -202,6 +214,12 @@ public sealed class C64NativeTapeSnapshotTests
             resumed with { OldFluxPending = true }
         })
             Assert.ThrowsAny<XunitException>(() => AssertPlayResume(wrong));
+
+        var stage = new TapeStage(true, true, true, 1, 32404, StockReload.ImageHex);
+        AssertTapeStage(stage, stage);
+        foreach (var delayed in new[] { stage with { Attached = false }, stage with { Playing = false },
+            stage with { Motor = false }, stage with { Position = 0 }, stage with { Alarm = null }, stage with { ImageHex = "" } })
+            Assert.Throws<EqualException>(() => AssertTapeStage(delayed, stage));
     }
 
     /// <summary>
@@ -390,6 +408,7 @@ public sealed class C64NativeTapeSnapshotTests
     /// Acceptance:
     /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-sense. Verify loaded SENSE and subsequent CPU-visible control.
     /// </summary>
+    /// <remarks>2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order, TEST-SNP-002. Observe the stock tape image and active alarm before keyboard restore.</remarks>
     [Fact]
     [Trait("Category", "Integration")]
     [Trait("Host", "Linux")]
@@ -401,8 +420,8 @@ public sealed class C64NativeTapeSnapshotTests
         Assert.Equal(FixtureHash, Convert.ToHexString(SHA256.HashData(original)));
         var active = await reader.ReadReadyAsync(reader.Prepare(original, ActiveRules), ViceMachineModel.C64CPal, cancellation);
         var board = C64NativeSnapshotRuntimeBindingTests.CreateReadyBoard();
-        C64ViceSnapshotStateBridge.Apply(board, active);
         var tape = Assert.Single(board.Devices.GetAll<Datasette>());
+        ApplyWithTapeStageReadout(board, tape, active);
         Assert.True(tape.PlayPressed);
         byte loaded = ReadBit();
         var rollback = new C64NativeSnapshotRollback(board);
@@ -419,6 +438,33 @@ public sealed class C64NativeTapeSnapshotTests
         Assert.Equal(loaded, ReadBit());
 
         byte ReadBit() => (byte)(board.Bus.Read(0x0001) & 0x10);
+    }
+
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order and TEST-SNP-002. Sample restored transport state before the CPU resumes.</summary>
+    private static void ApplyWithTapeStageReadout(IMachine board, Datasette tape, C64ViceSnapshotStateBridge.State state)
+    {
+        var flag = Assert.Single(board.Devices.GetAll<DatasetteCia1FlagBinding>());
+        Assert.False(tape.HasTape);
+        TapeStage? tapePort = null;
+        TapeStage? keyboard = null;
+        C64ViceSnapshotStateBridge.Apply(board, state, onModuleApplied: Observe);
+        AssertTapeStage(tapePort, keyboard);
+
+        void Observe(string stage)
+        {
+            if (string.Equals(stage, "TAPEPORT", StringComparison.Ordinal))
+                tapePort = ReadStage();
+            if (string.Equals(stage, "KEYBOARD", StringComparison.Ordinal))
+                keyboard = ReadStage();
+        }
+
+        TapeStage ReadStage()
+        {
+            var pulse = flag.CapturePulse();
+            long? alarm = pulse.HavePendingPulse ? board.Clock.TotalCycles + pulse.CyclesUntilNextPulse : null;
+            return new TapeStage(tape.IsAttached, tape.PlayPressed, tape.MotorEnabled, tape.PulseOffset, alarm,
+                Convert.ToHexString(tape.CopyImage() ?? []));
+        }
     }
 
     /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-boundary. Locate the pinned fixture supplied to the integration target.</summary>
