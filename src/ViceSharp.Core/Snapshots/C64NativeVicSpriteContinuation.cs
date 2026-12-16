@@ -1,17 +1,20 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using ViceSharp.Chips.VicIi;
 
 namespace ViceSharp.Core.Snapshots;
 
 /// <summary>
 /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-vic-sprite-continuation.
-/// Sprite DMA and draw fields from the original VIC-II 1.3 module accepted by pinned VICE.
+/// Sprite DMA and draw fields from the original VIC-II module accepted by pinned VICE.
 /// 2026-11-27, ac-c64-native-vic-draw-continuation. Retain the full draw pipeline and its raster latches.
+/// 2026-12-16, ac-c64-native-vic-raster-canvas and ac-c64-native-vic-compatible-minor-fields; TEST-SNP-002/ac-01.
+/// Retain the separate normal-border PAL presentation canvas for any admitted version with the complete layout.
 /// </summary>
 internal sealed record C64NativeVicSpriteContinuation(
     Mos6569.SpriteReplay[] Sprites, PixelSequencer.DrawReplay Draw, int RasterPipe,
     Mos6569.BorderReplayState Border, Mos6569.FrameStartReplayState FrameStart,
-    (byte Register, byte Value) PendingColor, byte VerticalScroll)
+    (byte Register, byte Value) PendingColor, byte VerticalScroll, VideoRenderer.RasterCanvas? Canvas)
 {
     // viciisc/vicii-snapshot.c writes eight sprite records after the color RAM.
     private const int SpriteRecordsOffset = 1785;
@@ -19,6 +22,7 @@ internal sealed record C64NativeVicSpriteContinuation(
     private const int SpriteCount = 8;
     private const int DrawOffset = SpriteRecordsOffset + SpriteCount * SpriteRecordSize;
     private const int CycleFlagsPipeOffset = DrawOffset + 170;
+    private const int RasterCanvasOffset = CycleFlagsPipeOffset + sizeof(uint);
 
     /// <summary>
     /// 2026-11-27, ac-c64-native-vic-sprite-continuation. Decode records read unchanged by
@@ -81,7 +85,29 @@ internal sealed record C64NativeVicSpriteContinuation(
         };
         var frameStart = new Mos6569.FrameStartReplayState { StartOfFrame = module[77] != 0 };
         return new(sprites, draw, drawFlags == 0 ? -1 : (int)rasterCycle, border, frameStart,
-            (module[753], module[754]), (byte)verticalScroll);
+            (module[753], module[754]), (byte)verticalScroll, ReadRasterCanvas(module));
+    }
+
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01.
+    /// Detach the padded raster buffer separately from the chip's 520-byte scanline. The stock
+    /// reader handles incomplete inputs, and the proven projection applies to normal-border PAL.
+    /// </summary>
+    private static VideoRenderer.RasterCanvas? ReadRasterCanvas(ReadOnlySpan<byte> module)
+    {
+        const int headerSize = 4 * sizeof(uint);
+        const int width = VideoRenderer.ScreenWidth;
+        const int height = VideoRenderer.PalTotalLines;
+        const int size = width * (height + 4);
+        if (module[0] is not (0 or 1) || module.Length < RasterCanvasOffset + headerSize + size)
+            return null;
+
+        var raster = module[RasterCanvasOffset..];
+        uint line = ReadDword(raster, 0);
+        if (line >= height || ReadDword(raster, 4) != width || ReadDword(raster, 8) != height || ReadDword(raster, 12) != width)
+            return null;
+
+        return new((int)line, width, height, width, ImmutableArray.Create(raster.Slice(headerSize, size)));
     }
 
     /// <summary>

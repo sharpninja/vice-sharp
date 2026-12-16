@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.VicIi;
 using ViceSharp.Core.Wiring;
 
 namespace ViceSharp.Core.Snapshots;
@@ -26,8 +27,10 @@ internal sealed class C64NativeSnapshotRollback
     private readonly Action? _restoreUserPort;
     private readonly Action? _restoreDatasette;
     private readonly Action? _restoreTapeRead;
+    private readonly Action? _restoreRasterCanvas;
 
-    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03 and ac-c64-standalone-clock-rollback. Capture standalone or coordinated clocks under the session lock.</summary>
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03 and ac-c64-standalone-clock-rollback. Capture standalone or coordinated clocks under the session lock.
+    /// 2026-12-16, ac-c64-native-vic-raster-canvas. Retain the prior presented frame and independent raster cursor.</summary>
     internal C64NativeSnapshotRollback(IMachine board)
     {
         _board = board;
@@ -37,6 +40,7 @@ internal sealed class C64NativeSnapshotRollback
         _restoreClocks = _coordinator?.CaptureClockRollback() ?? (board.Clock as SystemClock)?.CaptureClockRollback();
         _restoreIecBus = (rig?.IecBus as InterSystemBus)?.CaptureRollback();
         _runtime = _store.Capture(board);
+        _restoreRasterCanvas = (board.Devices.GetByRole(DeviceRole.VideoChip) as Mos6569)?.CaptureNativeRasterCanvasRollback();
         _iec = new C64VirtualIecRollback(board);
         var memory = board.Devices.GetByRole(DeviceRole.SystemRam) as C64MemoryMap;
         _memory = memory;
@@ -64,13 +68,15 @@ internal sealed class C64NativeSnapshotRollback
             RestoreDevices();
     }
 
-    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-ram-coordinator-rollback. Restore clocks after devices so saved IRQ edges win.</summary>
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-ram-coordinator-rollback. Restore clocks after devices so saved IRQ edges win.
+    /// 2026-12-16, ac-c64-native-vic-raster-canvas. Restore the canvas after the chip snapshot.</summary>
     private void RestoreDevices()
     {
         _restoreUserPort?.Invoke();
         // 2026-11-28, ac-c64-native-board-rom. Restore the original reset/fetch views before restoring the runtime.
         _memory?.RestoreNativeRomImages(_romImages);
         _store.Restore(_board, _runtime);
+        _restoreRasterCanvas?.Invoke();
         _restoreDatasette?.Invoke();
         _restoreTapeRead?.Invoke();
         _restoreMemoryExpansion?.Invoke();

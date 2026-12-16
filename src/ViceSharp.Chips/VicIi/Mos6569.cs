@@ -1345,7 +1345,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         ResetCollisionAndInputState();
     }
 
-    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.</summary>
+    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas. Reset the loaded presentation cursor with chip timing.</summary>
     private void ResetRasterAndIrqState()
     {
         for (var address = 0; address < _registers.Length; address++)
@@ -1356,6 +1357,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         CurrentRasterLine = 0;
         RasterX = ResetRasterCycle;
         CycleCounter = 0;
+        _renderer.ResetNativeRasterCanvas();
         // PLAN-VICRENDER-001: reset the per-line border + background colour-change logs.
         _borderEntryColour = 0;
         _borderChangeCount = 0;
@@ -3202,7 +3204,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
 
-    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas. Close the last raster line in the independent restored presenter.</summary>
     private void ApplyTickPhase1()
     {
         if (RasterX >= CyclesPerLine)
@@ -3743,11 +3746,11 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
                 // screen_height-1 through this cycle 0 and the frame reset is
                 // applied one cycle later (VICE vicii_cycle_end_of_line,
                 // viciisc/vicii-cycle.c:220-226, with :453-456). Start-of-line
-                // processing still runs at cycle 0 (:447-451), and the frame
-                // completion event fires here exactly as before.
+                // processing still runs at cycle 0 (:447-451). A restored raster
+                // canvas announces completion on its own cursor wrap.
                 _startOfFrame = true;
                 HandleStartOfLine(completedLine);
-                _renderer.NotifyFrameCompleted();
+                _renderer.NotifyLineCompleted(completedLine, chipFrameBoundary: true);
             }
             else
             {

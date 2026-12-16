@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 
@@ -47,6 +48,15 @@ public sealed class VideoRenderer
     public readonly byte[] FrameBuffer = new byte[ScreenWidth * ScreenHeight * 4];
 
     private readonly Mos6569 _vic;
+    private byte[]? _nativeCanvas;
+    private int _nativeCanvasLine;
+    private const int CanvasPaddingRows = 2;
+
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01.
+    /// Own the stock normal-border PAL raster canvas, including its padded indexed bytes and cursor.
+    /// </summary>
+    internal sealed record RasterCanvas(int Line, int Width, int Height, int Pitch, ImmutableArray<byte> PaddedIndices);
 
     // VIC-II palette in BGRA format, per chip model (audit L7: VICE installs
     // a different generated palette per model, vicii-color.c:630-648).
@@ -94,24 +104,77 @@ public sealed class VideoRenderer
     /// 2026-11-26, FR-VIC-007 ac-live-frame-preserves-border-pixels.
     /// Copy the visible window after per-cycle graphics, sprite, border and
     /// color composition, as pinned VICE does in vicii-draw.c:71,91.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01.
+    /// Advance the loaded stock raster cursor independently of the chip's frame phase.
     /// </summary>
     /// <param name="completedLine">The raster line just finished by the chip.</param>
-    internal void NotifyLineCompleted(int completedLine)
+    /// <param name="chipFrameBoundary">Whether the chip reached the end of a frame on this line.</param>
+    internal void NotifyLineCompleted(int completedLine, bool chipFrameBoundary = false)
     {
-        if (!TryMapRasterLineToFrameY(completedLine, out var y))
-            return;
+        var canvas = _nativeCanvas;
+        int line = canvas is null ? completedLine : _nativeCanvasLine;
+        if (TryMapRasterLineToFrameY(line, out int y) && (canvas is not null || !chipFrameBoundary))
+        {
+            var source = _vic.PixelSequencer.LineIndices.AsSpan(FirstVisibleRasterX * 8, ScreenWidth);
+            RenderIndexedLine(y, source);
+            if (canvas is not null)
+                source.CopyTo(canvas.AsSpan((line + CanvasPaddingRows) * ScreenWidth, ScreenWidth));
+        }
 
-        var line = FrameBuffer.AsSpan(y * ScreenWidth * 4, ScreenWidth * 4);
-        var pixels = MemoryMarshal.Cast<byte, uint>(line);
-        var source = _vic.PixelSequencer.LineIndices.AsSpan(FirstVisibleRasterX * 8, ScreenWidth);
-        for (int x = 0; x < pixels.Length; x++)
-            pixels[x] = Palette[source[x]];
+        if (canvas is not null)
+        {
+            _nativeCanvasLine = (line + 1) % PalTotalLines;
+            chipFrameBoundary = _nativeCanvasLine == 0;
+        }
+        if (chipFrameBoundary)
+            FrameCompleted?.Invoke(this, EventArgs.Empty);
     }
 
-    // PERF-RENDER-001: called once per frame at frame-wrap from Mos6569.Tick().
-    internal void NotifyFrameCompleted()
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Publish the restored canvas by replacing all visible pixels before another clock advances.</summary>
+    internal void InstallNativeRasterCanvas(RasterCanvas canvas)
     {
-        FrameCompleted?.Invoke(this, EventArgs.Empty);
+        var indices = canvas.PaddedIndices.ToArray();
+        for (int y = 0; y < ScreenHeight; y++)
+        {
+            int row = y + PalFirstVisibleRasterLine + CanvasPaddingRows;
+            RenderIndexedLine(y, indices.AsSpan(row * canvas.Pitch, ScreenWidth));
+        }
+        _nativeCanvas = indices;
+        _nativeCanvasLine = canvas.Line;
+    }
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Read the exact owned stock canvas and current presentation cursor.</summary>
+    internal RasterCanvas? CaptureNativeRasterCanvas() => _nativeCanvas is { } canvas
+        ? new(_nativeCanvasLine, ScreenWidth, PalTotalLines, ScreenWidth, ImmutableArray.Create(canvas))
+        : null;
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Preserve immediate frame bytes and independent raster phase for transactional rollback.</summary>
+    internal Action CaptureNativeRasterCanvasRollback()
+    {
+        var previousFrame = (byte[])FrameBuffer.Clone();
+        var previousCanvas = (byte[]?)_nativeCanvas?.Clone();
+        int previousLine = _nativeCanvasLine;
+        return () =>
+        {
+            previousFrame.CopyTo(FrameBuffer, 0);
+            _nativeCanvas = (byte[]?)previousCanvas?.Clone();
+            _nativeCanvasLine = previousLine;
+        };
+    }
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Reset presentation to normal chip synchronization.</summary>
+    internal void ResetNativeRasterCanvas()
+    {
+        _nativeCanvas = null;
+        _nativeCanvasLine = 0;
+    }
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Resolve indexed pixels with the receiving display palette.</summary>
+    private void RenderIndexedLine(int y, ReadOnlySpan<byte> source)
+    {
+        var pixels = MemoryMarshal.Cast<byte, uint>(FrameBuffer.AsSpan(y * ScreenWidth * 4, ScreenWidth * 4));
+        for (int x = 0; x < pixels.Length; x++)
+            pixels[x] = Palette[source[x] & 0x0f];
     }
 
     /// <summary>

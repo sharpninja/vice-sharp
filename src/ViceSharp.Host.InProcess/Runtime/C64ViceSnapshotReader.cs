@@ -156,12 +156,16 @@ internal sealed class C64ViceSnapshotReader(IViceNativeFactory factory, IViceSna
         /// <param name="original">The original validated snapshot bytes.</param>
     /// <param name="envelope">The validated snapshot module directory.</param>
     /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
-    /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001/ac-01. Make null-safe ordinal module-name equality explicit; preserve lookup, parsing and exception order.</remarks>
+    /// <remarks>
+    /// 2026-12-12: TR-LOCKSTEP-VSF-001/ac-01. Make null-safe ordinal module-name equality explicit; preserve lookup, parsing and exception order.
+    /// 2026-12-16: TR-LOCKSTEP-VSF-001/ac-c64-native-vic-compatible-minor-fields; TEST-SNP-002/ac-01.
+    /// The pinned reader uses the same payload layout for all admitted VIC-II 1.x minor versions.
+    /// </remarks>
     private static C64NativeVicSpriteContinuation? ReadSprites(ReadOnlySpan<byte> original, ViceSnapshotEnvelope envelope)
     {
         const int header = ViceVsfEnvelopeValidator.ModuleHeaderLength;
         var module = envelope.Modules.FirstOrDefault(item => string.Equals(item.Name, "VIC-II", StringComparison.Ordinal));
-        return module is { Major: 1, Minor: 3 }
+        return module is { Major: 1, Minor: <= 3 }
             ? C64NativeVicSpriteContinuation.Read(original.Slice(module.Offset + header, module.Length - header))
             : null;
     }

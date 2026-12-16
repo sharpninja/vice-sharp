@@ -12,6 +12,15 @@ namespace ViceSharp.Chips.VicIi;
 /// </summary>
 public partial class Mos6569 : IStatefulDevice
 {
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01. Restore the raster presenter after the scanline state is installed.</summary>
+    internal void InstallNativeRasterCanvas(VideoRenderer.RasterCanvas canvas) => _renderer.InstallNativeRasterCanvas(canvas);
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Observe the separately restored raster presenter without advancing the chip.</summary>
+    internal VideoRenderer.RasterCanvas? CaptureNativeRasterCanvas() => _renderer.CaptureNativeRasterCanvas();
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Capture the live raster presenter for native restore rollback.</summary>
+    internal Action CaptureNativeRasterCanvasRollback() => _renderer.CaptureNativeRasterCanvasRollback();
+
     private const int VicRegisterBytes = 64;
     private const int VicInternalBytes = 12; // raster(2)+irq(2)+vc(2)+rc(1)+vcbase(2)+refresh(1)+spriteDma(1)+flags(1)
 

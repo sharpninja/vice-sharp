@@ -189,6 +189,8 @@ internal static class C64ViceSnapshotStateBridge
     /// 2026-11-28, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order.
     /// Restore one CIA including its timer, released port, TOD and serial pipelines
     /// before the next stock module is applied.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-timer-live-start; TEST-SNP-002/ac-01.
+    /// Use the native timer pipeline words for each timer's live START state.
     /// </summary>
     private static void ApplyCiaContinuation(Mos6526 target, NativeCiaState source, C64NativeSnapshotDevices devices,
         int index, long savedClock, Mos6526.TodReplayState? destinationPower)
@@ -196,6 +198,9 @@ internal static class C64ViceSnapshotStateBridge
         var interrupt = devices.CiaInterrupts.IsDefault ? null : devices.CiaInterrupts[index];
         ApplyCia(target, source, ProjectCiaInterrupt(interrupt, savedClock));
         var timers = devices.CiaTimerPipelines;
+        // 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-cia-timer-live-start; TEST-SNP-002/ac-01.
+        // The native timer words carry live START even when a running one-shot has counter == latch.
+        target.InjectTimerRunning((timers[2 * index] & 1) != 0, (timers[2 * index + 1] & 1) != 0);
         target.InjectTimerPipeline(ProjectTimerPipeline(timers[2 * index]), ProjectTimerPipeline(timers[2 * index + 1]));
         if (!devices.CiaPortB.IsDefault)
             ApplyCiaPortB(target, devices.CiaPortB[index]);
@@ -568,14 +573,19 @@ internal static class C64ViceSnapshotStateBridge
         return savedClock;
     }
 
-    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order. Preserve the original phase and optional device order.</summary>
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order. Preserve the original phase and optional device order.
+    /// 2026-12-16, ac-c64-native-vic-raster-canvas. Install the saved presentation canvas before notifying restore observers.</summary>
     private static void ApplyVideoContinuation(State state, C64NativeSnapshotDevices devices, Mos6569 vic,
         C64MemoryMap memory, C64NativeRasterIrq? rasterIrq, InterruptLine? vicIrqLine, Action<string>? onModuleApplied)
     {
         ApplyVideo(vic, state.VicRegisters.AsSpan(), devices.Video, state.Port.Clk, state.VicSprites?.VerticalScroll);
         // 2026-11-27, ac-c64-native-vic-draw-continuation. Apply the saved draw stages after register hydration.
         if (state.VicSprites is { } draw)
+        {
             vic.InjectNativeDrawContinuation(draw.Sprites, draw.Draw, draw.RasterPipe, draw.Border, draw.FrameStart, draw.PendingColor);
+            if (draw.Canvas is { } canvas)
+                vic.InstallNativeRasterCanvas(canvas);
+        }
         if (rasterIrq is { } savedRaster)
         {
             var asserted = vic.InjectNativeRasterIrq((ushort)savedRaster.CompareLine, savedRaster.Triggered, savedRaster.Status);
