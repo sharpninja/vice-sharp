@@ -10,9 +10,10 @@ namespace ViceSharp.Core.Snapshots;
 /// 2026-11-27, ac-c64-native-vic-draw-continuation. Retain the full draw pipeline and its raster latches.
 /// 2026-12-16, ac-c64-native-vic-raster-canvas and ac-c64-native-vic-compatible-minor-fields; TEST-SNP-002/ac-01.
 /// Retain the separate normal-border PAL presentation canvas for any admitted version with the complete layout.
+/// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Carry the retained draw word separately when reset clears the current word.
 /// </summary>
 internal sealed record C64NativeVicSpriteContinuation(
-    Mos6569.SpriteReplay[] Sprites, PixelSequencer.DrawReplay Draw, int RasterPipe,
+    Mos6569.SpriteReplay[] Sprites, PixelSequencer.DrawReplay Draw, int RasterPipe, uint ResetDrawCycleFlags,
     Mos6569.BorderReplayState Border, Mos6569.FrameStartReplayState FrameStart,
     (byte Register, byte Value) PendingColor, byte VerticalScroll, VideoRenderer.RasterCanvas? Canvas)
 {
@@ -30,6 +31,8 @@ internal sealed record C64NativeVicSpriteContinuation(
     /// continuation to project and cannot pass the stock native reader.
     /// 2026-11-27, ac-c64-native-vic-draw-continuation. Decode the border and frame-save flags,
     /// raw draw bytes, and both color stages from the same accepted module.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Pinned VICE resets its current cycle word
+    /// before clearing any draw state, so a zero current word may accompany a retained draw word.
     /// </summary>
     internal static C64NativeVicSpriteContinuation? Read(ReadOnlySpan<byte> module)
     {
@@ -41,7 +44,7 @@ internal sealed record C64NativeVicSpriteContinuation(
         var drawFlags = ReadDword(module, CycleFlagsPipeOffset);
         // 2026-11-28, ac-c64-native-vic-vertical-scroll. The reader loads ysmooth after its 520-byte dbuf.
         var verticalScroll = ReadDword(module, 169 + 65 * 8);
-        if (rasterCycle >= 65 || verticalScroll > 7 || (drawFlags != 0 && drawFlags != cycleFlags))
+        if (rasterCycle >= 65 || verticalScroll > 7 || (cycleFlags != 0 && drawFlags != 0 && drawFlags != cycleFlags))
             throw new InvalidDataException("The loaded VIC-II sprite draw cycle is unsupported.");
 
         var sprites = new Mos6569.SpriteReplay[SpriteCount];
@@ -84,7 +87,9 @@ internal sealed record C64NativeVicSpriteContinuation(
             MainBorder = module[759] != 0
         };
         var frameStart = new Mos6569.FrameStartReplayState { StartOfFrame = module[77] != 0 };
-        return new(sprites, draw, drawFlags == 0 ? -1 : (int)rasterCycle, border, frameStart,
+        int rasterPipe = cycleFlags == 0 || drawFlags == 0 ? -1 : (int)rasterCycle;
+        uint resetDrawCycleFlags = cycleFlags == 0 ? drawFlags : 0;
+        return new(sprites, draw, rasterPipe, resetDrawCycleFlags, border, frameStart,
             (module[753], module[754]), (byte)verticalScroll, ReadRasterCanvas(module));
     }
 

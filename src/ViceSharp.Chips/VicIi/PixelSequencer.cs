@@ -757,8 +757,10 @@ internal sealed class PixelSequencer
     ///
     /// Writes SpriteSsCollisionThisCycle and SpriteSbCollisionThisCycle for Mos6569
     /// first-appearance IRQ gate (vicii-cycle.c:427-433).
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. When native
+    /// reset retains a draw word, take the X position and sprite selectors from that word.
     /// </summary>
-    internal void DrawSprites8(int flagsRasterX, byte spriteDisplayBits)
+    internal void DrawSprites8(int flagsRasterX, byte spriteDisplayBits, uint resetDrawCycleFlags = 0)
     {
         // xpos: cycle_get_xpos(cycle_flags) (vicii-chip-model.h:164-167)
         // returns the piped cycle's merged xpos, which the table build stores
@@ -790,6 +792,21 @@ internal sealed class PixelSequencer
             : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDmaCycle2 : s_palDmaCycle2;
         byte dmaCycle0 = (uint)flagsRasterX < (uint)dma0Table.Length ? dma0Table[flagsRasterX] : (byte)0;
         byte dmaCycle2 = (uint)flagsRasterX < (uint)dma2Table.Length ? dma2Table[flagsRasterX] : (byte)0;
+        if (resetDrawCycleFlags != 0)
+        {
+            // viciisc/vicii-chip-model.h defines these fields, read together by draw_sprites8.
+            const uint spriteCheckMask = 0x0E000000;
+            const uint checkSpriteDisplay = 0x04000000;
+            const uint phi1TypeMask = 0x00000E00;
+            const uint spritePointer = 0x00000600;
+            const uint spriteDma1 = 0x00000800;
+            xpos = (int)((resetDrawCycleFlags >> 16) & 0x3F) << 3;
+            sprEn = (resetDrawCycleFlags & spriteCheckMask) == checkSpriteDisplay;
+            var spriteBit = (byte)(1 << (int)((resetDrawCycleFlags >> 12) & 7));
+            uint phi1Type = resetDrawCycleFlags & phi1TypeMask;
+            dmaCycle0 = phi1Type == spritePointer ? spriteBit : (byte)0;
+            dmaCycle2 = phi1Type == spriteDma1 ? spriteBit : (byte)0;
+        }
 
         // get_trigger_candidates: coarse xpos window check (VICE vicii-draw-cycle.c:304-316).
         byte candidateBits = 0;

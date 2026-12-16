@@ -58,7 +58,8 @@ public partial class Mos6569 : IStatefulDevice
         InjectVicRegisterSnapshotState(registers, rasterLine, inLineCycle, allowBadLines, idleState, videoCounter, videoCounterBase, rowCounter, videoMatrixLineIndex, refreshCounter, spriteDmaActiveMask);
     }
 
-    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered InjectSnapshotState operations without changing their observations.</summary>
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered InjectSnapshotState operations without changing their observations.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Ordinary state injection clears any pending native reset draw.</summary>
     private void InjectVicRasterSnapshotState(ReadOnlySpan<byte> registers, ushort rasterLine, byte inLineCycle, bool? allowBadLines, bool? idleState, ushort? videoCounter, ushort? videoCounterBase, byte? rowCounter, byte? videoMatrixLineIndex, byte? refreshCounter, byte? spriteDmaActiveMask)
     {
         if (registers.Length < VicRegisterBytes)
@@ -72,6 +73,7 @@ public partial class Mos6569 : IStatefulDevice
         // flags (vicii-draw-cycle.c:687). audit L10 (Phase 6) will carry the
         // real piped value through the snapshot format.
         _rasterXPipe = inLineCycle > 0 ? inLineCycle - 1 : CyclesPerLine - 1;
+        _resetDrawCycleFlags = 0;
         // 9-bit raster compare = $D012 | ($D011 bit7 << 8).
         _rasterIrqLine = (ushort)(_registers[0x12] | ((_registers[0x11] & 0x80) << 1));
         // PLAN-VICEPARITY-001 FR-VIC-RASTER-IRQ AC-02/AC-11: seed the
@@ -376,9 +378,11 @@ public partial class Mos6569 : IStatefulDevice
     /// <summary>
     /// Copies the matrix latches, the bad-line latch, and the draw pipeline.
     /// VICE stores vbuf, cbuf, bad_line, dbuf, and prefetch_cycles beside
-    /// the border flip-flops.
+    /// the border flip-flops. 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// Retain the native reset draw word until the first resumed draw consumes it.
     /// </summary>
-    internal (PixelSequencer.DrawReplay Draw, byte[] Video, byte[] Color, bool BadLine, int RasterXPipe, byte SpriteDisplay, int PrefetchCycles) CaptureRendering()
+    internal (PixelSequencer.DrawReplay Draw, byte[] Video, byte[] Color, bool BadLine, int RasterXPipe,
+        byte SpriteDisplay, int PrefetchCycles, uint ResetDrawCycleFlags) CaptureRendering()
     {
         return (
             _pixelSequencer.CaptureDraw(),
@@ -387,17 +391,21 @@ public partial class Mos6569 : IStatefulDevice
             _badLine,
             _rasterXPipe,
             _spriteDisplayBits,
-            _prefetchCycles);
+            _prefetchCycles,
+            _resetDrawCycleFlags);
     }
 
     /// <summary>
     /// Puts the draw pipeline back after <see cref="InjectSnapshotState"/>.
     /// That call seeds colours from the registers and does not restore dbuf.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Restore the pending native draw word with the rendering checkpoint.
     /// </summary>
-    internal void InjectRendering(PixelSequencer.DrawReplay draw, ReadOnlySpan<byte> video, ReadOnlySpan<byte> color, bool badLine, int rasterXPipe, byte spriteDisplay, int prefetchCycles)
+    internal void InjectRendering(PixelSequencer.DrawReplay draw, ReadOnlySpan<byte> video, ReadOnlySpan<byte> color,
+        bool badLine, int rasterXPipe, byte spriteDisplay, int prefetchCycles, uint resetDrawCycleFlags)
     {
         _pixelSequencer.InjectDraw(draw);
         InjectFetchLatches(video, color, badLine, rasterXPipe, spriteDisplay, prefetchCycles);
+        _resetDrawCycleFlags = resetDrawCycleFlags;
     }
 
     /// <summary>
@@ -504,15 +512,17 @@ public partial class Mos6569 : IStatefulDevice
     /// without replaying register writes or reevaluating sprite display at the saved clock.
     /// 2026-11-27, ac-c64-native-vic-draw-continuation. Apply the saved graphics, border and frame state
     /// after the register restore so the next VIC-II clock consumes the original latches.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. VIC-II reset leaves the draw word independent of the current cycle word.
     /// </summary>
     internal void InjectNativeDrawContinuation(ReadOnlySpan<SpriteReplay> sprites, PixelSequencer.DrawReplay draw,
-        int rasterPipe, BorderReplayState border, FrameStartReplayState frameStart, (byte Register, byte Value) pendingColor)
+        int rasterPipe, uint resetDrawCycleFlags, BorderReplayState border, FrameStartReplayState frameStart, (byte Register, byte Value) pendingColor)
     {
         InjectSprites(sprites);
         for (int i = 0; i < _sprites.Length; i++)
             _sprites[i].IsExpandedY = (_registers[0x17] & (1 << i)) != 0;
         _pixelSequencer.InjectDraw(draw);
         _rasterXPipe = rasterPipe;
+        _resetDrawCycleFlags = resetDrawCycleFlags;
         InjectBorder(border);
         InjectFrameStart(frameStart);
         (VicLastColorRegWrite, VicLastColorValueWrite) = pendingColor;

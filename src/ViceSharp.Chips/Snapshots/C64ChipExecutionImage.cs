@@ -29,6 +29,7 @@ public sealed class C64ChipExecutionImage
     private int _vicRasterXPipe;
     private byte _vicSpriteDisplay;
     private int _vicPrefetchCycles;
+    private uint _vicResetDrawCycleFlags;
     private byte _vicLastColorReg;
     private byte _vicLastColorValue;
     private bool _hasVicLastColor;
@@ -145,7 +146,8 @@ public sealed class C64ChipExecutionImage
     }
 
     /// <summary>Capture all VIC replay fields in their existing order into this image.</summary>
-    /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001/ac-04: preserve complete raster/video continuation and copy the framebuffer at its original capture point.</remarks>
+    /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001/ac-04: preserve complete raster/video continuation and copy the framebuffer at its original capture point.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Preserve the native reset draw word for same-process rollback.</remarks>
     /// <param name="vic">Selected live VIC-II device whose private continuation is captured.</param>
     private void CaptureVic(Mos6569 vic)
     {
@@ -156,7 +158,8 @@ public sealed class C64ChipExecutionImage
         _vicFrameStart = vic.CaptureFrameStart();
         _vicLatches = vic.CaptureEventLatches();
         _vicBorder = vic.CaptureBorder();
-        (_vicDraw, _vicVideo, _vicColor, _vicBadLine, _vicRasterXPipe, _vicSpriteDisplay, _vicPrefetchCycles) = vic.CaptureRendering();
+        (_vicDraw, _vicVideo, _vicColor, _vicBadLine, _vicRasterXPipe, _vicSpriteDisplay, _vicPrefetchCycles,
+            _vicResetDrawCycleFlags) = vic.CaptureRendering();
         (_vicVerticalBorder, _vicVerticalCaptured, _vicHorizontalOpen, _vicLeftOpen, _vicRightOpen, _vicHorizontalCaptured) = vic.CaptureBorderLines();
         _vicSprites = vic.CaptureSprites();
         _frame = vic.FrameBuffer.ToArray();
@@ -224,7 +227,8 @@ public sealed class C64ChipExecutionImage
         state.IrqMask);
 
 
-    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Restore operations and their original early-return boundary.</summary>
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Restore operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Restore the pending draw word before the next VIC clock.</summary>
     private void ApplyRestorePhase18(ref global::ViceSharp.Chips.VicIi.Mos6569 @vic)
     {
         vic.InjectIrqPipeline(_vicIrq);
@@ -234,7 +238,8 @@ public sealed class C64ChipExecutionImage
             vic.InjectEventLatches(_vicLatches);
             vic.InjectBorder(_vicBorder);
             if (_vicDraw is not null && _vicVideo is not null && _vicColor is not null)
-                vic.InjectRendering(_vicDraw, _vicVideo, _vicColor, _vicBadLine, _vicRasterXPipe, _vicSpriteDisplay, _vicPrefetchCycles);
+                vic.InjectRendering(_vicDraw, _vicVideo, _vicColor, _vicBadLine, _vicRasterXPipe, _vicSpriteDisplay,
+                    _vicPrefetchCycles, _vicResetDrawCycleFlags);
             if (_vicVerticalBorder is not null && _vicVerticalCaptured is not null && _vicHorizontalOpen is not null
                 && _vicLeftOpen is not null && _vicRightOpen is not null && _vicHorizontalCaptured is not null)
             {

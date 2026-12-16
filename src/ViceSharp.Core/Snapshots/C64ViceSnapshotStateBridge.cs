@@ -579,7 +579,8 @@ internal static class C64ViceSnapshotStateBridge
     }
 
     /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order. Preserve the original phase and optional device order.
-    /// 2026-12-16, ac-c64-native-vic-raster-canvas. Install the saved presentation canvas before notifying restore observers.</summary>
+    /// 2026-12-16, ac-c64-native-vic-raster-canvas. Install the saved presentation canvas before notifying restore observers.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Install the pending draw word independently of the departing PHI2 slot.</summary>
     private static void ApplyVideoContinuation(State state, C64NativeSnapshotDevices devices, Mos6569 vic,
         C64MemoryMap memory, C64NativeRasterIrq? rasterIrq, InterruptLine? vicIrqLine, Action<string>? onModuleApplied)
     {
@@ -587,7 +588,8 @@ internal static class C64ViceSnapshotStateBridge
         // 2026-11-27, ac-c64-native-vic-draw-continuation. Apply the saved draw stages after register hydration.
         if (state.VicSprites is { } draw)
         {
-            vic.InjectNativeDrawContinuation(draw.Sprites, draw.Draw, draw.RasterPipe, draw.Border, draw.FrameStart, draw.PendingColor);
+            vic.InjectNativeDrawContinuation(draw.Sprites, draw.Draw, draw.RasterPipe, draw.ResetDrawCycleFlags,
+                draw.Border, draw.FrameStart, draw.PendingColor);
             if (draw.Canvas is { } canvas)
                 vic.InstallNativeRasterCanvas(canvas);
         }

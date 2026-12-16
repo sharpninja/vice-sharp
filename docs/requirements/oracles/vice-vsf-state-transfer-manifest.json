@@ -374,7 +374,9 @@
         "C64NativeCiaMandatoryStateTests.Apply_preserves_native_Timer_B_live_start_at_the_reload_latch",
         "C64NativeCiaSerialFirstCloseTests.Public_restore_matches_each_pinned_serial_close",
         "C64NativeCiaTodSnapshotTests.Native_resume_preserves_tod",
-        "C64NativeCiaInterruptSnapshotTests.Native_resume_preserves_acknowledged_interrupt"
+        "C64NativeCiaInterruptSnapshotTests.Native_resume_preserves_acknowledged_interrupt",
+        "C64NativeCiaSnapshotEdgeTests.Chip_snapshot_FLAG_acknowledgement_keeps_only_a_new_edge",
+        "C64NativeCiaSnapshotEdgeTests.Chip_snapshot_serial_force_finish_sets_SDR_flag_only_at_due_clock"
       ]
     },
     {
@@ -405,7 +407,10 @@
         "C64NativeCiaSerialFirstCloseTests.Public_restore_matches_each_pinned_serial_close",
         "C64NativeCia2MandatoryContinuationTests.Native_derived_CIA2_active_TOD_resumes_at_saved_source_deadline",
         "C64NativeCia2MandatoryContinuationTests.Native_derived_CIA2_acknowledged_IFR_restores_recent_read_and_resumes_ICR",
-        "C64NativeCia2NmiSnapshotTests.Native_resume_preserves_pending_nmi_independently_of_its_source"
+        "C64NativeCia2NmiSnapshotTests.Native_resume_preserves_pending_nmi_independently_of_its_source",
+        "C64NativeCia2PortBPulseTests.Native_stock_CIA2_Port_B_restores_live_pulses_and_first_guest_read",
+        "C64NativeCiaSnapshotEdgeTests.Chip_snapshot_FLAG_acknowledgement_keeps_only_a_new_edge",
+        "C64NativeCiaSnapshotEdgeTests.Chip_snapshot_serial_force_finish_sets_SDR_flag_only_at_due_clock"
       ]
     },
     {
@@ -612,7 +617,8 @@
         "C64NativeVicDrawSnapshotTests.Native_vertical_scroll_is_independent_of_control_register",
         "C64NativeVicRasterCanvasStateTests.Native_public_restore_publishes_stock_raster_canvas_and_rolls_back",
         "C64NativeVicCompatibleMinorStateTests.Public_restore_preserves_complete_compatible_minor_state",
-        "C64NativeVicMandatoryBoundaryTests.Native_bridge_installs_stock_mandatory_vic_state_before_next_clock"
+        "C64NativeVicMandatoryBoundaryTests.Native_bridge_installs_stock_mandatory_vic_state_before_next_clock",
+        "C64NativeVicResetWindowTests.Native_public_restore_preserves_reset_window_phi2_draw_and_rollback"
       ]
     },
     {

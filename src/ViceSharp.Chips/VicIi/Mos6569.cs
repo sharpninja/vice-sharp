@@ -200,6 +200,11 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // sprite events).
     private int _rasterXPipe = -1;
 
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// The draw word retained by VICE across reset, consumed only on the first draw after native restore.</summary>
+    private uint _resetDrawCycleFlags;
+    private const uint NativeDrawVisibleMask = 0x00400000;
+
     // PLAN-VICEPARITY-001 audit H3: VICE vicii.prefetch_cycles
     // (viciisc/vicii-cycle.c:580-591). While BA is high the counter re-arms at
     // 3+1; each BA-low cycle decrements it BEFORE the Phi2 fetches, so a
@@ -1236,11 +1241,13 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
     /// <inheritdoc />
+    /// <remarks>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// Departing PHI2 follows the zero current word even when the first draw has a retained word.</remarks>
     public void Tick()
     {
         // 2026-11-25, FR-VIC-010 ac-07. VICE resets cycle_flags to zero
         // even though the reset raster coordinate names a sprite slot.
-        // An invalid draw pipe means there is no prior PHI2 to complete.
+        // The current cycle slot is absent even if reset retained a separate draw word.
         if (_rasterXPipe >= 0)
             CompletePhi2Memory?.Invoke(CurrentCycle);
         CycleCounter++;
@@ -1392,7 +1399,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         Array.Clear(_horizontalBorderLineCaptured, 0, _horizontalBorderLineCaptured.Length);
     }
 
-    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.</summary>
+    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Clear the pending word of a preceding native restore.</summary>
     private void ResetBorderAndFetchState()
     {
         CaptureVerticalBorderForCurrentLine();
@@ -1402,6 +1410,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // audit H1/H3: no draw or departing PHI2 flags are valid after
         // vicii_reset. The prefetch counter survives reset.
         _rasterXPipe = -1;
+        _resetDrawCycleFlags = 0;
         Array.Clear(_videoBuffer, 0, _videoBuffer.Length);
         Array.Clear(_colorBuffer, 0, _colorBuffer.Length);
         Array.Clear(_videoBufferDisplayValid, 0, _videoBufferDisplayValid.Length);
@@ -3248,12 +3257,13 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// <summary>Draw sprites, apply deferred collision clears and IRQs, then draw the border.</summary>
     /// <remarks>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-collision-latches.
     /// A draw with neither a new collision nor a pending clear leaves both latches unchanged.
-    /// Retain the draw, clear and IRQ order from pinned VICE viciisc/vicii-cycle.c:407-433.</remarks>
+    /// Retain the draw, clear and IRQ order from pinned VICE viciisc/vicii-cycle.c:407-433.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Sprite drawing may consume the retained reset word.</remarks>
     private void ApplyTickPhase2()
     {
         // Sprite pixel events use the previous cycle's flags (vicii-draw-cycle.c:681).
         // The draw records new collision masks without updating the sticky latches.
-        _pixelSequencer.DrawSprites8(_rasterXPipe, _spriteDisplayBits);
+        _pixelSequencer.DrawSprites8(_rasterXPipe, _spriteDisplayBits, _resetDrawCycleFlags);
         byte spriteHits = _pixelSequencer.SpriteSsCollisionThisCycle;
         byte backgroundHits = _pixelSequencer.SpriteSbCollisionThisCycle;
         if ((spriteHits | backgroundHits | _pendingCollisionClear) != 0)
@@ -3295,7 +3305,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
 
-    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. The first draw uses visibility from the retained word.</summary>
     private void ApplyTickPhase3()
     {
         LastReadPhi1 = Phi1MemoryReader(CurrentCycle);
@@ -3320,8 +3331,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // idle_state stay live, exactly as VICE reads vicii.vborder and
         // vicii.idle_state inside the load block.
         {
-            bool psVisEn = _rasterXPipe >= 14 && _rasterXPipe < 54 && !_verticalBorderActive;
-            _pixelSequencer.DrawGraphics8(RasterX, psVisEn, _verticalBorderActive, _idleState, LastReadPhi1);
+            bool visible = (_rasterXPipe >= 14 && _rasterXPipe < 54) || (_resetDrawCycleFlags & NativeDrawVisibleMask) != 0;
+            _pixelSequencer.DrawGraphics8(RasterX, visible && !_verticalBorderActive, _verticalBorderActive, _idleState, LastReadPhi1);
         }
         // PLAN-VICEPARITY-001 V6 FR-VIC-SPRITE-RENDER / FR-VIC-SPRITE-COLLISION:
         // per-cycle sprite pipeline. Runs AFTER DrawGraphics8 (PriBuffer ready) and
@@ -3342,7 +3353,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
 
-    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Discard the saved draw word only after drawing.</summary>
     private void ApplyTickPhase5()
     {
         UpdateSpriteSequencerForCurrentCycle();
@@ -3374,6 +3386,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // draw stages, mirroring "cycle_flags_pipe = vicii.cycle_flags" at the
         // end of vicii_draw_cycle (vicii-draw-cycle.c:687).
         _rasterXPipe = RasterX;
+        _resetDrawCycleFlags = 0;
 
         // audit L2: the Phi2 bus latch resets to $FF once per cycle (VICE
         // viciisc/vicii-cycle.c:604-605); a CPU register access between ticks
