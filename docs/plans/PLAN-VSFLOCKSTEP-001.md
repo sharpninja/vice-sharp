@@ -1169,6 +1169,32 @@ Tests first:
 - `C64ViceSnapshotPipelineTests.NativePipelineFields_AreImportedOrHavePinnedViceEquivalenceProof`
 - `C64ViceSnapshotMediaTests.CartridgeTapeAndDriveState_MatchManifest`
 
+The five planned outcomes use the following production assertions. The exact
+methods for each mandatory reader unit are recorded in the state-transfer
+manifest. The task still requires independent review of each transferred or
+source-proven field.
+
+- Mandatory fields and field-for-field comparison use the manifest's reader
+  classification checks and the production stage, device and transaction
+  assertions. `C64NativeCiaMandatoryStateTests` checks both register banks
+  and live timer stages. `C64NativeVicMandatoryBoundaryTests` compares each
+  stock raw register bank, both matrix buffers, and color RAM with the paused
+  native export and the live VIC-II stage before a guest clock advances.
+- The 100,000-cycle outcome uses both `C64NativeSnapshotRuntimeBindingTests`
+  public READY replay methods, which compare all 200,000 typed half-cycle
+  records for each model. `C64NativeReadyStateGateTests` supplies additional
+  closing-state and scheduled-callback comparisons.
+- Pipeline fields use the dedicated CIA2 TOD and IFR, CIA serial deadline,
+  VIC-II draw, sprite, and raster-canvas assertions in the manifest. The
+  normal-border PAL canvas retains the independent presentation cursor in
+  addition to the chip's scanline and raster registers. The compatible-minor
+  tests load a complete payload under each admitted version.
+- The named media cases use `C64NativeReuSnapshotTests`,
+  `C64NativeTapeProjectionTests`, and the stock mounted-unit-8 VIA2 continuation
+  in `C64NativeDriveRotationResumeTests`. The READY fixtures also track the
+  inactive drive slots. Per-device media, transport, and drive pipeline
+  assertions remain linked to the same manifest units.
+
 Planning gap to verify: native opcode/micro-cycle and interrupt pipeline state, SID internals, cartridge, tape, drive, or another mandatory manifest field lacks real managed import; resetting in-flight state does not meet the pipeline contract.
 
 READY fixture review evidence, 2026-11-25. Its 24 modules have unique manifest owners across 18 native reader units. The VICE source calls a single drive reader for four units, and the manifest preserves the reader order independently of file order. The Phase D adapter converts `MAINCPU` v1.2 to v1.4 with 12 zero bytes and the version and length updates. The other 23 modules retain their original bytes. The legacy staging helper imports portions of `MAINCPU`, `C64MEM`, `CIA1`, `CIA2`, and `VIC-II`. Use the per-module receipt to distinguish legacy fields from the remaining transfer.
@@ -1539,8 +1565,9 @@ Each case repeats 24 mapped reads and checks all 24 guest RAM bytes after
 rollback. `c64-cia-portb-adjacent-r1` passed 49 managed cases, two CIA1
 input cases and both 100,000-clock PAL READY replays with zero failures
 or skips. The cumulative Slice 3 selector takes the stock directory via
-`VICESHARP_C64_CIA_PORTB_VSF_DIR`. The CIA1 and CIA2 manifest rows retain
-their pending status for full module coverage.
+`VICESHARP_C64_CIA_PORTB_VSF_DIR`. That run covered the represented Port B
+windows. The manifest also links the later CIA mandatory register, timer,
+TOD, interrupt, and physical serial-closing assertions.
 
 The VIC-II collision continuation is covered by
 `TR-LOCKSTEP-VSF-001/ac-c64-native-vic-collision-latches` and `TEST-SNP-002`.
@@ -1563,8 +1590,9 @@ no failures or skips using `native-snapshot-runtime-link-r23`.
 `c64-vic-collision-adjacent-r1` passed 34 managed cases, both raster IRQ
 restores, and both 100,000-clock PAL READY replays with no failures or skips.
 The cumulative gate takes the stock directory in
-`VICESHARP_C64_VIC_COLLISION_VSF_DIR`. The VIC-II manifest row remains
-pending for other saved state.
+`VICESHARP_C64_VIC_COLLISION_VSF_DIR`. That run covered the collision
+continuation. The manifest also links the later pre-clock mandatory field,
+normal-border PAL canvas, and compatible-minor comparisons.
 
 Active VIC-II sprite restore is covered by
 `TR-LOCKSTEP-VSF-001/ac-c64-native-vic-sprite-continuation`.

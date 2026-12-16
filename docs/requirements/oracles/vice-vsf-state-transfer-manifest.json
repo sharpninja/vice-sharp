@@ -364,12 +364,17 @@
       "nativeExport": "ciacore_snapshot_write_module (ciacore.c 2221)",
       "nativeImport": "ciacore_snapshot_read_module (ciacore.c 2357)",
       "managedRecord": "NativeCiaState with C64NativeCiaSerialContinuation, C64NativeCiaInterruptContinuation, C64NativeCiaTodContinuation and C64NativeCiaPortB",
-      "managedAdapter": "C64ViceSnapshotStateBridge.Apply installs CIA1 timers, serial, TOD and IFR; the Datasette supplies FLAG.",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply installs CIA1 timers, serial, TOD and IFR. The timer words carry live START, and the native SDR deadline is rebased to the local CIA clock. The Datasette supplies FLAG.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 123; ciacore.c 2146 to 2147, 2221, 2357",
       "testIds": [
         "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
-        "C64NativeCiaPortBSnapshotTests.Native_public_restore_replays_stock_cia_portb_outputs"
+        "C64NativeCiaPortBSnapshotTests.Native_public_restore_replays_stock_cia_portb_outputs",
+        "C64NativeCiaMandatoryStateTests.Apply_restores_both_CIA_register_banks_and_timer_projections",
+        "C64NativeCiaMandatoryStateTests.Apply_preserves_native_Timer_B_live_start_at_the_reload_latch",
+        "C64NativeCiaSerialFirstCloseTests.Public_restore_matches_each_pinned_serial_close",
+        "C64NativeCiaTodSnapshotTests.Native_resume_preserves_tod",
+        "C64NativeCiaInterruptSnapshotTests.Native_resume_preserves_acknowledged_interrupt"
       ]
     },
     {
@@ -390,12 +395,17 @@
       "nativeExport": "ciacore_snapshot_write_module (ciacore.c 2221)",
       "nativeImport": "ciacore_snapshot_read_module (ciacore.c 2357)",
       "managedRecord": "NativeCiaState with C64NativeCiaSerialContinuation, C64NativeCiaInterruptContinuation, C64NativeCiaTodContinuation and C64NativeCiaPortB",
-      "managedAdapter": "C64ViceSnapshotStateBridge.Apply installs CIA2 state and its NMI line; NativeIecDriveRestore owns the true-drive continuation.",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply installs CIA2 state, live timer START, the SDR schedule, and the physical NMI line. NativeIecDriveRestore owns the true-drive continuation.",
       "mandatory": true,
       "sourceAnchor": "c64-snapshot.c 124; ciacore.c 2146 to 2147, 2221, 2357",
       "testIds": [
         "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
-        "C64NativeCiaPortBSnapshotTests.Native_public_restore_replays_stock_cia_portb_outputs"
+        "C64NativeCiaPortBSnapshotTests.Native_public_restore_replays_stock_cia_portb_outputs",
+        "C64NativeCiaMandatoryStateTests.Apply_restores_both_CIA_register_banks_and_timer_projections",
+        "C64NativeCiaSerialFirstCloseTests.Public_restore_matches_each_pinned_serial_close",
+        "C64NativeCia2MandatoryContinuationTests.Native_derived_CIA2_active_TOD_resumes_at_saved_source_deadline",
+        "C64NativeCia2MandatoryContinuationTests.Native_derived_CIA2_acknowledged_IFR_restores_recent_read_and_resumes_ICR",
+        "C64NativeCia2NmiSnapshotTests.Native_resume_preserves_pending_nmi_independently_of_its_source"
       ]
     },
     {
@@ -584,20 +594,25 @@
         "raster state",
         "bad line and ba state",
         "sprite state",
-        "color ram"
+        "color ram",
+        "normal-border PAL raster canvas and independent presentation cursor"
       ],
       "nativeExport": "vicii_snapshot_write_module (viciisc/vicii-snapshot.c 68)",
       "nativeImport": "vicii_snapshot_read_module (viciisc/vicii-snapshot.c 166)",
-      "managedRecord": "C64NativeVicContinuation",
-      "managedAdapter": "C64ViceSnapshotStateBridge.Apply restores the saved VIC-II registers, raster, fetch and finite drawing state.",
+      "managedRecord": "C64NativeVicContinuation, C64NativeVicSpriteContinuation and VideoRenderer.RasterCanvas",
+      "managedAdapter": "C64ViceSnapshotStateBridge.Apply restores the saved VIC-II registers, raster, fetch and drawing state. The admitted complete VIC-II 1.x layouts use the same draw projection. For the normal-border PAL canvas, the renderer installs the independent presentation cursor and projects its saved visible rows through the receiving palette.",
       "mandatory": true,
-      "sourceAnchor": "c64-snapshot.c 128; viciisc/vicii-snapshot.c 64 to 66, 68, 166; viciisc/vicii-draw-cycle.c 724 to 843",
+      "sourceAnchor": "c64-snapshot.c 128; viciisc/vicii-snapshot.c 64 to 66, 68, 166 to 292; viciisc/vicii-draw-cycle.c 724 to 843; raster/raster-snapshot.c 78 to 125; raster/raster.c 73 to 77, 134 to 146",
       "testIds": [
         "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
         "C64NativeVicCollisionSnapshotTests.Native_public_restore_continues_stock_collision_reads",
         "C64NativeVicSpriteSnapshotTests.Native_public_restore_continues_stock_sprite_dma",
         "C64NativeVicLightPenSnapshotTests.Native_public_restore_continues_stock_light_pen",
-        "C64NativeVicDrawSnapshotTests.Native_public_restore_continues_stock_draw_pipeline"
+        "C64NativeVicDrawSnapshotTests.Native_public_restore_continues_stock_draw_pipeline",
+        "C64NativeVicDrawSnapshotTests.Native_vertical_scroll_is_independent_of_control_register",
+        "C64NativeVicRasterCanvasStateTests.Native_public_restore_publishes_stock_raster_canvas_and_rolls_back",
+        "C64NativeVicCompatibleMinorStateTests.Public_restore_preserves_complete_compatible_minor_state",
+        "C64NativeVicMandatoryBoundaryTests.Native_bridge_installs_stock_mandatory_vic_state_before_next_clock"
       ]
     },
     {
