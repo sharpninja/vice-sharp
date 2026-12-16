@@ -21,7 +21,7 @@ public sealed class SidSourceConventionIntegrationTests
     /// same way the harness already asserts source conventions.
     /// Acceptance: Sid6581.Tick() invokes the grouped stage methods
     /// ClockEnvelopes, ClockOscillators, SynchronizeOscillators in exactly
-    /// that order; the ClockEnvelopes body clocks envelopes without touching
+    /// that order; ClockEnvelopes clocks each voice directly without touching
     /// any accumulator, and the ClockOscillators body advances accumulators
     /// without clocking any envelope (no interleaving).
     /// </summary>
@@ -43,7 +43,8 @@ public sealed class SidSourceConventionIntegrationTests
         Assert.True(oscillatorCall < synchronizeCall, "oscillator pass must precede the synchronize pass (sid.h:210-218)");
 
         var envelopePass = ExtractMethodBody(source, "private void ClockEnvelopes()");
-        Assert.Contains("ProcessEnvelope(", envelopePass, StringComparison.Ordinal);
+        Assert.Contains("i < 3", envelopePass, StringComparison.Ordinal);
+        Assert.Contains("_voices[i].Env.Clock();", envelopePass, StringComparison.Ordinal);
         Assert.DoesNotContain("WaveformAccumulator", envelopePass, StringComparison.Ordinal);
 
         var oscillatorPass = ExtractMethodBody(source, "private void ClockOscillators()");

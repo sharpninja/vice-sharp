@@ -442,6 +442,11 @@ public sealed class WarpModeTests
     /// Prove the warp assertions reject the old forced rate, reset history,
     /// stopped capture, unintended live playback, and missing playback restart.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, TR-AUDIO-WARP-001/ac-c64-warp-keeps-selected-sid-rate.
+    /// Use case: Use controlled capture, SID and playback observations while changing warp mode.
+    /// Acceptance: Reject forced rates, cleared history, lost recording and incorrect playback gating.
+    /// </remarks>
     [Fact]
     public void C64_SID_warp_contract_rejects_forced_rate_and_lost_capture()
     {
@@ -469,6 +474,11 @@ public sealed class WarpModeTests
     /// Bind the same assertions to host limiter routing, both production
     /// SID dies, and the capture tap with synchronous test sinks.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, TR-AUDIO-WARP-001/ac-c64-warp-keeps-selected-sid-rate.
+    /// Use case: Switch warp mode on production C64 boards with synchronous audio and capture sinks.
+    /// Acceptance: Keep the selected SID rate and recording while applying the expected playback routing.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -524,6 +534,11 @@ public sealed class WarpModeTests
     /// Prove the playback-only assertions reject queued warp PCM on resume,
     /// a halted ring, a cleared phase, and suppressed limited-speed sound.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm.
+    /// Use case: Use a controlled playback-only warp transition with queued samples.
+    /// Acceptance: Reject stale resumed PCM, stopped synthesis, cleared phase and suppressed fresh output.
+    /// </remarks>
     [Fact]
     public void C64_playback_only_warp_contract_rejects_stale_pcm_and_frozen_synthesis()
     {
@@ -547,6 +562,11 @@ public sealed class WarpModeTests
     /// Use the real C64 sound boundary and host pause/resume with no recorder.
     /// Resumed playback gets fresh samples after two complete warp lines.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm.
+    /// Use case: Warp a playback-only C64 for two sound lines and resume normal playback.
+    /// Acceptance: Resume with fresh PCM while preserving live synthesis state.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

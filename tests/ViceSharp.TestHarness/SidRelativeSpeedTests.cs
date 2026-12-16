@@ -208,6 +208,11 @@ public sealed class SidRelativeSpeedTests
     /// Prove the assertion rejects early retune, a stale old clock, each retained
     /// phase or geometry field, discarded PCM, and a second reset.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Use case: Exercise retune timing and retained audio history with controlled observations.
+    /// Acceptance: Reject early or repeated retunes, stale input clocks, lost PCM and altered FIR history.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -242,6 +247,11 @@ public sealed class SidRelativeSpeedTests
     /// Bind the same observations to the production C64 board wiring with
     /// both PAL VIC-II/SID combinations and both clock phase orders.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Use case: Retune the production resampler at the C64 sound-line boundary on both PAL boards.
+    /// Acceptance: Retune once after the completed line while preserving phase, geometry and queued PCM.
+    /// </remarks>
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, false, true)]

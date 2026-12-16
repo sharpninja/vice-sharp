@@ -15,6 +15,11 @@ public sealed class SidCombinedPulseWritebackTests
     private sealed record Observation(uint Accumulator, ushort PulseLevel);
 
     /// <summary>Reject old-phase pulse computation and incorrect accumulator writeback before binding.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SID-003/ac-combined-saw-pulse-writeback.
+    /// Use case: Compare scripted combined saw pulses using the pinned reSID accumulator boundary.
+    /// Acceptance: Reject stale phase and model-inappropriate accumulator writeback.
+    /// </remarks>
     [Fact]
     public void Pulse_assertions_reject_the_old_phase_and_wrong_model_writeback()
     {
@@ -32,6 +37,11 @@ public sealed class SidCombinedPulseWritebackTests
     /// Pulse+saw on 6581 writes phase bit 23 low before comparing the next pulse.
     /// The 8580 and pure saw controls retain bit 23 and set the next pulse high.
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SID-003/ac-combined-saw-pulse-writeback; FR-SID-002/ac-03.
+    /// Use case: Clock both SID dies at the pulse threshold with combined and pure saw waveforms.
+    /// Acceptance: Use the accumulator after the model-specific writeback to determine the next pulse.
+    /// </remarks>
     [Theory]
     [InlineData(false, (byte)0x60, 0u, (ushort)0)]
     [InlineData(false, (byte)0x70, 0u, (ushort)0)]

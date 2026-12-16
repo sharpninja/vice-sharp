@@ -32,6 +32,11 @@ public sealed class VicSpriteTriggerWindowTests
 
     /// <summary>Prove the assertion rejects early, late, and omitted activation and an incorrect latch.</summary>
     /// <remarks>2026-12-16, FR-VIC-010/ac-04 and ac-06.</remarks>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-010/ac-04 and ac-06.
+    /// Use case: Compare scripted activation on either side of the sprite display latch.
+    /// Acceptance: Reject early, late or missing activation and incorrect latch state.
+    /// </remarks>
     [Fact]
     public void Sprite_trigger_mock_rejects_wrong_side_of_the_display_latch()
     {
@@ -48,6 +53,11 @@ public sealed class VicSpriteTriggerWindowTests
 
     /// <summary>Bind the same windows to the real sprite sequencer on the two PAL variants.</summary>
     /// <remarks>2026-12-16, FR-VIC-010/ac-04 and ac-06. Exercise admission with existing pending bits and a same-cycle latch.</remarks>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-010/ac-04 and ac-06.
+    /// Use case: Exercise both PAL sprite sequencers with pending bits and same-cycle latch state.
+    /// Acceptance: Match the native activation window on both sides of pixel four.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -19,6 +19,11 @@ public sealed class SidEnvelopeProjectionTests
     private const byte CoreDecay = (byte)Sid6581.ReSidEnvelope.EnvStateE.DecaySustain;
 
     /// <summary>2026-12-16, FR-SNP-003. Reject stale, premature, or lost envelope observations at every boundary.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SNP-003; TR-LOCKSTEP-VSF-001/ac-c64-native-resid-voice-state.
+    /// Use case: Compare scripted envelope values across restore, clock and control boundaries.
+    /// Acceptance: Reject stale, premature or lost envelope projections.
+    /// </remarks>
     [Fact]
     public void Envelope_projection_mock_rejects_wrong_boundary_observations()
     {
@@ -55,6 +60,11 @@ public sealed class SidEnvelopeProjectionTests
     }
 
     /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001 ac-c64-native-resid-voice-state and FR-SNP-003. Bind restore, clock and control observations to both SID models.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SNP-003; TR-LOCKSTEP-VSF-001/ac-c64-native-resid-voice-state.
+    /// Use case: Restore and clock the envelope on both SID dies.
+    /// Acceptance: Match the checkpoint, debugger and live core observations at each boundary.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

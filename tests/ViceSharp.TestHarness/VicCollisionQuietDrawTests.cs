@@ -20,6 +20,11 @@ public sealed class VicCollisionQuietDrawTests
         byte AfterSprite, byte AfterBackground, byte Pending, byte Irq);
 
     /// <summary>Reject dropping a pending clear, clearing both latches, or raising a collision IRQ on a quiet draw.</summary>
+    /// <remarks>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-collision-latches.
+    /// Use case: Drive a deferred collision clear with a scripted draw that contributes no fresh masks.
+    /// Acceptance: Reject lost clears, clearing the other latch and a spurious IRQ.
+    /// </remarks>
     [Fact]
     public void Quiet_draw_assertions_reject_lost_clear_and_spurious_irq()
     {
@@ -34,6 +39,11 @@ public sealed class VicCollisionQuietDrawTests
     }
 
     /// <summary>Clock both PAL dies with sticky latches and no enabled sprite drawing.</summary>
+    /// <remarks>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-collision-latches.
+    /// Use case: Draw on both PAL dies after reading one sticky collision latch.
+    /// Acceptance: Clear only the selected latch and leave the pending and IRQ observations consistent with stock VICE.
+    /// </remarks>
     [Theory]
     [InlineData(false, SpriteCollision)]
     [InlineData(false, BackgroundCollision)]

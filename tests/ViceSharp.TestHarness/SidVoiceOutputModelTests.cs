@@ -15,6 +15,11 @@ public sealed class SidVoiceOutputModelTests
     private static readonly (int, int, int) Mos8580 = (-321792, -379476, 100224);
 
     /// <summary>Reject the wrong die, a voice swap, and truncation before binding.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SID-014/ac-01 and ac-02.
+    /// Use case: Compare scripted signed voice output with independent pinned DAC endpoints.
+    /// Acceptance: Reject use of the wrong die table, swapped voices and truncated output.
+    /// </remarks>
     [Fact]
     public void Voice_assertions_reject_wrong_die_order_and_scaling()
     {
@@ -26,6 +31,11 @@ public sealed class SidVoiceOutputModelTests
     }
 
     /// <summary>Bind three different waveform and envelope values through each die's real clock.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SID-014/ac-01 and ac-02.
+    /// Use case: Clock three different voice values for both SID dies.
+    /// Acceptance: Match each signed voice output to its pinned model-specific DAC value.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

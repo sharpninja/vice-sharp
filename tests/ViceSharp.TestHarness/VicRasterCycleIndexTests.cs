@@ -34,6 +34,11 @@ public sealed class VicRasterCycleIndexTests
 
     /// <summary>Prove the comparison rejects premature wrapping, a missing PHI2 close, and swapped phase order.</summary>
     /// <remarks>2026-12-16, FR-VIC-010/ac-02 and ac-07, TR-CYCLE-001/ac-04.</remarks>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-010/ac-02 and ac-07; TR-CYCLE-001/ac-04.
+    /// Use case: Observe raster wrap and phase ordering through a scripted reference.
+    /// Acceptance: Reject premature wrap, missing PHI2 close and swapped phases.
+    /// </remarks>
     [Theory]
     [InlineData((byte)63)]
     [InlineData((byte)64)]
@@ -52,6 +57,11 @@ public sealed class VicRasterCycleIndexTests
 
     /// <summary>Bind the same ordered comparison to all PAL and NTSC VIC-II model widths.</summary>
     /// <remarks>2026-12-16, FR-VIC-010/ac-02 and ac-07, TR-CYCLE-001/ac-04.</remarks>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-010/ac-02 and ac-07; TR-CYCLE-001/ac-04.
+    /// Use case: Clock each supported PAL and NTSC line width through raster wrap.
+    /// Acceptance: Observe the departing PHI2 before the incoming PHI1.
+    /// </remarks>
     [Theory]
     [InlineData("6569", (byte)63)]
     [InlineData("8565", (byte)63)]

@@ -42,6 +42,11 @@ public sealed class VicBlankTextPipelineTests
 
     /// <summary>Prove wrong pixels, priority, and continuation latches fail the same comparisons as the real draw.</summary>
     /// <remarks>2026-12-16, FR-VIC-002/ac-01 and ac-02.</remarks>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-002/ac-01 and ac-02.
+    /// Use case: Compare scripted blank text and adjacent graphics observations.
+    /// Acceptance: Reject wrong pixels, invalid priority and altered continuation latches.
+    /// </remarks>
     [Fact]
     public void Blank_text_mock_rejects_wrong_pixels_priority_and_pipe_state()
     {
@@ -67,6 +72,11 @@ public sealed class VicBlankTextPipelineTests
 
     /// <summary>Bind the reference background, neighboring foreground pixels and retained latches on both PAL video models.</summary>
     /// <remarks>2026-12-16, FR-VIC-002/ac-01 and ac-02.</remarks>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-002/ac-01 and ac-02.
+    /// Use case: Draw a blank text region beside ordinary graphics on both PAL VIC-II models.
+    /// Acceptance: Match background, neighboring foreground and retained latches to the pinned reference.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

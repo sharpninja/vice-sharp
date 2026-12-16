@@ -104,6 +104,11 @@ public sealed class VicPaletteResolutionTests
     }
 
     /// <summary>2026-12-16, FR-VIC-007/ac-pal-guest-color-store-draw-stage. Reject mistakes in the uniform background, carry and palette write.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-007/ac-pal-guest-color-store-draw-stage.
+    /// Use case: Compare scripted uniform palette values at the relevant pipeline stages.
+    /// Acceptance: Reject wrong model timing, palette writes and carry behavior.
+    /// </remarks>
     [Fact]
     public void Uniform_palette_mock_rejects_wrong_model_stage_or_carry()
     {
@@ -139,6 +144,11 @@ public sealed class VicPaletteResolutionTests
     }
 
     /// <summary>2026-12-16, FR-VIC-007/ac-pal-guest-color-store-draw-stage. Verify both PAL routes through the adjacent uniform and mixed symbolic-palette cases.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-007/ac-pal-guest-color-store-draw-stage.
+    /// Use case: Run adjacent uniform and mixed palette draws on both PAL VIC-II models.
+    /// Acceptance: Match model-specific draw stage, palette and carry to the native observations.
+    /// </remarks>
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

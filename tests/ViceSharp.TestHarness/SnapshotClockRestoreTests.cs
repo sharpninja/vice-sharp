@@ -237,6 +237,11 @@ public sealed class SnapshotClockRestoreTests
     }
 
     /// <summary>2026-12-16, FR-SNP-002 and FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Reject an eager idle drive, a dropped CIA2 catch-up, and stale serialized timing.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SNP-002; FR-DRVTRUE-001/ac-c64-cold-1541-iec-vsync.
+    /// Use case: Resume a scripted drive clock with pending host events.
+    /// Acceptance: Reject an eager clock, a missing CIA2 catch-up and stale serialized timing.
+    /// </remarks>
     [Fact]
     public void TrueDrive_continuation_mock_rejects_eager_or_lost_clock_events()
     {
