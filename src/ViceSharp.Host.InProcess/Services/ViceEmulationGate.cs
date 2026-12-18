@@ -131,6 +131,12 @@ public sealed partial class ViceEmulationGate : IEmulationGate
 
     public void Dispose() => Stop();
 
+    /// <summary>
+    /// 2026-11-26: TR-APP-EXCEPTION-002/isolate-before-resume. Keep advancing
+    /// healthy sessions after detaching a session-local pacing or emulation fault.
+    /// 2026-11-27: Keep faultable session work and detachment in the same
+    /// critical section. The wall-clock pacing wait stays outside that section.
+    /// </summary>
     public bool Tick(EmulatorRuntimeRegistry registry, Func<EmulatorRuntimeSession, long, long> advance)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -141,100 +147,151 @@ public sealed partial class ViceEmulationGate : IEmulationGate
 
         foreach (var session in registry.Snapshot())
         {
-            if (session.RunState != EmulatorRunState.Running)
-                continue;
-
-            ranAny = true;
-            var anchor = _anchors.GetValue(session, static _ => new Anchor());
-
-            long frequencyHz;
+            (long Deadline, Anchor? Reanchor, long Cycle) timing;
             lock (session.SyncRoot)
-                frequencyHz = session.Machine.Clock.FrequencyHz;
-
-            var chunk = Math.Max(1, (long)(frequencyHz / ChunkHz));
-
-            if (!session.LimiterEnabled)
             {
-                // warp_enabled: highest precedence - run flat out, no pacing.
-                anchor.Primed = false;
-                advance(session, chunk * WarpBurstMultiplier);
-                LastRegulator = PacingRegulator.Warp;
-                continue;
+                if (session.RunState != EmulatorRunState.Running || !registry.IsCurrent(session))
+                {
+                    if (_anchors.TryGetValue(session, out var idleAnchor))
+                        idleAnchor.Primed = false;
+                    continue;
+                }
+
+                try
+                {
+                    timing = TickSession(session, advance, swFreq);
+                    ranAny = true;
+                }
+                catch (Exception fault)
+                {
+                    registry.DetachFaultedSession(session, fault);
+                    continue;
+                }
             }
 
-            IAudioChip? audioChip;
-            lock (session.SyncRoot)
-                audioChip = session.Machine.Devices.GetByRole(DeviceRole.AudioChip) as IAudioChip;
+            if (timing.Deadline > Stopwatch.GetTimestamp())
+                SleepUntil(timing.Deadline);
 
-            // Fast-forward past the live-audio ceiling suspends the leaf (the SID's
-            // fragment writes discard without blocking), so device back-pressure can
-            // no longer pace - fall through to vsync, which paces the requested rate.
-            var soundAction = session.IsLiveAudioOutputSuspended
-                ? SoundAction.NotTimingSource
-                : EvaluateSound(audioChip);
-            if (soundAction != SoundAction.NotTimingSource)
+            // Re-anchor about once per emulated second, after waiting as before.
+            if (timing.Reanchor is { } anchor)
             {
-                LastRegulator = PacingRegulator.Sound;
-                advance(session, chunk);
-                continue;
-            }
-
-            // vsync (vsync.c): when sound is not the timing source, run a chunk then sleep so
-            // wall-clock tracks emulated-cycle progress - a true 100% pace.
-            LastRegulator = PacingRegulator.Vsync;
-
-            var speed = Math.Clamp(session.LimiterRatePercent, 1.0, 100_000.0) / 100.0;
-            var emulatedClkPerSecond = (long)(frequencyHz * speed);
-
-            long totalCycles;
-            lock (session.SyncRoot)
-                totalCycles = session.Machine.Clock.TotalCycles;
-
-            var now = Stopwatch.GetTimestamp();
-            if (!anchor.Primed)
-            {
-                anchor.AnchorWall = now;
-                anchor.AnchorCycle = totalCycles;
-                anchor.Primed = true;
-            }
-
-            // Advance the real-time cycle DEFICIT (self-correcting) plus one fine chunk of
-            // look-ahead, instead of a fixed chunk: cycles the worker could not advance in a
-            // tick persist in the deficit (the anchor stays put) and are caught up on following
-            // ticks, so the system sustains its own clock under per-cycle load (audio on)
-            // rather than silently throttling - the diagnosed fixed-chunk defect. The fine
-            // look-ahead chunk keeps the SID fed and, with SleepUntil below, paces steady state
-            // at ~ChunkHz. Mirrors the Semaphore gate's proven deficit pacer (PaceLimited).
-            var deficit = ComputeRealtimeDeficit(emulatedClkPerSecond, swFreq, anchor.AnchorWall, anchor.AnchorCycle, now, totalCycles, out var resync);
-            if (resync)
-            {
-                // Hopelessly behind (host stall / debugger break): re-anchor to now.
-                anchor.AnchorWall = now;
-                anchor.AnchorCycle = totalCycles;
-            }
-
-            advance(session, deficit + chunk);
-
-            lock (session.SyncRoot)
-                totalCycles = session.Machine.Clock.TotalCycles;
-
-            // vsync: sleep until wall-clock reaches the time implied by emulated-cycle progress.
-            // Sleep only while ahead of that target; when still behind, skip the sleep so the
-            // next tick's deficit closes the gap (the self-correction).
-            var cyclesSinceAnchor = totalCycles - anchor.AnchorCycle;
-            var targetWall = anchor.AnchorWall + (long)(cyclesSinceAnchor / (double)emulatedClkPerSecond * swFreq);
-            if (targetWall > Stopwatch.GetTimestamp())
-                SleepUntil(targetWall);
-
-            // Re-anchor about once per emulated second to bound double-precision drift.
-            if (cyclesSinceAnchor > frequencyHz)
-            {
-                anchor.AnchorWall = Stopwatch.GetTimestamp();
-                anchor.AnchorCycle = totalCycles;
+                lock (session.SyncRoot)
+                {
+                    try
+                    {
+                        if (session.RunState == EmulatorRunState.Running && registry.IsCurrent(session)
+                            && session.LimiterEnabled && session.LimiterRatePercent == anchor.LimiterRatePercent
+                            && session.SnapshotMutationGeneration == anchor.SnapshotGeneration
+                            && session.Machine.Clock.TotalCycles == timing.Cycle)
+                        {
+                            anchor.AnchorWall = Stopwatch.GetTimestamp();
+                            anchor.AnchorCycle = timing.Cycle;
+                        }
+                    }
+                    catch (Exception fault)
+                    {
+                        registry.DetachFaultedSession(session, fault);
+                    }
+                }
             }
         }
 
         return ranAny;
+    }
+
+    /// <summary>
+    /// 2026-11-26: TR-APP-EXCEPTION-002/isolate-before-resume. Runs pacing and
+    /// advancement for one session so its caller can detach only that owner on failure.
+    /// 2026-11-27: Runs under the session lock and returns the pending vsync wait.
+    /// </summary>
+    private (long Deadline, Anchor? Reanchor, long Cycle) TickSession(
+        EmulatorRuntimeSession session, Func<EmulatorRuntimeSession, long, long> advance, long swFreq)
+    {
+        var anchor = _anchors.GetValue(session, static _ => new Anchor());
+
+        var frequencyHz = session.Machine.Clock.FrequencyHz;
+
+        var chunk = Math.Max(1, (long)(frequencyHz / ChunkHz));
+
+        if (!session.LimiterEnabled)
+        {
+            // warp_enabled: highest precedence - run flat out, no pacing.
+            anchor.Primed = false;
+            advance(session, chunk * WarpBurstMultiplier);
+            LastRegulator = PacingRegulator.Warp;
+            return default;
+        }
+
+        var audioChip = session.Machine.Devices.GetByRole(DeviceRole.AudioChip) as IAudioChip;
+
+        // Fast-forward past the live-audio ceiling suspends the leaf (the SID's
+        // fragment writes discard without blocking), so device back-pressure can
+        // no longer pace - fall through to vsync, which paces the requested rate.
+        var soundAction = session.IsLiveAudioOutputSuspended
+            ? SoundAction.NotTimingSource
+            : EvaluateSound(audioChip);
+        if (soundAction != SoundAction.NotTimingSource)
+        {
+            anchor.Primed = false;
+            LastRegulator = PacingRegulator.Sound;
+            advance(session, chunk);
+            return default;
+        }
+
+        return AdvanceVsyncSession(session, advance, anchor, swFreq, frequencyHz, chunk);
+    }
+
+    /// <summary>2026-12-12, FR-PACESEL-001/ac-1: Advance against the vsync anchor and return the wait to the caller.</summary>
+    private (long Deadline, Anchor? Reanchor, long Cycle) AdvanceVsyncSession(
+        EmulatorRuntimeSession session, Func<EmulatorRuntimeSession, long, long> advance,
+        Anchor anchor, long swFreq, long frequencyHz, long chunk)
+    {
+        // vsync (vsync.c): when sound is not the timing source, run a chunk then sleep so
+        // wall-clock tracks emulated-cycle progress - a true 100% pace.
+        LastRegulator = PacingRegulator.Vsync;
+
+        var rate = session.LimiterRatePercent;
+        var speed = Math.Clamp(rate, 1.0, 100_000.0) / 100.0;
+        var emulatedClkPerSecond = (long)(frequencyHz * speed);
+
+        var totalCycles = session.Machine.Clock.TotalCycles;
+
+        var now = Stopwatch.GetTimestamp();
+        var generation = session.SnapshotMutationGeneration;
+        if (!anchor.Primed || anchor.SnapshotGeneration != generation || anchor.LimiterRatePercent != rate)
+        {
+            anchor.AnchorWall = now;
+            anchor.AnchorCycle = totalCycles;
+            anchor.SnapshotGeneration = generation;
+            anchor.LimiterRatePercent = rate;
+            anchor.Primed = true;
+        }
+
+        // Advance the real-time cycle DEFICIT (self-correcting) plus one fine chunk of
+        // look-ahead, instead of a fixed chunk: cycles the worker could not advance in a
+        // tick persist in the deficit (the anchor stays put) and are caught up on following
+        // ticks, so the system sustains its own clock under per-cycle load (audio on)
+        // rather than silently throttling - the diagnosed fixed-chunk defect. The fine
+        // look-ahead chunk keeps the SID fed and, with SleepUntil below, paces steady state
+        // at ~ChunkHz. Mirrors the Semaphore gate's proven deficit pacer (PaceLimited).
+        var deficit = ComputeRealtimeDeficit(emulatedClkPerSecond, swFreq, anchor.AnchorWall, anchor.AnchorCycle, now, totalCycles, out var resync);
+        if (resync)
+        {
+            // Hopelessly behind (host stall / debugger break): re-anchor to now.
+            anchor.AnchorWall = now;
+            anchor.AnchorCycle = totalCycles;
+        }
+
+        advance(session, deficit + chunk);
+
+        totalCycles = session.Machine.Clock.TotalCycles;
+
+        // vsync: sleep until wall-clock reaches the time implied by emulated-cycle progress.
+        // Sleep only while ahead of that target; when still behind, skip the sleep so the
+        // next tick's deficit closes the gap (the self-correction).
+        var cyclesSinceAnchor = totalCycles - anchor.AnchorCycle;
+        var targetWall = anchor.AnchorWall + (long)(cyclesSinceAnchor / (double)emulatedClkPerSecond * swFreq);
+        return (targetWall, cyclesSinceAnchor > frequencyHz ? anchor : null, totalCycles);
     }
 
     private void SleepUntil(long deadlineTimestamp)
@@ -283,6 +340,8 @@ public sealed partial class ViceEmulationGate : IEmulationGate
         public bool Primed;
         public long AnchorWall;
         public long AnchorCycle;
+        public ulong SnapshotGeneration;
+        public double LimiterRatePercent;
     }
 
     [SupportedOSPlatform("windows")]

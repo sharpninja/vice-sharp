@@ -2,7 +2,7 @@ using System.Linq;
 using ViceSharp.Abstractions;
 using ViceSharp.Architectures.C1541;
 using ViceSharp.Chips.Cia;
-using ViceSharp.Chips.IEC;
+using ViceSharp.Chips.VicIi;
 using ViceSharp.Core;
 
 namespace ViceSharp.Host.Runtime;
@@ -26,6 +26,11 @@ public static class C64TrueDriveRigBuilder
 
     /// <summary>
     /// Build the C64 + true-drive 1541 coordinator rig.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-vsync.
+    /// Route stock normal-border VIC-II VSYNC to installed restored drive schedules.
+    /// 2026-11-27, ac-vic20-true-drive-iec. Keep CIA2 on the C64 and share the drive assembly.
+    /// 2026-12-15, FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Use the board
+    /// clock for the initial drive schedule as well as imported schedules.
     /// </summary>
     /// <param name="builder">Architecture builder (with C64 ROMs).</param>
     /// <param name="hostDescriptor">The C64 host descriptor to build.</param>
@@ -41,34 +46,31 @@ public static class C64TrueDriveRigBuilder
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(hostDescriptor);
 
-        var host = builder.Build(hostDescriptor);
-        var drive = builder.Build(new C1541Descriptor(driveDevice, diskImagePath));
+        return IecTrueDriveRigBuilder.Build(builder, hostDescriptor, new C1541Descriptor(driveDevice, diskImagePath),
+            "c64", HostCyclesPerFrame, ConnectHost, useBoardTimedDrive: true);
+    }
 
-        var iec = IecInterSystemBus.Create();
-        var hostEndpoint = iec.AttachEndpoint("c64");
-        var driveEndpoint = iec.AttachEndpoint($"drive-{driveDevice}");
-
-        SystemCoordinator? coord = null;
+    /// <summary>
+    /// 2026-11-27, ac-vic20-true-drive-iec. Bind the original C64 host callbacks to the shared rig.
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close. Keep both drive and sound listeners.
+    /// </summary>
+    private static void ConnectHost(IMachine host, IBusEndpoint hostEndpoint, SystemCoordinator coord)
+    {
         var cia2 = (Mos6526)host.Devices.GetByRole(DeviceRole.Cia2)!;
-        host.Devices.GetAll<C64Cia2InterfaceDevice>().First().ConnectCia2(
-            cia2,
-            iec: hostEndpoint,
-            synchronizeIec: () => coord!.SynchronizePeripheralSystemsToHost());
+        host.Devices.GetAll<C64Cia2InterfaceDevice>().First().ConnectRestorableTrueDrive(cia2, hostEndpoint, coord);
 
-        var driveVias = drive.Devices.GetAll<Via6522>().OrderBy(v => v.BaseAddress).ToArray();
-        drive.Devices.GetAll<C1541IecInterfaceDevice>().First()
-            .ConnectVia1(driveVias[0], driveEndpoint, iec);
-        drive.Devices.GetAll<C1541DriveMechanismDevice>().First().ConnectVia2(driveVias[1]);
+        if (host.Devices.GetByRole(DeviceRole.VideoChip) is Mos6569 vic)
+        {
+            // Pinned viciisc/vicii.c:438-451 uses the next display line.
+            // With normal borders, NTSC's last displayed line is 274.
+            const int ntscLastDisplayedLine = 274;
+            int syncAfterLine = vic.IsNtscVideo ? ntscLastDisplayedLine - vic.TotalLines : vic.TotalLines - 1;
+            vic.RasterDrawBoundary += line =>
+            {
+                if (line == syncAfterLine)
+                    coord.SynchronizeRestoredPeripheralSystemsToHost();
+            };
+        }
 
-        coord = new SystemCoordinator();
-        coord.AttachSystem(host);
-        coord.AttachSystem(drive);
-        coord.AttachBus(iec);
-        coord.Reset();
-
-        // Expose the rig's live IEC bus so the session activity monitor watches
-        // the bus that actually carries traffic (not the host's unused always-on
-        // bus). Without this the True Drive activity/LED would read idle.
-        return new CoordinatorMachine(host, coord, HostCyclesPerFrame, iec);
     }
 }

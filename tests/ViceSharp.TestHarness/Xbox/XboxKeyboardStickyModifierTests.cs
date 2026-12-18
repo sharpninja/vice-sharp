@@ -35,9 +35,13 @@ using Xunit;
 ///   TEST-XKBDSTICKY-001f: the Commodore tile is a modifier kind; the overlay schedules
 ///     the stroke completion and the head releases the VM state on menu/close paths.
 /// </remarks>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-XINPUT-005, FR-XKBD-001, TR-MVVM-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/modifier-toggle, FR-XINPUT-005/scannable-chord, FR-XINPUT-005/overlapping-strokes, FR-XINPUT-005/exit-cleanup. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxKeyboardStickyModifierTests
 {
+    /// <summary>Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/modifier-toggle. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void ModifierTiles_HoldTheMatrixLine_UntilToggledOff()
     {
@@ -64,6 +68,8 @@ public sealed class XboxKeyboardStickyModifierTests
         Assert.True(vm.CommodoreArmed);
     }
 
+    /// <summary>Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/scannable-chord. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void KeyStroke_HoldsAcrossScanTime_ThenReleasesKeyAndStickies()
     {
@@ -92,6 +98,8 @@ public sealed class XboxKeyboardStickyModifierTests
         Assert.Equal(new[] { ("A", true), ("A", false) }, spy.KeyStates);
     }
 
+    /// <summary>Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/overlapping-strokes. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void SecondKeyPress_FinishesTheFirstStroke_NoStuckKeys()
     {
@@ -107,6 +115,8 @@ public sealed class XboxKeyboardStickyModifierTests
             spy.KeyStates);
     }
 
+    /// <summary>Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/exit-cleanup. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void ShiftLock_HoldsTheLeftShiftLine_WhileLatched()
     {
@@ -123,6 +133,8 @@ public sealed class XboxKeyboardStickyModifierTests
         Assert.Equal(new[] { ("LeftShift", true), ("LeftShift", false) }, spy.KeyStates);
     }
 
+    /// <summary>Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/exit-cleanup. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void ReleaseAll_ClearsPendingKey_Stickies_AndLatch()
     {
@@ -145,14 +157,19 @@ public sealed class XboxKeyboardStickyModifierTests
         Assert.DoesNotContain(spy.KeyStates, s => s.Down);
     }
 
+    /// <summary>Preserves the original CommodoreTile_IsAModifierKind_InTheAuthenticLayout test or fixture sequence.</summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-XINPUT-005, FR-XKBD-001, TR-MVVM-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/modifier-toggle. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void CommodoreTile_IsAModifierKind_InTheAuthenticLayout()
     {
         var layout = VirtualKeyboardLayout.Default;
-        var commodore = layout.AllKeys.Single(k => k.KeyName == "Commodore");
+        var commodore = layout.AllKeys.Single(k => string.Equals(k.KeyName, "Commodore", global::System.StringComparison.Ordinal));
         Assert.Equal(AppKeyKind.CommodoreMomentary, commodore.Kind);
     }
 
+    /// <summary>Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/exit-cleanup. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Head_SchedulesStrokeCompletion_AndReleasesOnExits()
     {
@@ -167,11 +184,24 @@ public sealed class XboxKeyboardStickyModifierTests
         Assert.Contains("releaseall", app);
     }
 
+    /// <summary>Preserves the original Tile test or fixture sequence.</summary>
+    /// <param name="vm">The original vm test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="kind">The original kind test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="keyName">The original keyName test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>The unchanged original fixture, observation, or comparison result.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-XINPUT-005, FR-XKBD-001, TR-MVVM-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/modifier-toggle. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     private static VirtualKeyEntry Tile(VirtualKeyboardViewModel vm, AppKeyKind kind, string keyName)
-        => vm.AllKeys.First(k => k.Kind == kind && k.KeyName == keyName);
+        => vm.AllKeys.First(k => k.Kind == kind && string.Equals(k.KeyName, keyName, global::System.StringComparison.Ordinal));
 
+    /// <summary>Preserves the original Key test or fixture sequence.</summary>
+    /// <param name="vm">The original vm test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="keyName">The original keyName test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>The unchanged original fixture, observation, or comparison result.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-XINPUT-005, FR-XKBD-001, TR-MVVM-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify sticky Shift/Commodore line toggles, scannable scheduled chords, overlapping-stroke cleanup, SHIFT LOCK and release on exit. Current effective canonical context: FR-XINPUT-005/modifier-toggle. Scope: Current FR/AC identities match the tested line transitions. No FR-XINPUT-005 mapping row exists in the current 504 mappings; do not invent TEST IDs/edges or console execution evidence. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     private static VirtualKeyEntry Key(VirtualKeyboardViewModel vm, string keyName)
-        => vm.AllKeys.Single(k => k.Kind == AppKeyKind.Key && k.KeyName == keyName);
+        => vm.AllKeys.Single(k => k.Kind == AppKeyKind.Key && string.Equals(k.KeyName, keyName, global::System.StringComparison.Ordinal));
 
     private static string ReadLower(params string[] parts)
     {

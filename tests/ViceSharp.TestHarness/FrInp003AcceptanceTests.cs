@@ -78,12 +78,8 @@ public sealed class FrInp003AcceptanceTests
     public void LeftButton_IsJoystickFire()
     {
         var machine = MachineTestFactory.CreateC64Machine();
-        var memory = machine.Devices.GetByRole(DeviceRole.SystemRam);
-        Assert.NotNull(memory);
-        var setJoystick = memory!.GetType().GetMethod("SetJoystickState");
-        Assert.NotNull(setJoystick);
-        var applied = setJoystick!.Invoke(memory, [2, (byte)0, true]);
-        Assert.Equal(true, applied);
+        var joystick = Assert.IsAssignableFrom<IMachineJoystickInput>(machine.Devices.GetByRole(DeviceRole.SystemRam));
+        Assert.True(joystick.SetJoystickState(2, 0, true));
 
         var port = machine.Bus.Read(0xDC00);
         Assert.Equal(0x00, port & 0x10);

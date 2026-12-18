@@ -23,7 +23,7 @@ using Xunit;
 public sealed class DoubleBufferedMutationQueueTests
 {
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: A producer records a handful of mutations, then commits.
     /// Acceptance: Each Enqueue advances the active buffer's count by
     /// one; Commit swaps to the empty back buffer (active flips from
@@ -53,7 +53,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: A producer commits without enqueueing anything (idle
     /// CPU cycle that issued no memory writes).
     /// Acceptance: Commit still flips the active buffer and the
@@ -77,7 +77,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: Two consecutive commits, each preceded by enqueues,
     /// model the steady-state CPU-tick / VIC-tick handoff. Commit
     /// clears the BACK buffer (consumer's side) then flips, so on
@@ -116,7 +116,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: A misbehaving producer floods the queue past the
     /// configured capacity in a single cycle (no intervening Commit).
     /// Acceptance: The queue silently caps at capacity, dropping the
@@ -148,7 +148,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: An operator hard-resets the emulator mid-frame: the
     /// mutation queue must drop everything it holds without committing.
     /// Acceptance: Clear zeroes both internal counts AND resets the
@@ -178,7 +178,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: An operator runs Clear on a freshly-constructed queue
     /// (no Enqueue, no Commit) - this happens during emulator-session
     /// setup before any cycle has run.
@@ -198,7 +198,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: The trim heuristic fires every 128 commits to release
     /// over-rented ArrayPool memory back. Drive 128 empty commits and
     /// confirm the commit counter reaches exactly 128 without crashing
@@ -223,7 +223,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: Producer thread enqueues while a consumer thread
     /// repeatedly commits (SPSC pattern documented on the class). The
     /// queue must not throw or corrupt invariants under this load.
@@ -268,7 +268,7 @@ public sealed class DoubleBufferedMutationQueueTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / DoubleBufferedMutationQueue).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / DoubleBufferedMutationQueue).
     /// Use case: Smoke test that Enqueue does not allocate after the
     /// underlying buffers are warm. Run the same workload twice and
     /// observe that the second pass triggers no Gen0 allocations

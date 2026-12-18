@@ -16,6 +16,7 @@ using Xunit;
 /// sprite 3 owns the early-line wrap after the VICE cycle 55/56
 /// sprite_dma latch.
 /// </summary>
+/// <remarks>2026-12-12, FR-VIC-006 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class VicIISpriteDmaStallTests
 {
     private const ushort SpriteY0 = 0xD001;
@@ -900,81 +901,6 @@ public sealed class VicIISpriteDmaStallTests
     [Fact]
     public void SpriteDmaStall_CacheEquivalence_FullModels_Badline_Fli_Compose_NoRegression()
     {
-        // BDP mocks/stubs layer: run real models (which now use the cached path) and cross-check against
-        // the still-present full Compute at every cycle. Any divergence would fail the assert and prove
-        // the cache population (or latch sites) is incomplete for that scenario.
-        // The NtscDmaTableStub from prior TR-VIC-EDGE-004 slice provides the VICE-oracle expectations for
-        // the table-driven windows; here we additionally assert cache == compute for the live properties.
-
-        // Helper to drive a model through a representative set of scenarios and assert cache == compute.
-        static void VerifyCacheEqualsComputeForModel(Mos6569 vic, string modelName)
-        {
-            // Scenario matrix (derived from existing stall tests + FLI coverage):
-            // 1. Non-bad line, single sprite intersecting.
-            // 2. Bad line (normal $30) + intersecting sprite (overlap band).
-            // 3. FLI forced badline (YSCROLL write) + intersecting sprite.
-            // 4. Multiple sprites, expansion, disable/re-enable around check cycles.
-            // 5. Reset mid-frame.
-
-            // Setup common: DEN=1, YSCROLL=0 initially.
-            vic.Write(0xD011, 0x10);
-            vic.Write(0xD015, 0x00);
-
-            // Sprite 0 at Y=$10 (non-bad) and later at $30 (bad/FLI).
-            vic.Write(0xD001, 0x10);
-            vic.Write(0xD015, 0x01);
-
-            // Drive a few lines exercising the windows.
-            // Use AdvanceTo + direct Tick to sample at every rasterX.
-            var max = Math.Min(vic.TotalLines * vic.CyclesPerLine * 2, 20000);
-            for (int i = 0; i < max; i++)
-            {
-                // Sample at current position for both offsets (0 = stolen, 1 = mandatory).
-                bool cached0 = vic.TestOnly_GetCachedStallWindow(0);
-                bool cached1 = vic.TestOnly_GetCachedStallWindow(1);
-                bool comp0 = vic.TestOnly_ComputeStallWindow(0);
-                bool comp1 = vic.TestOnly_ComputeStallWindow(1);
-
-                Assert.True(comp0 == cached0,
-                    $"Cache divergence on {modelName} line {vic.CurrentRasterLine} cycle {vic.RasterX} offset0 (stolen).");
-                Assert.True(comp1 == cached1,
-                    $"Cache divergence on {modelName} line {vic.CurrentRasterLine} cycle {vic.RasterX} offset1 (mandatory).");
-
-                // Also spot-check the public properties (they must reflect the cache or badline term).
-                bool stolen = vic.IsCpuCycleStolen;
-                bool mand = vic.IsCpuCycleStealMandatory;
-                // The public is (badline term) || cached; we only assert consistency with the test hooks.
-                // (Existing facts already lock the public contract.)
-
-                vic.Tick();
-
-                if (vic.CurrentRasterLine > 0x32) break; // bound the run
-            }
-
-            // FLI force scenario: write YSCROLL to force badline on a sprite-intersect line.
-            vic.Write(0xD011, 0x10); // reset
-            vic.Write(0xD001, 0x30);
-            vic.Write(0xD015, 0x01);
-            // Advance to a line, force YSCROLL match.
-            AdvanceTo(vic, 0x30, 0);
-            byte yf = (byte)(0x30 & 0x07);
-            vic.Write(0xD011, (byte)(0x10 | yf));
-
-            for (byte c = 0; c < vic.CyclesPerLine; c++)
-            {
-                AdvanceTo(vic, 0x30, c);
-                bool cached0 = vic.TestOnly_GetCachedStallWindow(0);
-                bool comp0 = vic.TestOnly_ComputeStallWindow(0);
-                Assert.True(comp0 == cached0, $"FLI force cache divergence {modelName} c={c} off0");
-                vic.Tick();
-                if (vic.CurrentRasterLine > 0x30 + 1) break;
-            }
-
-            // Reset must zero the cache fields (exercised via public + hooks after reset path).
-            vic.Reset();
-            Assert.False(vic.TestOnly_GetCachedStallWindow(0), $"{modelName} cache0 must be false after Reset");
-            Assert.False(vic.TestOnly_GetCachedStallWindow(1), $"{modelName} cache1 must be false after Reset");
-        }
 
         // PAL (default Mos6569, 63 cpl) - exercises classic 54-58 etc. windows + cache.
         var pal = BuildVic();
@@ -1144,4 +1070,82 @@ public sealed class VicIISpriteDmaStallTests
             }
         }
     }
+
+    /// <summary>2026-12-12, FR-VIC-006 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void VerifyInitialSpriteCacheLoop(Mos6569 vic, string modelName)
+    {
+
+            // Drive a few lines exercising the windows.
+            // Use AdvanceTo + direct Tick to sample at every rasterX.
+            var max = Math.Min(vic.TotalLines * vic.CyclesPerLine * 2, 20000);
+            for (int i = 0; i < max; i++)
+            {
+                // Sample at current position for both offsets (0 = stolen, 1 = mandatory).
+                bool cached0 = vic.TestOnly_GetCachedStallWindow(0);
+                bool cached1 = vic.TestOnly_GetCachedStallWindow(1);
+                bool comp0 = vic.TestOnly_ComputeStallWindow(0);
+                bool comp1 = vic.TestOnly_ComputeStallWindow(1);
+
+                Assert.True(comp0 == cached0,
+                    $"Cache divergence on {modelName} line {vic.CurrentRasterLine} cycle {vic.RasterX} offset0 (stolen).");
+                Assert.True(comp1 == cached1,
+                    $"Cache divergence on {modelName} line {vic.CurrentRasterLine} cycle {vic.RasterX} offset1 (mandatory).");
+
+                // Also spot-check the public properties (they must reflect the cache or badline term).
+                bool stolen = vic.IsCpuCycleStolen;
+                bool mand = vic.IsCpuCycleStealMandatory;
+                // The public is (badline term) || cached; we only assert consistency with the test hooks.
+                // (Existing facts already lock the public contract.)
+
+                vic.Tick();
+
+                if (vic.CurrentRasterLine > 0x32) break; // bound the run
+            }
+
+    }
+
+    /// <summary>2026-12-12, FR-VIC-006 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void VerifyCacheEqualsComputeForModel(Mos6569 vic, string modelName)
+    {
+            // Scenario matrix (derived from existing stall tests + FLI coverage):
+            // 1. Non-bad line, single sprite intersecting.
+            // 2. Bad line (normal $30) + intersecting sprite (overlap band).
+            // 3. FLI forced badline (YSCROLL write) + intersecting sprite.
+            // 4. Multiple sprites, expansion, disable/re-enable around check cycles.
+            // 5. Reset mid-frame.
+
+            // Setup common: DEN=1, YSCROLL=0 initially.
+            vic.Write(0xD011, 0x10);
+            vic.Write(0xD015, 0x00);
+
+            // Sprite 0 at Y=$10 (non-bad) and later at $30 (bad/FLI).
+            vic.Write(0xD001, 0x10);
+            vic.Write(0xD015, 0x01);
+
+        VerifyInitialSpriteCacheLoop(vic, modelName);
+
+            // FLI force scenario: write YSCROLL to force badline on a sprite-intersect line.
+            vic.Write(0xD011, 0x10); // reset
+            vic.Write(0xD001, 0x30);
+            vic.Write(0xD015, 0x01);
+            // Advance to a line, force YSCROLL match.
+            AdvanceTo(vic, 0x30, 0);
+            byte yf = (byte)(0x30 & 0x07);
+            vic.Write(0xD011, (byte)(0x10 | yf));
+
+            for (byte c = 0; c < vic.CyclesPerLine; c++)
+            {
+                AdvanceTo(vic, 0x30, c);
+                bool cached0 = vic.TestOnly_GetCachedStallWindow(0);
+                bool comp0 = vic.TestOnly_ComputeStallWindow(0);
+                Assert.True(comp0 == cached0, $"FLI force cache divergence {modelName} c={c} off0");
+                vic.Tick();
+                if (vic.CurrentRasterLine > 0x30 + 1) break;
+            }
+
+            // Reset must zero the cache fields (exercised via public + hooks after reset path).
+            vic.Reset();
+            Assert.False(vic.TestOnly_GetCachedStallWindow(0), $"{modelName} cache0 must be false after Reset");
+            Assert.False(vic.TestOnly_GetCachedStallWindow(1), $"{modelName} cache1 must be false after Reset");
+        }
 }

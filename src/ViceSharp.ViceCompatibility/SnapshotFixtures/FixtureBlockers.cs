@@ -7,9 +7,12 @@ namespace ViceSharp.ViceCompatibility.SnapshotFixtures;
 /// classify step records a blocked fixture here and removes it once accepted; the real-bound Slice 1 tests read
 /// it to fail with the BLOCKED prefix and the measured clocks.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-VSFLOCKSTEP-RESUME-001 tr-vsflockstep-resume-001-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class FixtureBlockers
 {
     /// <summary>Loads the list, or an empty list when the file does not exist.</summary>
+    /// <remarks>2026-12-12, TR-VSFLOCKSTEP-RESUME-001: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, TR-VSFLOCKSTEP-RESUME-001: Preserve the existing public List return signature used by fixture callers; changing it would break compiled consumers. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public static List<FixtureBlockerRecord> Load(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);

@@ -21,24 +21,3 @@ public interface IDevice
     /// </summary>
     void Reset();
 }
-
-/// <summary>
-/// Strongly typed identifier for devices.
-/// </summary>
-public readonly struct DeviceId : IEquatable<DeviceId>
-{
-    public uint Value { get; }
-
-    public DeviceId(uint value)
-    {
-        Value = value;
-    }
-
-    public bool Equals(DeviceId other) => Value == other.Value;
-    public override bool Equals(object? obj) => obj is DeviceId other && Equals(other);
-    public override int GetHashCode() => Value.GetHashCode();
-    public override string ToString() => $"Device#{Value}";
-
-    public static bool operator ==(DeviceId left, DeviceId right) => left.Equals(right);
-    public static bool operator !=(DeviceId left, DeviceId right) => !left.Equals(right);
-}

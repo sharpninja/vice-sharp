@@ -1,7 +1,7 @@
 namespace ViceSharp.Library.ViewModels;
 
 /// <summary>
-/// FR-ROMM-BROWSE/DETAIL/LAUNCH-001. The seam the browser ViewModels use to reach the RomM server,
+/// FR-ROMM-BROWSE-001, FR-ROMM-DETAIL-001, FR-ROMM-LAUNCH-001. The seam the browser ViewModels use to reach the RomM server,
 /// implemented in the <c>ViceSharp.RomM</c> adapter. All HTTP and REST-client detail lives behind this
 /// interface so the portable VM library stays transport-free (TR-ROMM-BOUNDARY-001). Collections live
 /// on a separate seam introduced with the collections slice.

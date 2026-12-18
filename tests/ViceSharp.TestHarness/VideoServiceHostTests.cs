@@ -23,7 +23,7 @@ using Xunit;
 public sealed class VideoServiceHostTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetVideoStatus with a session id that
     /// the host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -46,7 +46,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetFrame with a session id that the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -69,7 +69,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetVideoStatus against a freshly
     /// registered session whose architecture exposes no video chip
     /// (the minimal-host descriptor has no devices); the host must
@@ -99,7 +99,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client calls GetFrame against a freshly registered
     /// session whose architecture exposes no video chip. The host must
     /// refuse gracefully rather than allocate or copy a phantom frame
@@ -126,7 +126,7 @@ public sealed class VideoServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client cancels a GetVideoStatus RPC before the host
     /// has a chance to service it; the host must observe the
     /// cancellation rather than walking the device map.
@@ -135,6 +135,7 @@ public sealed class VideoServiceHostTests
     /// <see cref="OperationCanceledException"/> (matching the
     /// <c>ThrowIfCancellationRequested</c> contract).
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-003 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task GetVideoStatusAsync_CancelledToken_Throws()
     {
@@ -149,11 +150,11 @@ public sealed class VideoServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await videoService.GetVideoStatusAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client cancels a GetFrame RPC before the host has
     /// a chance to service it; the host must observe the cancellation
     /// before any framebuffer copy.
@@ -162,6 +163,7 @@ public sealed class VideoServiceHostTests
     /// <see cref="OperationCanceledException"/> before any session
     /// lookup or framebuffer allocation occurs.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-003 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task GetFrameAsync_CancelledToken_Throws()
     {
@@ -176,11 +178,11 @@ public sealed class VideoServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await videoService.GetFrameAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Video RPC).
+    /// FR/TR: FR-HOST-003 (BACKFILL-HOSTUI-001 Video RPC).
     /// Use case: A client constructs a <see cref="VideoServiceHost"/>
     /// without supplying a runtime registry (e.g. through a misconfigured
     /// DI container).

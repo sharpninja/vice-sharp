@@ -4,14 +4,18 @@ namespace ViceSharp.Chips.Cpu;
 
 public partial class Mos6502
 {
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
+    /// Retain the runtime value fields and leave constructor-supplied timing on the destination.
+    /// </summary>
     private static readonly FieldInfo[] ExecutionFields = typeof(Mos6502)
         .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-        .Where(static field => field.FieldType.IsValueType)
+        .Where(static field => field.FieldType.IsValueType && !field.IsInitOnly)
         .OrderBy(static field => field.MetadataToken)
         .ToArray();
 
     /// <summary>
-    /// FR-SNP-003. Copies every value-type CPU field, including the in-flight
+    /// FR-SNP-003. Copies mutable value-type CPU fields, including the in-flight
     /// instruction. The public PC setter restarts that instruction. Reference
     /// fields (bus, hooks) stay on the destination machine.
     /// </summary>
@@ -44,6 +48,26 @@ public partial class Mos6502
             ExecutionFields[i].SetValue(this, ReadField(reader, ExecutionFields[i]));
     }
 
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-processor-bus-rollback.
+    /// Retain the execution phase and registers on this CPU without touching its wired bus or callbacks.
+    /// </summary>
+    /// <returns>An action that restores the saved CPU without advancing its clock.</returns>
+    internal Action CaptureExecutionRollback()
+    {
+        var image = CaptureExecutionImage();
+        var engine = ActiveCycleExecution;
+        var stagedState = engine?.CaptureReplayState();
+        return () =>
+        {
+            if (!ReferenceEquals(engine, ActiveCycleExecution))
+                throw new InvalidOperationException("The CPU execution engine changed during restore.");
+            RestoreExecutionImage(image);
+            if (stagedState is { } saved)
+                engine!.RestoreReplayState(saved);
+        };
+    }
+
     private static void WriteField(BinaryWriter writer, object? value, FieldInfo field)
     {
         var type = Nullable.GetUnderlyingType(field.FieldType) ?? field.FieldType;
@@ -68,16 +92,16 @@ public partial class Mos6502
                 writer.Write((ushort)value!);
                 return;
             case TypeCode.Int32:
-                writer.Write(Convert.ToInt32(value));
+                writer.Write(Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture));
                 return;
             case TypeCode.UInt32:
-                writer.Write(Convert.ToUInt32(value));
+                writer.Write(Convert.ToUInt32(value, System.Globalization.CultureInfo.InvariantCulture));
                 return;
             case TypeCode.Int64:
-                writer.Write(Convert.ToInt64(value));
+                writer.Write(Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
                 return;
             case TypeCode.UInt64:
-                writer.Write(Convert.ToUInt64(value));
+                writer.Write(Convert.ToUInt64(value, System.Globalization.CultureInfo.InvariantCulture));
                 return;
             default:
                 throw new InvalidOperationException($"CPU field {field.Name} has unsupported type {field.FieldType}.");

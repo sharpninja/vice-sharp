@@ -130,37 +130,7 @@ public sealed class VicIISpriteDmaNativeCheckpointTests
 
         try
         {
-            ViceNativeBridge.ResetMachine(native);
-
-            // Step past KERNAL init so sprite registers survive the write.
-            for (var i = 0; i < KernalInitCycles; i++)
-                ViceNativeBridge.StepCycle(native);
-
-            // Write sprite 3 registers: Y=0x50, enable bit 3.
-            // DEN=1, YSCROLL=0 ensures line 0x50 is not a bad line.
-            ViceNativeBridge.WriteMemory(native, D011, 0x10);
-            ViceNativeBridge.WriteMemory(native, SpriteY3Reg, SpriteY);
-            ViceNativeBridge.WriteMemory(native, D015, SpriteEnable3);
-
-            // Step forward and poll GetVicState looking for SpriteDma bit 3 near line 0x50.
-            // The DMA latch fires at check_sprite_dma (near end of line 0x4F); the p/s access
-            // is at VICE cycle 1/2 of line 0x50 (RasterX 0/1 in managed). We search for any
-            // cycle in lines [0x4F, 0x51] where bit 3 is active.
-            for (var i = 0; i < SearchCycles && !nativeFoundDma; i++)
-            {
-                ViceNativeBridge.StepCycle(native);
-                var st = new ViceNativeBridge.ViceVicState();
-                ViceNativeBridge.GetVicState(native, ref st);
-
-                if ((st.SpriteDma & SpriteEnable3) != 0 &&
-                    st.RasterLine >= (ushort)(SpriteY - 1) &&
-                    st.RasterLine <= (ushort)(SpriteY + 1))
-                {
-                    nativeDmaLine = st.RasterLine;
-                    nativeDmaCycle = (byte)st.RasterCycle;
-                    nativeFoundDma = true;
-                }
-            }
+            ObserveOriginalNativeSpriteDma(native, ref nativeFoundDma, ref nativeDmaLine, ref nativeDmaCycle);
         }
         finally
         {
@@ -203,4 +173,45 @@ public sealed class VicIISpriteDmaNativeCheckpointTests
             "check fires at end of line $50, BA lead at $50 cycles 60-62, p/s at $51 rasterX 0/1; " +
             "VICE vicii-fetch.c:275-309 + chip-model.c:272-403/437-566).");
     }
+
+    /// <summary>Runs the original native reset, register writes and DMA polling while the original caller retains its destruction finally.</summary>
+    /// <remarks>2026-12-12: FR-VIC-010/ac-01. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="native">Original native value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="nativeFoundDma">Original nativeFoundDma value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="nativeDmaLine">Original nativeDmaLine value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="nativeDmaCycle">Original nativeDmaCycle value, reference or alias supplied at the unchanged execution point.</param>
+    private static void ObserveOriginalNativeSpriteDma(nint native, ref bool nativeFoundDma, ref ushort nativeDmaLine, ref byte nativeDmaCycle)
+{
+        ViceNativeBridge.ResetMachine(native);
+
+        // Step past KERNAL init so sprite registers survive the write.
+        for (var i = 0; i < KernalInitCycles; i++)
+            ViceNativeBridge.StepCycle(native);
+
+        // Write sprite 3 registers: Y=0x50, enable bit 3.
+        // DEN=1, YSCROLL=0 ensures line 0x50 is not a bad line.
+        ViceNativeBridge.WriteMemory(native, D011, 0x10);
+        ViceNativeBridge.WriteMemory(native, SpriteY3Reg, SpriteY);
+        ViceNativeBridge.WriteMemory(native, D015, SpriteEnable3);
+
+        // Step forward and poll GetVicState looking for SpriteDma bit 3 near line 0x50.
+        // The DMA latch fires at check_sprite_dma (near end of line 0x4F); the p/s access
+        // is at VICE cycle 1/2 of line 0x50 (RasterX 0/1 in managed). We search for any
+        // cycle in lines [0x4F, 0x51] where bit 3 is active.
+        for (var i = 0; i < SearchCycles && !nativeFoundDma; i++)
+        {
+            ViceNativeBridge.StepCycle(native);
+            var st = new ViceNativeBridge.ViceVicState();
+            ViceNativeBridge.GetVicState(native, ref st);
+
+            if ((st.SpriteDma & SpriteEnable3) != 0 &&
+                st.RasterLine >= (ushort)(SpriteY - 1) &&
+                st.RasterLine <= (ushort)(SpriteY + 1))
+            {
+                nativeDmaLine = st.RasterLine;
+                nativeDmaCycle = (byte)st.RasterCycle;
+                nativeFoundDma = true;
+            }
+        }
+}
 }

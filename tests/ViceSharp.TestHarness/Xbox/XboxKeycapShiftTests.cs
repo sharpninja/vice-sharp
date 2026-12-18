@@ -58,12 +58,18 @@ public sealed class XboxKeycapShiftTests
         Assert.Equal("RETURN", VirtualKeycapGlyphs.For(wide, shifted: true, commodore: false, lowercaseMode: true));
     }
 
+    /// <summary>
+    /// 2026-12-12, FR-XINPUT-006/shift-letters.
+    /// Use case: the keyboard head receives the live charset case for its keycaps.
+    /// Acceptance: retain every existing wiring assertion while locating the host
+    /// implementation in its matching declaration file after type separation.
+    /// </summary>
     [Fact]
     public void Head_PollsTheCharsetCase_IntoTheKeycaps()
     {
         // FEAT-XKEYCAPCASE-001 structural: the host/facade expose the live charset case
         // (from the VIC character base) and the overlay polls it while visible.
-        var host = ReadLower("src", "ViceSharp.Host.InProcess", "Runtime", "ConsoleEmulatorHost.cs");
+        var host = ReadLower("src", "ViceSharp.Host.InProcess", "Runtime", "ConsoleHost.cs");
         Assert.Contains("getcharsetlowercase", host);
         Assert.Contains("characterbase", host);
 

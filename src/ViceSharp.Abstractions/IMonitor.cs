@@ -18,37 +18,3 @@ public interface IMonitor
     /// <summary>True if execution is currently paused at a breakpoint.</summary>
     bool IsPaused { get; }
 }
-
-/// <summary>
-/// CPU register state snapshot.
-/// </summary>
-public readonly struct RegisterSnapshot
-{
-    /// <summary>Accumulator register</summary>
-    public byte A { get; init; }
-    
-    /// <summary>X index register</summary>
-    public byte X { get; init; }
-    
-    /// <summary>Y index register</summary>
-    public byte Y { get; init; }
-    
-    /// <summary>Stack pointer</summary>
-    public byte S { get; init; }
-    
-    /// <summary>Processor status flags</summary>
-    public byte P { get; init; }
-    
-    /// <summary>Program counter</summary>
-    public ushort PC { get; init; }
-}
-
-/// <summary>
-/// One decoded instruction in monitor disassembly output.
-/// </summary>
-public sealed record DisassemblyEntry(
-    ushort Address,
-    byte[] Bytes,
-    string Text,
-    byte Length,
-    ushort NextAddress);

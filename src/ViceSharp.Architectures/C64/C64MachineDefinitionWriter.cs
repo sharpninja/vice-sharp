@@ -16,6 +16,7 @@ namespace ViceSharp.Architectures.C64;
 /// (<see cref="MachineDefinitionYamlContext"/>), so it is AOT/trim-safe without
 /// reflection or suppressions.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-PRF-001 ac-08. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class C64MachineDefinitionWriter
 {
     private const string CartridgeOnlyKernal = C64ViceRomNames.KernalNone;
@@ -31,25 +32,8 @@ public static class C64MachineDefinitionWriter
         var document = new MachineDefinitionDocument
         {
             SchemaVersion = 1,
-            Machine = new MachineInfo
-            {
-                Id = profile.Id,
-                Name = profile.DisplayName,
-                VideoStandard = profile.VideoStandard.ToString(),
-                MasterClockHz = profile.NominalClockHz,
-                ResetVector = "0xFFFC",
-            },
-            SystemCore = new SystemCoreInfo
-            {
-                Board = core.BoardPolicy,
-                BusPolicy = core.BusPolicy,
-                AddressDecoderPolicy = core.AddressDecoderPolicy,
-                KeyboardConnected = core.KeyboardMatrixConnected,
-                TapePortConnected = core.TapePortConnected,
-                IecBusConnected = core.IecBusConnected,
-                Cia2Connected = core.Cia2Connected,
-                CartridgeBootExpected = profile.CartridgeBootExpected,
-            },
+            Machine = CreateMachineInfo(profile),
+            SystemCore = CreateSystemCoreInfo(profile, core),
             InterruptLines =
             [
                 new InterruptLineInfo { Id = "irq", Type = "Irq" },
@@ -97,6 +81,29 @@ public static class C64MachineDefinitionWriter
 
         return document;
     }
+
+    /// <summary>2026-12-12: preserve profile getter evaluation and schema-v1 machine field order while factoring construction.</summary>
+    private static MachineInfo CreateMachineInfo(C64MachineProfile profile) => new()
+    {
+        Id = profile.Id,
+        Name = profile.DisplayName,
+        VideoStandard = profile.VideoStandard.ToString(),
+        MasterClockHz = profile.NominalClockHz,
+        ResetVector = "0xFFFC",
+    };
+
+    /// <summary>2026-12-12: retain the selected core and the original serialized connection fields.</summary>
+    private static SystemCoreInfo CreateSystemCoreInfo(C64MachineProfile profile, ViceSharp.Abstractions.ISystemCoreDefinition core) => new()
+    {
+        Board = core.BoardPolicy,
+        BusPolicy = core.BusPolicy,
+        AddressDecoderPolicy = core.AddressDecoderPolicy,
+        KeyboardConnected = core.KeyboardMatrixConnected,
+        TapePortConnected = core.TapePortConnected,
+        IecBusConnected = core.IecBusConnected,
+        Cia2Connected = core.Cia2Connected,
+        CartridgeBootExpected = profile.CartridgeBootExpected,
+    };
 
     /// <summary>Emit the schema-v1 machine YAML for a single C64 variant.</summary>
     public static string ToYaml(C64MachineProfile profile)

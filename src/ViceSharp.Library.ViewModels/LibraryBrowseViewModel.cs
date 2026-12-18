@@ -5,12 +5,13 @@ using ViceSharp.Protocol;
 namespace ViceSharp.Library.ViewModels;
 
 /// <summary>
-/// FR-ROMM-BROWSE/LAUNCH-001. The source-agnostic library browser. It pages the RomM library scoped to
+/// FR-ROMM-BROWSE-001, FR-ROMM-LAUNCH-001. The source-agnostic library browser. It pages the RomM library scoped to
 /// the active machine, collapses same-name ROM variants into <see cref="GameGroup"/> tiles, supports
 /// A-Z jump and debounced search, re-scopes when the machine changes, and downloads + launches the
 /// selected variant with a two-phase status. All background PropertyChanged / collection mutations
 /// dispatch to the captured UI context via <see cref="LibraryObservableObject"/> (TR-ROMM-THREAD-001).
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-ROMM-BROWSE-001/ac-05. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class LibraryBrowseViewModel : LibraryObservableObject, IDisposable
 {
     private static readonly TimeSpan DefaultDebounce = TimeSpan.FromMilliseconds(300);
@@ -34,7 +35,7 @@ public sealed class LibraryBrowseViewModel : LibraryObservableObject, IDisposabl
     /// </summary>
     private int _nextOffset;
     private int _loadedRomCount;
-    private IReadOnlyDictionary<string, int> _charIndex = new Dictionary<string, int>();
+    private IReadOnlyDictionary<string, int> _charIndex = new Dictionary<string, int>(StringComparer.Ordinal);
 
     private string _searchText = string.Empty;
     private string _statusMessage = string.Empty;

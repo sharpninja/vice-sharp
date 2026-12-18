@@ -2,6 +2,7 @@ namespace ViceSharp.TestHarness;
 
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.VicIi;
+using ViceSharp.Core.Snapshots;
 using Xunit;
 
 /// <summary>
@@ -76,26 +77,44 @@ public sealed class VicIiSpriteStateSideEffectTests
     /// byte when DMA is inactive (:291-296). A CPU access to a VIC register
     /// latches the transferred byte onto the bus (vicii-mem.c:338/:738) until
     /// the end of the next cycle (vicii-cycle.c:604-605).
-    /// Acceptance: with sprite 0 DMA inactive, a $D020 write of $05 in the
-    /// cycle before the sprite 0 pointer cycle leaves $05 merged into the
-    /// data high lane; the following cycle merges the idle byte into the
-    /// middle lane and the reset bus value $FF into the low lane.
+    /// 2026-11-25, FR-VIC-010 ac-07 and FR-SNP-003 ac-03.
+    /// Acceptance: the pinned guest writes $05 to $D020 on PHI2 of the
+    /// pointer cycle. At the next PHI1 gate, $05 is in the high lane and
+    /// the idle byte is in the middle. The subsequent gate has the reset
+    /// bus byte $FF in the low lane, including after typed restore.
+    /// 2026-12-13, FR-VIC-010/ac-07, TR-VIC-SPRSTATE-002/phi1-idle-lane,
+    /// FR-SNP-003/ac-03 and TEST-VIC-001: explicitly stage the idle RAM byte
+    /// at $3FFF to zero before ticking. Startup RAM is not a zero fixture.
+    /// Preserve both model rows, every expected lane and typed continuation.
     /// </summary>
-    [Fact]
-    public void IdleSprite_SAccess_Merges_BusByte_And_IdleByte()
+    [Theory]
+    [InlineData("c64")]
+    [InlineData("c64c")]
+    public void IdleSprite_SAccess_Merges_BusByte_And_IdleByte(string model)
     {
-        var vic = CreateVic();
+        var machine = MachineTestFactory.CreateC64Machine(model);
+        var vic = Assert.IsAssignableFrom<Mos6569>(machine.Devices.GetByRole(DeviceRole.VideoChip));
 
-        // Line 100 (no bad line under yscroll 0), one cycle before the
-        // sprite 0 pointer cycle (RasterX 57).
-        AdvanceTo(vic, 100, 56);
-        vic.Write(BorderColor, 0x05); // latches $05 onto the Phi2 bus
+        machine.Bus.Write(0x3FFF, 0x00);
+        AdvanceTo(vic, 16, 57);
+        Assert.Equal(0xFF00FFu, vic.GetSpriteData(0));
+        machine.Bus.Write(BorderColor, 0x05);
+        Assert.Equal(0xFF00FFu, vic.GetSpriteData(0));
 
-        vic.Tick(); // RasterX 57: SprPtr(0) Phi1 + SprDma0(0) Phi2 lane
-        Assert.Equal(0x05u, (vic.GetSpriteData(0) >> 16) & 0xFF);
+        var store = new RuntimeSnapshotStore();
+        var snapshot = store.Capture(machine);
+        var destination = MachineTestFactory.CreateC64Machine(model);
+        store.Restore(destination, snapshot);
+        var restoredVic = Assert.IsAssignableFrom<Mos6569>(destination.Devices.GetByRole(DeviceRole.VideoChip));
 
-        vic.Tick(); // RasterX 58: SprDma1(0) Phi1 idle byte + SprDma2(0) Phi2 bus byte
-        Assert.Equal(0x0500FFu, vic.GetSpriteData(0));
+        foreach (var board in new[] { vic, restoredVic })
+        {
+            board.Tick(); // completes S0, then reads the idle middle byte
+            Assert.Equal(0x0500FFu, board.GetSpriteData(0));
+            board.Tick(); // completes S2 from the reset bus
+            Assert.Equal(0x0500FFu, board.GetSpriteData(0));
+            Assert.Equal(0, board.GetSpriteMc(0));
+        }
     }
 
     /// <summary>
@@ -106,33 +125,45 @@ public sealed class VicIiSpriteStateSideEffectTests
     /// between the two DMA checks gets BA only from cycle 55, so its first
     /// s-access at cycle 57 falls inside the settle window and reads the bus
     /// value instead of RAM, exactly like VICE.
-    /// Acceptance: enabling sprite 0 (Y matching) between cycles 54 and 55
-    /// yields a high data lane of $FF (bus) with mc advanced to 1 after
-    /// cycle 57, and $FF00FF after cycle 58 (Phi1 dma1 fetches real RAM
-    /// unconditionally; the settled Phi2 dma2 fetches real RAM).
+    /// 2026-11-25, FR-VIC-010 ac-04/ac-07.
+    /// Acceptance: enabling sprite 0 between cycles 54 and 55 leaves mc
+    /// at 0 on the pointer gate. The next gate has mc=2 and $FF02FF
+    /// because prefetch blocked the older PHI2 RAM access. The final
+    /// gate has mc=3 and $FF0203 after the settled PHI2 reads RAM.
     /// </summary>
-    [Fact]
-    public void LateEnabled_SpriteDma_FirstSAccess_Is_BusGated_By_Prefetch()
+    [Theory]
+    [InlineData("c64")]
+    [InlineData("c64c")]
+    public void LateEnabled_SpriteDma_FirstSAccess_Is_BusGated_By_Prefetch(string model)
     {
-        var vic = CreateVic();
-        vic.Write(SpriteY0, 100); // matches raster line 100
+        var machine = MachineTestFactory.CreateC64Machine(model);
+        var vic = Assert.IsAssignableFrom<Mos6569>(machine.Devices.GetByRole(DeviceRole.VideoChip));
+        machine.Bus.Write(0xD018, 0x14);
+        machine.Bus.Write(0x07F8, 0x80);
+        machine.Bus.Write(0x2000, 0x01);
+        machine.Bus.Write(0x2001, 0x02);
+        machine.Bus.Write(0x2002, 0x03);
+        machine.Bus.Write(SpriteY0, 16);
 
-        // First DMA check (cycle 54) runs with the sprite disabled.
-        AdvanceTo(vic, 100, 54);
+        AdvanceTo(vic, 16, 54);
         Assert.False(vic.IsSpriteDmaActive(0));
 
-        // Enable between the checks: DMA turns on at cycle 55, BA falls at 55.
-        vic.Write(SpriteEnable, 0x01);
+        machine.Bus.Write(SpriteEnable, 0x01);
         vic.Tick(); // 55: DMA on, prefetch 4->3
         Assert.True(vic.IsSpriteDmaActive(0));
+        Assert.Equal(3, vic.PrefetchCycles);
         vic.Tick(); // 56: prefetch 3->2
-        vic.Tick(); // 57: prefetch 2->1; SprDma0 Phi2 gated -> bus $FF, mc 0->1
+        vic.Tick(); // 57: pointer, prefetch 2->1
+        Assert.Equal(0, vic.GetSpriteMc(0));
+        Assert.Equal(1, vic.PrefetchCycles);
 
-        Assert.Equal(0xFFu, (vic.GetSpriteData(0) >> 16) & 0xFF);
-        Assert.Equal(1, vic.GetSpriteMc(0));
-
-        vic.Tick(); // 58: prefetch 1->0; dma1 Phi1 real, dma2 Phi2 real
-        Assert.Equal(0xFF00FFu, vic.GetSpriteData(0));
+        vic.Tick(); // 58: S0 from the bus, S1 from RAM
+        Assert.Equal(0xFF02FFu, vic.GetSpriteData(0));
+        Assert.Equal(2, vic.GetSpriteMc(0));
+        Assert.Equal(0, vic.PrefetchCycles);
+        vic.Tick(); // 59: S2 from RAM
+        Assert.Equal(0xFF0203u, vic.GetSpriteData(0));
+        Assert.Equal(3, vic.GetSpriteMc(0));
     }
 
     /// <summary>

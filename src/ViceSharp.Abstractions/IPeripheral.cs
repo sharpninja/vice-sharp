@@ -6,6 +6,12 @@ namespace ViceSharp.Abstractions;
 public interface IPeripheral : IDevice
 {
     /// <summary>
+    /// 2026-11-26, TR-REU1764-C64-001 ac-metadata. Describe a peripheral type
+    /// independently of its attachment and runtime state.
+    /// </summary>
+    PeripheralMetadata Metadata => PeripheralMetadata.Unspecified;
+
+    /// <summary>
     /// Attach peripheral to the host system.
     /// </summary>
     void Attach();

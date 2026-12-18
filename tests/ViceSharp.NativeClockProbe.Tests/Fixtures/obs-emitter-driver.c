@@ -1,6 +1,8 @@
-/* Test fixture only. argv: aecPhi1Low, aecFromBa, then one cycle per argument as
- * clock:kind:address:data:mask:baHigh:stolen:phi1 (kind "-" means no CPU access, phi1 "-" means
- * not exposed). Prints every VICE_OBS line the emitter produces. Not VICE. */
+/* 2026-11-24, Phase E A2 and TR-CYCLE-001 ac-04. Test fixture argv:
+ * aecPhi1Low, aecFromViciiPrefetch, then one cycle per argument as
+ * clock:kind:address:data:mask:baHigh:stolen:phi1:prefetch.
+ * Kind "-" means no access and phi1 "-" means no exposed data.
+ * Prints every VICE_OBS line the emitter produces. */
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -37,7 +39,7 @@ int main(int argc, char **argv)
     int i;
     if (argc < 3) { return 2; }
     rules.aec_phi1_low = argv[1][0] == '1';
-    rules.aec_from_ba = argv[2][0] == '1';
+    rules.aec_from_vicii_prefetch = argv[2][0] == '1';
     vice_sharp_obs_init(&rules, print_line);
     for (i = 3; i < argc; i++) {
         vice_sharp_obs_input in;
@@ -67,6 +69,8 @@ int main(int argc, char **argv)
         if (!parse_field(&cursor, &v, &absent) || v > 0xff) { return 2; }
         in.phi1_data_known = !absent;
         in.phi1_data = (uint8_t)v;
+        if (!parse_field(&cursor, &v, &absent) || absent || v > 4) { return 2; }
+        in.vicii_prefetch_cycles = (int)v;
         vice_sharp_obs_cycle(&in);
     }
     return ferror(stdout) ? 3 : 0;

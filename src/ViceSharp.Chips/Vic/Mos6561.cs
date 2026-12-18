@@ -12,7 +12,7 @@ namespace ViceSharp.Chips.Vic;
 /// Machine-agnostic; the board supplies bus peeks for matrix/color/chargen.
 /// </summary>
 /// <remarks>FR-VIC20-001. $900F: bits 0-2 border, bit 3 reverse, bits 4-7 background.</remarks>
-public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptSource
+public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptSource
 {
     /// <summary>
     /// VIC-I 16-color palette as 0xAARRGGBB (B at low byte for framebuffer writers).
@@ -209,6 +209,12 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
     public Func<ushort, byte>? MemoryPeek { get; set; }
 
     /// <summary>
+    /// 2026-11-27, FR-VIC20-002 ac-vici-fetch-physical-open-bus. Read the
+    /// board's video map and companion color cell for one physical address.
+    /// </summary>
+    internal Func<ushort, (byte Data, byte Color)>? VideoMemoryRead { get; set; }
+
+    /// <summary>
     /// V-bus activity hook (VIC-20). Mirrors VICE <c>vic_cycle_do_fetch</c>
     /// updating <c>vic20_v_bus_last_data</c>.
     /// </summary>
@@ -396,6 +402,12 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
             return (byte)(((_rasterLine & 1) << 7) | (_regs[0x03] & ~0x80));
         if (reg == 0x04)
             return (byte)(_rasterLine >> 1);
+        // 2026-11-27, FR-VIC20-001 ac-vici-light-pen-latches. The backing register
+        // image still records writes, while the reads come from the pen latches.
+        if (reg == 0x06)
+            return _lightPen.X;
+        if (reg == 0x07)
+            return _lightPen.Y;
         return _regs[reg];
     }
 
@@ -487,6 +499,7 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
         if (_cycleInLine == 1)
             LatchColumns();
 
+        TickLightPen();
         PerformFetch();
     }
 
@@ -617,6 +630,20 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
         return (addr & 0x1FFF) | msb;
     }
 
+    /// <summary>
+    /// 2026-11-27, FR-VIC20-002 ac-vici-fetch-physical-open-bus. Resolve
+    /// a video fetch with the board's physical map, then update its latches.
+    /// Standalone chip callers may still supply the public peek callback.
+    /// </summary>
+    internal (byte Data, byte Color) FetchVideoMemory(ushort address, ushort legacyColorAddress)
+    {
+        var value = VideoMemoryRead is { } read
+            ? read(address)
+            : (MemoryPeek?.Invoke(address) ?? (byte)0, (byte)((MemoryPeek?.Invoke(legacyColorAddress) ?? 0) & 0x0F));
+        VBusFetch?.Invoke(value.Item1, value.Item2);
+        return value;
+    }
+
     /// <summary>VICE <c>vic_cycle_fetch</c> + store into cbuf/gbuf.</summary>
     private void PerformFetch()
     {
@@ -643,11 +670,7 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
                 var rawAddr = matrixBase + _memptr + _bufOffset;
                 var screenAddr = (ushort)FixAddr(rawAddr);
                 var colorAddr = (ushort)(ResolveColorBase() + ((_memptr + _bufOffset) & 0x03FF));
-                var peek = MemoryPeek ?? (_ => 0x00);
-                _vbuf = peek(screenAddr);
-                var colorNibble = (byte)(peek(colorAddr) & 0x0F);
-                _cbuf[_bufOffset] = colorNibble;
-                VBusFetch?.Invoke(_vbuf, colorNibble);
+                (_vbuf, _cbuf[_bufOffset]) = FetchVideoMemory(screenAddr, colorAddr);
                 _fetchState = FetchState.Chargen;
                 return;
             }
@@ -657,7 +680,6 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
                 if (_bufOffset < 0 || _bufOffset >= MaxTextCols)
                     return;
                 var reg5 = _regs[0x05];
-                var peek = MemoryPeek ?? (_ => 0x00);
                 // VICE: ((regs[5]&0xf)<<10) + (vbuf * char_height + (ycounter & mask))
                 var yMask = (_charHeight >> 1) | 7;
                 var chargenRaw = ((reg5 & 0x0F) << 10)
@@ -666,10 +688,8 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
                 if ((reg5 & 0x0F) == 0)
                     chargenAddr = (ushort)(CharacterRomBase + (_vbuf * _charHeight) + (_ycounter & yMask));
                 var colorAddr = (ushort)(ResolveColorBase() + ((_memptr + _bufOffset) & 0x03FF));
-                var colorNibble = (byte)(peek(colorAddr) & 0x0F);
-                var glyph = peek(chargenAddr);
+                var (glyph, _) = FetchVideoMemory(chargenAddr, colorAddr);
                 _gbuf[_bufOffset] = glyph;
-                VBusFetch?.Invoke(glyph, colorNibble);
                 if (_ycounter == _charHeight - 1)
                     _memptrInc = _bufOffset + 1;
                 _bufOffset++;
@@ -724,55 +744,7 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
                 var mcBorder = border;
                 var mcBorderIdx = borderIdx;
 
-                for (var col = 0; col < cols; col++)
-                {
-                    var b = _cbuf[col];
-                    var d = _gbuf[col];
-                    // VICE: dr = (reverse & !(b & 8)) ? ~d : d
-                    var reverse = reverseMode && (b & 0x08) == 0;
-                    var dr = reverse ? (byte)~d : d;
-                    var c0 = bg;
-                    var c1 = mcBorder;
-                    var c2Idx = (byte)(b & 0x07);
-                    var c2 = Palette[c2Idx];
-                    var c3 = aux;
-                    var multi = (b & 0x08) != 0;
-                    var cellX = originX + col * 8 * PixelWidth;
-
-                    for (var pos = 0; pos < 8; pos++)
-                    {
-                        int slot;
-                        if (multi)
-                            slot = (dr >> (6 - (pos & ~1))) & 0x3;
-                        else
-                            slot = ((dr >> (7 - pos)) & 0x1) * 2;
-
-                        var color = slot switch
-                        {
-                            0 => c0,
-                            1 => c1,
-                            2 => c2,
-                            _ => c3,
-                        };
-                        var idx = slot switch
-                        {
-                            0 => bgIdx,
-                            1 => mcBorderIdx,
-                            2 => c2Idx,
-                            _ => auxIdx,
-                        };
-                        var xPix = pos * PixelWidth;
-                        for (var sx = 0; sx < PixelWidth; sx++)
-                        {
-                            var px = cellX + xPix + sx;
-                            if ((uint)px < (uint)lineW)
-                            {
-                                WritePixel(line, px * 4, color);
-                                indexLine[px] = idx;
-                            }
-                        }
-                    }
-                }
+                DrawRasterColumns(cols, originX, bg, mcBorder, aux, bgIdx, mcBorderIdx, auxIdx, reverseMode, line, indexLine, lineW);
 
                 // VICE raster_line_draw_borders: blank left of display_xstart and
                 // right of display_xstop on the full line (closed borders).
@@ -791,6 +763,71 @@ public sealed class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IInterruptS
             }
         }
 
+        CopyRasterViewport(rasterLine, line, indexLine, lineW, border, borderIdx);
+    }
+
+    /// <summary>Draw raster cells in their original column, bit-slot, and expanded-pixel order.</summary>
+    /// <remarks>2026-12-12, FR-VIC20-001/AC-PX-02, AC-PX-03, AC-PX-04 and AC-PX-05: factor the existing index and BGRA drawing path without changing its color selection.</remarks>
+    /// <param name="cols">Clamped count of fetched text columns.</param>
+    /// <param name="originX">First physical pixel of the open display region.</param>
+    /// <param name="bg">Captured background BGRA color.</param>
+    /// <param name="mcBorder">Captured multicolor border BGRA color.</param>
+    /// <param name="aux">Captured auxiliary BGRA color.</param>
+    /// <param name="bgIdx">Background palette index.</param>
+    /// <param name="mcBorderIdx">Multicolor border palette index.</param>
+    /// <param name="auxIdx">Auxiliary palette index.</param>
+    /// <param name="reverseMode">Captured character inversion mode.</param>
+    /// <param name="line">Caller-selected physical BGRA raster buffer.</param>
+    /// <param name="indexLine">Parallel palette-index raster buffer.</param>
+    /// <param name="lineW">Physical raster width used by the original clipping test.</param>
+    private void DrawRasterColumns(int cols, int originX, uint bg, uint mcBorder, uint aux, byte bgIdx, byte mcBorderIdx, byte auxIdx, bool reverseMode, byte[] line, byte[] indexLine, int lineW)
+    {
+        for (var col = 0; col < cols; col++)
+        {
+            var b = _cbuf[col];
+            var d = _gbuf[col];
+            var reverse = reverseMode && (b & 0x08) == 0;
+            var dr = reverse ? (byte)~d : d;
+            var c0 = bg;
+            var c1 = mcBorder;
+            var c2Idx = (byte)(b & 0x07);
+            var c2 = Palette[c2Idx];
+            var c3 = aux;
+            var multi = (b & 0x08) != 0;
+            var cellX = originX + col * 8 * PixelWidth;
+            for (var pos = 0; pos < 8; pos++)
+            {
+                int slot;
+                if (multi)
+                    slot = (dr >> (6 - (pos & ~1))) & 0x3;
+                else
+                    slot = ((dr >> (7 - pos)) & 0x1) * 2;
+                var color = slot switch { 0 => c0, 1 => c1, 2 => c2, _ => c3 };
+                var idx = slot switch { 0 => bgIdx, 1 => mcBorderIdx, 2 => c2Idx, _ => auxIdx };
+                var xPix = pos * PixelWidth;
+                for (var sx = 0; sx < PixelWidth; sx++)
+                {
+                    var px = cellX + xPix + sx;
+                    if ((uint)px < (uint)lineW)
+                    {
+                        WritePixel(line, px * 4, color);
+                        indexLine[px] = idx;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Copy a completed physical raster into the normal viewport and retain border padding.</summary>
+    /// <remarks>2026-12-12, FR-VIC20-001/AC-PX-01 and AC-PX-05: factor the existing geometry, crop, and parallel index/BGRA copies.</remarks>
+    /// <param name="rasterLine">Completed physical raster line.</param>
+    /// <param name="line">Completed BGRA raster buffer.</param>
+    /// <param name="indexLine">Completed palette-index raster buffer.</param>
+    /// <param name="lineW">Physical raster width before cropping.</param>
+    /// <param name="border">BGRA color used when the crop needs padding.</param>
+    /// <param name="borderIdx">Corresponding palette index for padding.</param>
+    private void CopyRasterViewport(int rasterLine, byte[] line, byte[] indexLine, int lineW, uint border, byte borderIdx)
+    {
         // Crop full line into normal-border output (vic_set_geometry display_width).
         // Horizontal start is VICE viewport first_x (video_viewport_resize + video_canvas_refresh),
         // not full-line x=0 (that invent wiped the right border on READY).

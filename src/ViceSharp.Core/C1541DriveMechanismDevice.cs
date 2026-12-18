@@ -1,13 +1,18 @@
+using System.Collections.Immutable;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Cpu;
 using ViceSharp.Chips.IEC;
+using ViceSharp.Core.Snapshots;
 
 namespace ViceSharp.Core;
 
 /// <summary>
 /// 1541 drive mechanism electronics connected to VIA2.
+/// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-first-pcr-rotation.
+/// Supports the saved no-media rotation phase on the native continuation path.
 /// </summary>
-public sealed class C1541DriveMechanismDevice : IClockedDevice
+/// <remarks>Analyzer repair context (2026-12-12): FR-DRV-005 fr-drv-005-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
+public sealed partial class C1541DriveMechanismDevice : IClockedDevice
 {
     private const int ByteReadyIntervalCycles = 32;
     private const byte ProcessorOverflowFlag = 0x40;
@@ -29,7 +34,50 @@ public sealed class C1541DriveMechanismDevice : IClockedDevice
     private bool _byteReadyLevel;
     private bool _byteReadyEdge;
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-mechanism-install. GCR latch installed for an empty drive.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-port-a. Also carries the mounted drive's changing read latch.
+    /// </summary>
+    private byte? _nativeGcrReadLatch;
+
     private static ReadOnlySpan<int> ByteReadyIntervalsBySpeedZone => [32, 30, 28, 26];
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Media identity and current electronics state.
+    /// 2026-11-27, ac-c64-native-c1541-mechanism-install. Keep the paused empty-drive latch on rollback.
+    /// 2026-11-27, ac-c64-native-c1541-first-pcr-rotation. Keep the rotational phase and pin gates.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-port-a. Keep the same read latch for mounted and empty native drives.
+    /// </summary>
+    internal sealed record Checkpoint(D64DiskImageDevice? Disk, D64DiskImageDevice.Checkpoint? Media,
+        DriveHeadState.Checkpoint Head, byte LastPortBOutput, int ByteReadyCountdown, int SpeedZone,
+        bool ByteReadyLevel, bool ByteReadyEdge, byte? NativeGcrReadLatch, NativeRotationCheckpoint? NativeRotation);
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Preserve media and byte-ready phase without ticking.
+    /// 2026-11-27, ac-c64-native-c1541-mechanism-install. Preserve the empty-drive latch too.
+    /// </summary>
+    internal Checkpoint CaptureCheckpoint() => new(_disk, _disk?.CaptureCheckpoint(), _head.CaptureCheckpoint(),
+        _lastPortBOutput, _byteReadyCountdown, _speedZone, _byteReadyLevel, _byteReadyEdge, _nativeGcrReadLatch,
+        _nativeRotation);
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Restore the old mounted surface and head state.
+    /// 2026-11-27, ac-c64-native-c1541-mechanism-install. Reinstate the prior empty-drive latch.
+    /// </summary>
+    internal void RestoreCheckpoint(Checkpoint state)
+    {
+        _disk = state.Disk;
+        if (state.Media is not null)
+            _disk!.RestoreCheckpoint(state.Media);
+        _head.RestoreCheckpoint(state.Head);
+        _lastPortBOutput = state.LastPortBOutput;
+        _byteReadyCountdown = state.ByteReadyCountdown;
+        _speedZone = state.SpeedZone;
+        _byteReadyLevel = state.ByteReadyLevel;
+        _byteReadyEdge = state.ByteReadyEdge;
+        _nativeGcrReadLatch = state.NativeGcrReadLatch;
+        _nativeRotation = state.NativeRotation;
+    }
 
     public C1541DriveMechanismDevice(D64DiskImageDevice? disk = null, Mos6502? driveCpu = null)
     {
@@ -50,8 +98,51 @@ public sealed class C1541DriveMechanismDevice : IClockedDevice
     /// </summary>
     public bool LedOn => (_lastPortBOutput & LedBit) != 0;
 
-    public void Mount(D64DiskImageDevice? disk) => _disk = disk;
+    /// <summary>
+    /// Mount or remove the disk surface.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-mechanism-install. Invalidate a prior saved empty-drive input.
+    /// </summary>
+    /// <param name="disk">The new surface, or null to remove it.</param>
+    public void Mount(D64DiskImageDevice? disk)
+    {
+        _disk = disk;
+        _nativeGcrReadLatch = null;
+        _nativeRotation = null;
+    }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-mechanism-install.
+    /// Install the physical state without emitting a port write or moving time.
+    /// 2026-11-27, ac-c64-native-c1541-first-pcr-rotation. Seed live rotation before the next guest access.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-port-b. Retain the imported track bytes and saved bit address.
+    /// </summary>
+    /// <param name="state">The validated paused mechanism and any raw track image.</param>
+    /// <param name="portB">The corresponding effective VIA2 output.</param>
+    internal void RestoreNativeMechanism(C64Native1541MechanismContinuation state, byte portB)
+    {
+        _disk?.Eject();
+        _head.AdoptNativePosition(state.HalfTrack, (state.ByteReadyMask & DriveHeadState.MotorBit) != 0);
+        _lastPortBOutput = portB;
+        _speedZone = (portB >> 5) & 0x03;
+        _byteReadyCountdown = CurrentByteReadyIntervalCycles();
+        _byteReadyLevel = state.ByteReadyLevel;
+        _byteReadyEdge = state.ByteReadyEdge;
+        _nativeGcrReadLatch = state.GcrRead;
+        _nativeRotation = new NativeRotationCheckpoint(state.Rotation, state.ReadMode, state.ByteReadyMask,
+            state.GcrTracks, state.HalfTrack, state.HeadOffset, state.ReadOnly);
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-mechanism-install.
+    /// Route the restored empty-drive input through the ordinary VIA2 direction masks.
+    /// 2026-11-27, ac-c64-native-c1541-first-pcr-rotation. Observe the clocked write at this same hardware boundary.
+    /// 2026-11-27, ac-c64-native-c1541-first-port-b-rotation. Rotate at the mapped read before acknowledging its level.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-port-b. Use mounted GCR SYNC and write-protect input states.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-port-a. Rotate or service the media transition before reading the native GCR latch.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-write. Apply the pulled-up pins to the native write latch after rotation.
+    /// 2026-11-27, ac-c64-native-c1541-gcr-seek. Route an installed raw surface through the native coil and motor sequence.
+    /// </summary>
+    /// <param name="via2">The drive VIA that controls the mechanism.</param>
     public void ConnectVia2(Via6522 via2)
     {
         ArgumentNullException.ThrowIfNull(via2);
@@ -61,57 +152,97 @@ public sealed class C1541DriveMechanismDevice : IClockedDevice
         var prevPbOut = via2.PortBOutputChanged;
         var prevPaIn = via2.PortAInput;
         var prevPaOut = via2.PortAOutputChanged;
+        var prevPcrWrite = via2.PeripheralControlWriting;
 
-        via2.PortBInput = () =>
+        via2.PeripheralControlWriting = value =>
         {
-            byte composed = (byte)((prevPbIn?.Invoke() ?? 0) | 0x6F);
-            if (_disk is not null && !_disk.IsEjected)
-            {
-                composed |= DriveHeadState.WriteProtectBit;
-                if (_head.IsSync(_disk.Image))
-                    composed &= 0x7F;
-                else
-                    composed |= 0x80;
-            }
-            else
-            {
-                composed |= 0x80;
-            }
-            ClearByteReadyLevel();
-            return composed;
+            prevPcrWrite?.Invoke(value);
+            ApplyNativeControlWrite(value, via2.Peek((ushort)(via2.BaseAddress + 0x0b)));
         };
+
+        via2.PortBInput = () => ReadVia2PortB(prevPbIn);
 
         via2.PortBOutputChanged = value =>
         {
             var previous = _lastPortBOutput;
             prevPbOut?.Invoke(value);
+            bool mounted = ApplyNativeMountedPortBWrite(previous, value);
             ClearByteReadyLevel();
-            _head.UpdatePortBOutput(previous, value);
+            if (!mounted)
+                _head.UpdatePortBOutput(previous, value);
             UpdateSpeedZone(previous, value);
             _lastPortBOutput = value;
         };
 
-        via2.PortAInput = () =>
-        {
-            byte composed = prevPaIn?.Invoke() ?? 0xFF;
-            if (_disk is null || _disk.IsEjected || !_head.MotorOn)
-                return composed;
-            var value = _driveCpu is null
-                ? _head.ReadNextByte(_disk.Image)
-                : _head.ReadCurrentByte(_disk.Image);
-            ClearByteReadyLevel();
-            return value;
-        };
+        via2.PortAInput = () => ReadVia2PortA(prevPaIn);
 
         via2.PortAOutputChanged = value =>
         {
             prevPaOut?.Invoke(value);
+            byte direction = via2.Peek((ushort)(via2.BaseAddress + 3));
+            ApplyNativePortAWrite((byte)(value | ~direction));
             ClearByteReadyLevel();
         };
     }
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the original VIA input callback order without a new per-access closure.</summary>
+    private byte ReadVia2PortB(Func<byte>? prevPbIn)
+    {
+        AdvanceNativePortBRead();
+        if (_nativeRotation is { GcrTracks.IsDefaultOrEmpty: false } mounted && SourceClock is { } clock)
+        {
+            byte input = ReadNativeMountedPortB(mounted, clock.CpuBusSourceClock);
+            ClearByteReadyLevel();
+            return input;
+        }
+        byte composed = (byte)((prevPbIn?.Invoke() ?? 0) | 0x6F);
+        if (_disk is not null && !_disk.IsEjected)
+        {
+            composed |= DriveHeadState.WriteProtectBit;
+            if (_head.IsSync(_disk.Image))
+                composed &= 0x7F;
+            else
+                composed |= 0x80;
+        }
+        else
+        {
+            composed |= 0x80;
+            // Pinned drive-writeprotect.c returns the high sensor level for the stable empty drive.
+            if (_nativeGcrReadLatch.HasValue)
+                composed |= DriveHeadState.WriteProtectBit;
+        }
+        ClearByteReadyLevel();
+        return composed;
+    }
 
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the original VIA input callback order without a new per-access closure.</summary>
+    private byte ReadVia2PortA(Func<byte>? prevPaIn)
+    {
+        byte composed = prevPaIn?.Invoke() ?? 0xFF;
+        if (_nativeGcrReadLatch is { } savedByte)
+        {
+            byte nativeValue = ReadNativePortA(savedByte);
+            ClearByteReadyLevel();
+            return nativeValue;
+        }
+        if (_disk is null || _disk.IsEjected || !_head.MotorOn)
+            return composed;
+        var value = _driveCpu is null
+            ? _head.ReadNextByte(_disk.Image)
+            : _head.ReadCurrentByte(_disk.Image);
+        ClearByteReadyLevel();
+        return value;
+    }
+
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-branch-so.
+    /// Clock the normal byte scheduler. Restored native rotation is driven by its explicit I/O and CPU samples.
+    /// </summary>
     public void Tick()
     {
+        if (_nativeRotation is not null)
+            return;
+
         if (!_head.MotorOn || !IsByteReadyEnabled())
         {
             FlushPendingByteReadyEdge();
@@ -139,6 +270,9 @@ public sealed class C1541DriveMechanismDevice : IClockedDevice
         return _via2 is not null && (_via2.Peek((ushort)(_via2.BaseAddress + 0x0C)) & 0x02) != 0;
     }
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-mechanism-install. Reset also clears the imported latch.
+    /// </summary>
     public void Reset()
     {
         _head.Reset();
@@ -147,6 +281,8 @@ public sealed class C1541DriveMechanismDevice : IClockedDevice
         _speedZone = 0;
         _byteReadyLevel = false;
         _byteReadyEdge = false;
+        _nativeGcrReadLatch = null;
+        _nativeRotation = null;
     }
 
     private void UpdateSpeedZone(byte previous, byte value)
@@ -223,6 +359,43 @@ public sealed class C1541DriveMechanismDevice : IClockedDevice
         private D64Image? _gcrImage;
         private readonly byte[] _gcrTrack = new byte[MaxGcrTrackSize];
         private readonly byte[] _gcrScratch = new byte[MaxGcrTrackSize];
+
+        /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. The current GCR image and rotational cursors.</summary>
+        internal sealed record Checkpoint(bool MotorOn, int HalfTrack, int GcrByteIndex, int PendingGcrByteIndex,
+            int CurrentByteIndex, int GcrHalfTrackNumber, int GcrTrackLength, byte CurrentByte,
+            D64Image? GcrImage, ImmutableArray<byte> GcrTrack);
+
+        /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Copy the track the head will read next.</summary>
+        internal Checkpoint CaptureCheckpoint() => new(MotorOn, _currentHalfTrack, _gcrByteIndex, _pendingGcrByteIndex,
+            _currentByteIndex, _gcrHalfTrackNumber, _gcrTrackLength, _currentByte,
+            _gcrImage, ImmutableArray.CreateRange(_gcrTrack));
+
+        /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Reinstate cached flux bytes and read position without rebuilding.</summary>
+        internal void RestoreCheckpoint(Checkpoint state)
+        {
+            MotorOn = state.MotorOn;
+            _currentHalfTrack = state.HalfTrack;
+            _gcrByteIndex = state.GcrByteIndex;
+            _pendingGcrByteIndex = state.PendingGcrByteIndex;
+            _currentByteIndex = state.CurrentByteIndex;
+            _gcrHalfTrackNumber = state.GcrHalfTrackNumber;
+            _gcrTrackLength = state.GcrTrackLength;
+            _currentByte = state.CurrentByte;
+            _gcrImage = state.GcrImage;
+            state.GcrTrack.AsSpan().CopyTo(_gcrTrack);
+        }
+
+        /// <summary>
+        /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-mechanism-install.
+        /// Install the paused head and motor with no mounted track and no synthetic step.
+        /// 2026-11-27, ac-c64-native-c1541-gcr-port-b. The native raw tracks remain in the rotation checkpoint.
+        /// </summary>
+        internal void AdoptNativePosition(int halfTrack, bool motorOn)
+        {
+            Reset();
+            _currentHalfTrack = halfTrack;
+            MotorOn = motorOn;
+        }
 
         public void Reset()
         {

@@ -9,6 +9,8 @@ namespace ViceSharp.Abstractions;
 /// least one subscriber is listening (see <see cref="IPubSub.SubscriptionCount"/>),
 /// so an unobserved run pays only a null/count check per instruction.
 /// </summary>
+/// <remarks>2026-12-12: Declare the existing sequential event layout explicitly for the analyzer.</remarks>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public readonly record struct CpuInstructionCompletedEvent(
     ushort InstructionAddress,
     byte Opcode,

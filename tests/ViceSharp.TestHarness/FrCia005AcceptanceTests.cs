@@ -7,8 +7,8 @@ using Xunit;
 
 /// <summary>
 /// FR-CIA-005 acceptance tests for the CIA serial shift register.
-/// Iteration 2. Output mode is the timer path. Input mode and the SP/CNT
-/// pins are not on the chip surface.
+/// 2026-11-24, FR-CIA-005 ac-01, ac-02, ac-04, ac-05 and ac-06.
+/// Exercise Timer A output and CNT-driven input through the CIA pins.
 /// </summary>
 public sealed class FrCia005AcceptanceTests
 {
@@ -24,7 +24,7 @@ public sealed class FrCia005AcceptanceTests
     /// again leaves bit 3 clear.
     /// </summary>
     [Fact]
-    public void OutputMode_EightTimerUnderflows_SetTheSdrInterrupt()
+    public void OutputMode_CompletingEightBits_SetsTheSdrInterruptOnce()
     {
         var cleared = NewCia();
         cleared.Write(0xDC04, 0x02);
@@ -159,6 +159,8 @@ public sealed class FrCia005AcceptanceTests
     /// visible on CNT.
     /// Acceptance: After one output bit, SP matches the MSB that was loaded
     /// and CNT has produced a clock edge.
+    /// 2026-11-24, FR-CIA-005 ac-01 and ac-06. With latch 2, pinned x64sc
+    /// changes CNT two clocks after the Timer A event and every three clocks thereafter.
     /// </summary>
     [Fact]
     public void ShiftedBit_IsVisibleOnSpAndCnt()
@@ -168,30 +170,23 @@ public sealed class FrCia005AcceptanceTests
         cia.Write(0xDC05, 0x00);
         cia.Write(0xDC0E, 0x41);
         cia.Write(0xDC0C, 0x80);
-        // Latch 2 plus the start pipeline underflows on tick 4. That is
-        // the first shifted bit, the MSB. Forty ticks walk past it.
-        for (var i = 0; i < 4; i++)
-            cia.Tick();
-
-        var sp = cia.GetType().GetProperty("SerialPortPin");
-        var cnt = cia.GetType().GetProperty("SerialClockPin");
-        Assert.NotNull(sp);
-        Assert.NotNull(cnt);
-        Assert.Equal(true, sp!.GetValue(cia));
-
-        var sawHigh = (bool)cnt!.GetValue(cia)!;
-        var sawLowAfterHigh = false;
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 5; i++)
         {
             cia.Tick();
-            if ((bool)cnt.GetValue(cia)!)
-                sawHigh = true;
-            else if (sawHigh)
-                sawLowAfterHigh = true;
+            Assert.True(cia.SerialClockPin);
+            Assert.False(cia.SerialPortPin);
         }
 
-        Assert.True(sawHigh);
-        Assert.True(sawLowAfterHigh);
+        cia.Tick();
+        Assert.True(cia.SerialPortPin);
+        Assert.False(cia.SerialClockPin);
+        for (var tick = 7; tick <= 12; tick++)
+        {
+            cia.Tick();
+            Assert.Equal(tick is >= 9 and < 12, cia.SerialClockPin);
+        }
+
+        Assert.False(cia.SerialPortPin);
     }
 
     private static Mos6526 NewCia()

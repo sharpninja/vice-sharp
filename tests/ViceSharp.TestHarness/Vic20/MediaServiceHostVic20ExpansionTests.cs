@@ -175,13 +175,7 @@ public sealed class MediaServiceHostVic20ExpansionTests
                     "mega.bin"),
                 TestContext.Current.CancellationToken);
             Assert.True(attach.Status.IsSuccess);
-
-            var port = session.Machine.Devices
-                .GetAll<IVic20ExpansionCartPort>()
-                .Single();
-            port.WriteBack = true;
-            port.ApplyConfigPreset("nvram");
-            Assert.True(port.TryWriteMapped(0x0500, 0x77));
+            WriteOriginalMegaCartNvram(session);
 
             var detach = await service.DetachMediaAsync(
                 new DetachMediaRequest(session.SessionId, MediaSlot.Cartridge),
@@ -204,13 +198,7 @@ public sealed class MediaServiceHostVic20ExpansionTests
                     "mega.bin"),
                 TestContext.Current.CancellationToken);
             Assert.True(reload.Status.IsSuccess);
-
-            var reloadedPort = reloadedSession.Machine.Devices
-                .GetAll<IVic20ExpansionCartPort>()
-                .Single();
-            reloadedPort.ApplyConfigPreset("nvram");
-            Assert.True(reloadedPort.TryReadMapped(0x0500, out var value));
-            Assert.Equal(0x77, value);
+            AssertOriginalReloadedNvram(reloadedSession);
         }
         finally
         {
@@ -227,4 +215,32 @@ public sealed class MediaServiceHostVic20ExpansionTests
         registry.Add(session);
         return (registry, session, new MediaServiceHost(registry));
     }
+
+    /// <summary>Writes the original MegaCart NVRAM byte before the existing detach request.</summary>
+    /// <remarks>2026-12-12: FR-HOST-002/ac-03. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="session">Original session value, reference or alias supplied at the unchanged execution point.</param>
+    private static void WriteOriginalMegaCartNvram(EmulatorRuntimeSession session)
+{
+
+        var port = session.Machine.Devices
+            .GetAll<IVic20ExpansionCartPort>()
+            .Single();
+        port.WriteBack = true;
+        port.ApplyConfigPreset("nvram");
+        Assert.True(port.TryWriteMapped(0x0500, 0x77));
+}
+
+    /// <summary>Checks the same reloaded NVRAM byte without changing request or cleanup lifetimes.</summary>
+    /// <remarks>2026-12-12: FR-HOST-002/ac-03. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="reloadedSession">Original reloadedSession value, reference or alias supplied at the unchanged execution point.</param>
+    private static void AssertOriginalReloadedNvram(EmulatorRuntimeSession reloadedSession)
+{
+
+        var reloadedPort = reloadedSession.Machine.Devices
+            .GetAll<IVic20ExpansionCartPort>()
+            .Single();
+        reloadedPort.ApplyConfigPreset("nvram");
+        Assert.True(reloadedPort.TryReadMapped(0x0500, out var value));
+        Assert.Equal(0x77, value);
+}
 }

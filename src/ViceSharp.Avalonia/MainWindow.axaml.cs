@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -17,6 +18,8 @@ using Protocol = ViceSharp.Protocol;
 
 namespace ViceSharp.Avalonia;
 
+/// <summary>Owns the existing desktop session presentation and UI event wiring.</summary>
+/// <remarks>2026-12-12, TR-MVVM-001/ac-3 and FR-SIDEBARUI-001/ac-1: retain captured UI continuations, ordinal profile/options comparisons, enum values, and intentionally discarded dialog completion while making analyzer intent explicit.</remarks>
 public partial class MainWindow : Window
 {
     private readonly IHostProtocolClient _hostClient;
@@ -24,11 +27,16 @@ public partial class MainWindow : Window
     private readonly ILocalVideoFrameSource? _localVideoFrameSource;
     private readonly AttachPanelViewModel _attachViewModel;
     private readonly ShellViewModel _shell;
-    private readonly Persistence.SessionPersistence _persistence = new();
+    private readonly Persistence.SessionPersistence _persistence;
+    private readonly AppExceptionBoundary _exceptionReporter;
+    private readonly CancellationTokenSource _ownedUiTasks = new();
+    private readonly CancellationToken _ownedUiTaskToken;
     private readonly StatusBarViewModel _statusBarViewModel = new();
     private readonly IecMonitorViewModel _iecMonitorViewModel = new();
     private readonly AttachPanelView _attachPanel;
     private readonly VideoSurface _video;
+    private readonly DispatcherTimer _renderTimer;
+    private readonly DispatcherTimer _statusTimer;
     private IDisposable? _warpModeSubscription;
     private bool _videoRecordingHotkeyActive;
     private bool _isEmulatorFullscreen;
@@ -42,50 +50,118 @@ public partial class MainWindow : Window
     private Control? _iecMonitor;
     private readonly string? _startupFile;
 
-    public MainWindow()
+    /// <summary>Creates the desktop window with its standard host and settings store.</summary>
+    public MainWindow() : this(new Persistence.SessionPersistence(), hostClient: null)
     {
+    }
+
+    /// <summary>2026-11-26: permits TEST-APP-EXCEPTION-001 native lifetime probes with isolated host and storage.</summary>
+    internal MainWindow(Persistence.SessionPersistence persistence, IHostProtocolClient? hostClient,
+        AppExceptionBoundary? exceptionReporter = null, Action<InProcessGrpcHost>? localHostAcquired = null)
+    {
+        _persistence = persistence;
+        _exceptionReporter = exceptionReporter ?? AppExceptionBoundary.Process;
+        _ownedUiTaskToken = _ownedUiTasks.Token;
         InitializeComponent();
         _startupFile = DesktopFileAssociations.TryGetOpenPath(Environment.GetCommandLineArgs());
-
         // Opt-in UI-thread pinning (TR-HOST-AFFINITY-001): VICESHARP_UI_CPU names the
         // logical CPU the Avalonia UI thread runs on, complementing VICESHARP_EMU_CPU
         // for the emulation worker. Unset/invalid -> scheduler-managed as before.
         ViceSharp.Host.Services.ThreadAffinity.TryPinCurrentThreadFromEnvironment("VICESHARP_UI_CPU");
-
         // Show the running build's semantic version in the title bar so a screen capture
         // always identifies which deployed build produced it (removes "did it deploy?" doubt).
         Title = $"ViceSharp {AppSemVer}";
 
-        var hostConnection = CreateHostClient();
+        var hostConnection = hostClient is null ? CreateHostClient() : new HostConnection(hostClient, null);
         _hostClient = hostConnection.Client;
         _localHost = hostConnection.LocalHost;
         _localVideoFrameSource = hostConnection.VideoFrameSource;
-        if (_hostClient is GrpcHostProtocolClient grpcClient)
-            grpcClient.SessionIdChanged += OnHostClientSessionIdChanged;
-        _attachViewModel = new AttachPanelViewModel(_hostClient);
-        _shell = new ShellViewModel(_hostClient, _attachViewModel);
-        DataContext = _attachViewModel;
+        try
+        {
+            if (_localHost is not null)
+                localHostAcquired?.Invoke(_localHost);
+            if (_hostClient is GrpcHostProtocolClient grpcClient)
+                grpcClient.SessionIdChanged += OnHostClientSessionIdChanged;
+            _attachViewModel = new AttachPanelViewModel(_hostClient);
+            _shell = new ShellViewModel(_hostClient, _attachViewModel);
+            DataContext = _attachViewModel;
 
-        // PLAN-ROMM-001 (A2/A3): the desktop RomM library tab. The launcher drives the shell; downloads
-        // land in the per-user cache. Runtime browse/attach against a live server is the [V] E2E step.
+            _attachPanel = CreateAttachPanel();
+            // VideoSurface measures itself to fill available height (and grow width by display
+            // aspect). No Viewbox: a fixed natural size + Uniform Viewbox locked height to ~272px
+            // and left black chrome under NTSC.
+            _video = new VideoSurface();
+            WireDesktopStartup();
+
+            _renderTimer = new DispatcherTimer(
+                TimeSpan.FromSeconds(1.0 / 50.0),
+                DispatcherPriority.Render,
+                OnRenderTick);
+            _renderTimer.Start();
+
+            _statusTimer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(500),
+                DispatcherPriority.Background,
+                OnStatusTick);
+            _statusTimer.Start();
+        }
+        catch (Exception primary)
+        {
+            RollBackStartup(primary);
+            throw;
+        }
+    }
+
+    private AttachPanelView CreateAttachPanel()
+    {
+        // PLAN-ROMM-001 (A2/A3): the launcher drives the shell and downloads to the per-user cache.
         var romMLibrary = new RomMLibraryViewModel(_shell, RomMCacheDirectory());
-
-        _attachPanel = new AttachPanelView(_attachViewModel, romMLibrary)
+        return new AttachPanelView(_attachViewModel, romMLibrary)
         {
             PickFileAsync = PickMediaFileAsync,
             PickKeyboardMapFileAsync = PickKeyboardMapFileAsync,
             PopOutMonitorRequested = OpenMonitorWindow
         };
-        // VideoSurface measures itself to fill available height (and grow width by display
-        // aspect). No Viewbox: a fixed natural size + Uniform Viewbox locked height to ~272px
-        // and left black chrome under NTSC.
-        _video = new VideoSurface();
+    }
+
+    private void WireDesktopStartup()
+    {
+        WireVideoInput();
+        InjectShellHosts();
+        WireContentReflow();
+        Opened += OnWindowOpened;
+        ObserveDesktopTask(InitializeViewModelAsync);
+    }
+
+    private void RollBackStartup(Exception primary)
+    {
+        _exceptionReporter.ReportTerminal("desktop-entry", primary);
+        try
+        {
+            StopDesktopWork();
+        }
+        catch (Exception secondary)
+        {
+            _exceptionReporter.ReportSecondary("desktop-entry", "rollback-failed", secondary);
+        }
+
+        App.FinishShutdown(_exceptionReporter, () => CloseOwnedResourcesAsync(_ownedUiTasks.CancelAsync()),
+            TimeSpan.FromSeconds(5), rollingBackStartup: true);
+    }
+
+    /// <summary>Registers video input and the existing focus callback.</summary>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "MA0147:Avoid async void method for delegate", Justification = "The shell focus callback is an Action and resumes on the UI dispatcher.")]
+    private void WireVideoInput()
+    {
         _video.KeyDown += OnVideoKeyDown;
         _video.KeyUp += OnVideoKeyUp;
         // Autoplay (drop, Library attach+play, Lists attach+play, Run 8) focuses the video surface.
         _shell.FocusEmulator = FocusEmulatorSurface;
         AddHandler(KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel);
+    }
 
+    private void InjectShellHosts()
+    {
         // Inject the live views into the declarative shell's named hosts. The
         // sidebar pane and video content stay code-behind-owned for now; the
         // reusable PeripheralCardView / SidebarView land in S2.
@@ -112,7 +188,10 @@ public partial class MainWindow : Window
             ConfigureVideoDropSurface(_videoHost);
         }
         _contentPanel = this.FindControl<DockPanel>("PART_ContentPanel");
+    }
 
+    private void WireContentReflow()
+    {
         // The sidebar stretches to fill the width the aspect-sized display does not use.
         // Re-flow when the sidebar is collapsed/opened or flipped to the other edge.
         // FIX-XASPECT-002: also re-feed the video surface's display aspect whenever the
@@ -122,7 +201,8 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName is nameof(AttachPanelViewModel.IsPaneOpen)
                 or nameof(AttachPanelViewModel.PanePlacement)
-                or nameof(AttachPanelViewModel.DockSide))
+                or nameof(AttachPanelViewModel.DockSide)
+                or nameof(AttachPanelViewModel.ActiveTab))
             {
                 ApplyContentLayout();
             }
@@ -135,22 +215,6 @@ public partial class MainWindow : Window
         };
         UpdateVideoAspect();
         ApplyContentLayout();
-
-        Opened += OnWindowOpened;
-
-        _ = InitializeViewModelAsync();
-
-        var renderTimer = new DispatcherTimer(
-            TimeSpan.FromSeconds(1.0 / 50.0),
-            DispatcherPriority.Render,
-            async (_, _) => await RefreshFrameAsync().ConfigureAwait(true));
-        renderTimer.Start();
-
-        var statusTimer = new DispatcherTimer(
-            TimeSpan.FromMilliseconds(500),
-            DispatcherPriority.Background,
-            async (_, _) => await UpdateStatusAsync().ConfigureAwait(true));
-        statusTimer.Start();
     }
 
     /// <summary>
@@ -207,7 +271,7 @@ public partial class MainWindow : Window
         // VIC-I is near-square pixels; C64 VIC-II uses classic PAL/NTSC PAR tables.
         var pixelAspect = isVic20 ? 1.0
             : isNtsc ? 0.75
-            : canonicalProfileId == "paln" ? 0.90769231
+            : string.Equals(canonicalProfileId, "paln", StringComparison.Ordinal) ? 0.90769231
             : 0.93650794;
 
         _video.PixelAspect = pixelAspect;
@@ -231,6 +295,12 @@ public partial class MainWindow : Window
         if (_contentPanel is null || _sidebarHost is null || _videoHost is null)
             return;
 
+        var showSettings = !_isEmulatorFullscreen && _attachViewModel.IsPaneOpen
+            && _attachViewModel.ActiveTab == SidebarTab.Settings;
+        _videoHost.IsVisible = !showSettings;
+        if (_iecMonitor is not null)
+            _iecMonitor.IsVisible = !_isEmulatorFullscreen && !showSettings;
+
         if (_isEmulatorFullscreen)
         {
             _sidebarHost.IsVisible = false;
@@ -240,6 +310,13 @@ public partial class MainWindow : Window
             _videoHost.VerticalContentAlignment = VerticalAlignment.Center;
             _video.HorizontalAlignment = HorizontalAlignment.Center;
             _video.VerticalAlignment = VerticalAlignment.Center;
+            return;
+        }
+
+        if (showSettings)
+        {
+            _sidebarHost.IsVisible = true;
+            MoveToEnd(_sidebarHost);
             return;
         }
 
@@ -274,8 +351,8 @@ public partial class MainWindow : Window
             return relevant == KeyModifiers.None;
 
         return (key is Key.Return or Key.Enter)
-            && (relevant & KeyModifiers.Alt) != 0
-            && (relevant & (KeyModifiers.Control | KeyModifiers.Shift)) == 0;
+            && (relevant & KeyModifiers.Alt) != KeyModifiers.None
+            && (relevant & (KeyModifiers.Control | KeyModifiers.Shift)) == KeyModifiers.None;
     }
 
     /// <summary>
@@ -353,9 +430,10 @@ public partial class MainWindow : Window
             children.Move(index, 0);
     }
 
-    private async Task InitializeViewModelAsync()
+    /// <summary>2026-11-26: TR-APP-EXCEPTION-001/observe-on-owner binds initialization to the desktop window.</summary>
+    private async Task InitializeViewModelAsync(CancellationToken cancellationToken)
     {
-        await _attachViewModel.RefreshAsync().ConfigureAwait(true);
+        await _attachViewModel.RefreshAsync(cancellationToken).ConfigureAwait(true);
 
         Persistence.PersistedState persisted;
         try
@@ -373,30 +451,31 @@ public partial class MainWindow : Window
         try
         {
             if (persisted.Settings is not null)
-                await _attachViewModel.ApplyPersistedSettingsAsync(persisted.Settings).ConfigureAwait(true);
+                await _attachViewModel.ApplyPersistedSettingsAsync(persisted.Settings, cancellationToken).ConfigureAwait(true);
             if (persisted.Transient is not null)
-                await _attachViewModel.ApplyPersistedTransientAsync(persisted.Transient).ConfigureAwait(true);
+                await _attachViewModel.ApplyPersistedTransientAsync(persisted.Transient, cancellationToken).ConfigureAwait(true);
         }
-        catch
+        catch (Exception fault) when (!IsUiOwnerCancellation(fault, cancellationToken))
         {
             // Restoring persisted state must never break startup.
         }
 
-        await TryOpenStartupFileAsync().ConfigureAwait(true);
+        await TryOpenStartupFileAsync(cancellationToken).ConfigureAwait(true);
     }
 
     private void OnWindowOpened(object? sender, EventArgs e) => _video.Focus();
 
-    private async Task TryOpenStartupFileAsync()
+    /// <summary>2026-11-26: forward the desktop owner token through startup-file work.</summary>
+    private async Task TryOpenStartupFileAsync(CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_startupFile))
             return;
 
         try
         {
-            await _shell.DropAndStartFileAsync(_startupFile).ConfigureAwait(true);
+            await _shell.DropAndStartFileAsync(_startupFile, cancellationToken).ConfigureAwait(true);
         }
-        catch
+        catch (Exception fault) when (!IsUiOwnerCancellation(fault, cancellationToken))
         {
             // Explorer Open must not crash startup if the image fails to attach.
         }
@@ -421,29 +500,110 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    protected override async void OnClosed(EventArgs e)
+    /// <summary>2026-11-26: stop desktop work and report finalization failures before lifetime exit under
+    /// FR-APP-EXCEPTION-003 log-before-exit and TR-APP-EXCEPTION-003 early-and-terminal.</summary>
+    protected override void OnClosed(EventArgs e)
     {
+        StopDesktopWork();
+
+        ExceptionDispatchInfo? shutdownFailure = null;
+        try
+        {
+            var cancellation = _ownedUiTasks.CancelAsync();
+            App.FinishShutdown(_exceptionReporter, () => CloseOwnedResourcesAsync(cancellation), TimeSpan.FromSeconds(5));
+        }
+        catch (Exception fault)
+        {
+            shutdownFailure = ExceptionDispatchInfo.Capture(fault);
+        }
+
+        try
+        {
+            base.OnClosed(e);
+        }
+        catch (Exception fault)
+        {
+            if (shutdownFailure is null)
+            {
+                _exceptionReporter.ReportTerminal("desktop-shutdown", fault);
+                throw;
+            }
+
+            _exceptionReporter.ReportSecondary("desktop-shutdown", "cleanup-failed", fault);
+        }
+
+        shutdownFailure?.Throw();
+    }
+
+    private void StopDesktopWork()
+    {
+        _renderTimer?.Stop();
+        _statusTimer?.Stop();
         if (_hostClient is GrpcHostProtocolClient grpcClient)
             grpcClient.SessionIdChanged -= OnHostClientSessionIdChanged;
+    }
 
-        if (_hostClient is IDisposable disposableClient)
-            disposableClient.Dispose();
+    /// <summary>
+    /// 2026-11-28: TR-APP-EXCEPTION-002/secondary-faults. Finish cancellation and
+    /// release every window-owned resource while retaining each original fault.
+    /// </summary>
+    private async Task<IReadOnlyList<Exception>> CloseOwnedResourcesAsync(Task cancellation)
+    {
+        var faults = new List<Exception>();
+        try
+        {
+            await cancellation.ConfigureAwait(false);
+        }
+        catch (AggregateException cancellationFaults)
+        {
+            faults.AddRange(cancellationFaults.InnerExceptions);
+        }
+        catch (Exception fault)
+        {
+            faults.Add(fault);
+        }
 
-        _warpModeSubscription?.Dispose();
+        DisposeResource(_ownedUiTasks);
+        DisposeResource(_hostClient as IDisposable);
+        var subscription = _warpModeSubscription;
         _warpModeSubscription = null;
+        DisposeResource(subscription);
+        try
+        {
+            if (_localHost is not null)
+                faults.AddRange(await _localHost.CollectShutdownFaultsAsync().ConfigureAwait(false));
+        }
+        catch (Exception fault)
+        {
+            faults.Add(fault);
+        }
 
-        if (_localHost is not null)
-            await _localHost.DisposeAsync().ConfigureAwait(false);
+        return faults;
 
-        base.OnClosed(e);
+        void DisposeResource(IDisposable? resource)
+        {
+            try
+            {
+                resource?.Dispose();
+            }
+            catch (Exception fault)
+            {
+                faults.Add(fault);
+            }
+        }
     }
 
     /// <summary>PLAN-ROMM-001: the per-user cache directory RomM downloads land in.</summary>
     private static string RomMCacheDirectory() => System.IO.Path.Combine(
-        System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+        DesktopStatePaths.Current.LocalDataDirectory,
         "ViceSharp",
         "romm-cache");
 
+    /// <summary>
+    /// 2026-11-26: preserve the disconnected fallback under FR-APP-EXCEPTION-002 recover-safe.
+    /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume binds video and the
+    /// client before transferring ownership of the published host to the window.
+    /// </summary>
     private static HostConnection CreateHostClient()
     {
         var endpoint = Environment.GetEnvironmentVariable("VICESHARP_HOST_URI");
@@ -453,14 +613,20 @@ public partial class MainWindow : Window
             return new HostConnection(new GrpcHostProtocolClient(uri, sessionId), null);
         }
 
+        var rollbackFailed = false;
         try
         {
-            var localHost = InProcessGrpcHost.StartAsync(provisionDefaultRoms: true).GetAwaiter().GetResult();
-            return new HostConnection(new GrpcHostProtocolClient(localHost.Endpoint), localHost, localHost.VideoFrameSource);
+            return InProcessGrpcHost.StartForDesktopAsync(localHost =>
+            {
+                var video = localHost.VideoFrameSource;
+                return new HostConnection(new GrpcHostProtocolClient(localHost.Endpoint), localHost, video);
+            }, () => rollbackFailed = true).GetAwaiter().GetResult();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!rollbackFailed)
         {
-            return new HostConnection(new DisconnectedHostProtocolClient($"Could not start local emulator host: {ex.Message}"), null);
+            return AppExceptionBoundary.Process.Recover("host-session", ex,
+                () => new HostConnection(new DisconnectedHostProtocolClient($"Could not start local emulator host: {ex.Message}"), null),
+                static connection => connection.Client is DisconnectedHostProtocolClient);
         }
     }
 
@@ -486,31 +652,31 @@ public partial class MainWindow : Window
         => ToggleEmulatorFullscreen();
 
     private void OnMenuPause(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.PauseAsync().AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.PauseAsync(ct).AsTask(), ct));
 
     private void OnMenuResume(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.ResumeAsync().AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.ResumeAsync(ct).AsTask(), ct));
 
     private void OnStepCycle(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.StepCycleAsync(1).AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.StepCycleAsync(1, ct).AsTask(), ct));
 
     private void OnStepFrame(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.StepFrameAsync(1).AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.StepFrameAsync(1, ct).AsTask(), ct));
 
     private void OnRewindCycle(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.RewindCycleAsync(1).AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.RewindCycleAsync(1, ct).AsTask(), ct));
 
     private void OnRewindFrame(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.RewindFrameAsync(1).AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.RewindFrameAsync(1, ct).AsTask(), ct));
 
     private void OnMenuColdReset(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.ColdResetAsync().AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.ColdResetAsync(ct).AsTask(), ct));
 
     private void OnMenuWarmReset(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.WarmResetAsync().AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.WarmResetAsync(ct).AsTask(), ct));
 
     private void OnRunDrive8(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RunCommandAsync(() => _shell.AutostartDrive8Async().AsTask());
+        => ObserveDesktopTask(ct => RunCommandAsync(() => _shell.AutostartDrive8Async(ct).AsTask(), ct));
 
     /// <summary>Focus the emulator display so autoplay leaves keyboard/gamepad on the machine.</summary>
     private void FocusEmulatorSurface()
@@ -524,10 +690,10 @@ public partial class MainWindow : Window
     }
 
     private void OnMenuToggleWarp(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.ToggleWarpAsync();
+        => ObserveDesktopTask(_shell.ToggleWarpAsync);
 
     private void OnMenuSwapJoysticks(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.SwapJoysticksAsync();
+        => ObserveDesktopTask(_shell.SwapJoysticksAsync);
 
     private async void OnMenuSaveScreenshot(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -545,7 +711,7 @@ public partial class MainWindow : Window
                 new FilePickerFileType("PNG image") { Patterns = ["*.png"] },
                 new FilePickerFileType("BMP image") { Patterns = ["*.bmp"] }
             ]
-        });
+        }).ConfigureAwait(true);
 
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
@@ -586,7 +752,7 @@ public partial class MainWindow : Window
             SuggestedFileName = "vicesharp",
             DefaultExtension = "wav",
             FileTypeChoices = [new FilePickerFileType("WAV audio") { Patterns = ["*.wav"] }]
-        });
+        }).ConfigureAwait(true);
 
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
@@ -638,7 +804,7 @@ public partial class MainWindow : Window
                 new FilePickerFileType("Matroska video") { Patterns = ["*.mkv"] },
                 new FilePickerFileType("AVI video") { Patterns = ["*.avi"] }
             ]
-        });
+        }).ConfigureAwait(true);
 
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
@@ -664,19 +830,20 @@ public partial class MainWindow : Window
     }
 
     private void OnMenuRecordVideoBmpAll(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RecordBmpSequenceAsync(uniqueFrames: false);
+        => ObserveDesktopTask(ct => RecordBmpSequenceAsync(uniqueFrames: false, ct));
 
     private void OnMenuRecordVideoBmpUnique(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = RecordBmpSequenceAsync(uniqueFrames: true);
+        => ObserveDesktopTask(ct => RecordBmpSequenceAsync(uniqueFrames: true, ct));
 
-    private async global::System.Threading.Tasks.Task RecordBmpSequenceAsync(bool uniqueFrames)
+    /// <summary>2026-11-26: use the desktop owner's cancellation for recording commands and picker results.</summary>
+    private async Task RecordBmpSequenceAsync(bool uniqueFrames, CancellationToken cancellationToken)
     {
         // Toggle: stop an active recording, otherwise pick an output folder and
         // start a numbered-BMP frame sequence. "unique" deduplicates consecutive
         // identical frames; "all" writes one BMP per emulated frame.
         if (_shell.IsRecordingVideo)
         {
-            await StopRecordingAsync(_shell.StopVideoRecordingAsync()).ConfigureAwait(true);
+            await StopRecordingAsync(_shell.StopVideoRecordingAsync(cancellationToken), cancellationToken).ConfigureAwait(true);
             return;
         }
 
@@ -690,24 +857,25 @@ public partial class MainWindow : Window
                 ? "Choose output folder (unique BMP frames)"
                 : "Choose output folder (all BMP frames)",
             AllowMultiple = false
-        });
+        }).ConfigureAwait(true);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var dir = folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
         if (string.IsNullOrWhiteSpace(dir))
             return;
 
-        var options = new global::System.Collections.Generic.Dictionary<string, string>
+        var options = new global::System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["frames"] = uniqueFrames ? "unique" : "all",
         };
 
         try
         {
-            var status = await _shell.StartVideoRecordingAsync(dir, "bmpseq", options).ConfigureAwait(true);
+            var status = await _shell.StartVideoRecordingAsync(dir, "bmpseq", options, cancellationToken).ConfigureAwait(true);
             if (!status.IsSuccess)
                 ApplyStatus(null, status);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!IsUiOwnerCancellation(ex, cancellationToken))
         {
             ApplyStatus(null, Protocol.RpcStatus.Unavailable(ex.Message));
         }
@@ -715,7 +883,8 @@ public partial class MainWindow : Window
         RefreshRecordingIndicator();
     }
 
-    private async global::System.Threading.Tasks.Task StopRecordingAsync(ValueTask<Protocol.RpcStatus> stopOperation)
+    /// <summary>2026-11-26: a canceled recording command does not update a closed window.</summary>
+    private async Task StopRecordingAsync(ValueTask<Protocol.RpcStatus> stopOperation, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -723,7 +892,7 @@ public partial class MainWindow : Window
             if (!status.IsSuccess)
                 ApplyStatus(null, status);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!IsUiOwnerCancellation(ex, cancellationToken))
         {
             ApplyStatus(null, Protocol.RpcStatus.Unavailable(ex.Message));
         }
@@ -731,7 +900,8 @@ public partial class MainWindow : Window
         {
             // Whatever the outcome, reflect the live recording state on the toolbar
             // Stop button (covers every stop path: MP4, BMP sequence, and sound).
-            RefreshRecordingIndicator();
+            if (!cancellationToken.IsCancellationRequested)
+                RefreshRecordingIndicator();
         }
     }
 
@@ -774,12 +944,17 @@ public partial class MainWindow : Window
         return await topLevel.StorageProvider.OpenFolderPickerAsync(options).ConfigureAwait(true);
     }
 
+    /// <summary>Register the existing drag-over and drop event handlers.</summary>
+    /// <remarks>2026-12-12, TR-MVVM-001/ac-3: retain Avalonia's existing void routed-event subscription and async drop-handler behavior.</remarks>
+    /// <param name="control">Original video drop surface receiving both handlers.</param>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "MA0147:Avoid async void method for delegate", Justification = "The existing Avalonia routed Drop event requires a void handler. Preserve its UI context, exception behavior, and event ordering without changing the routed-event contract.")]
     private void ConfigureVideoDropSurface(Control control)
     {
         DragDrop.SetAllowDrop(control, true);
         control.AddHandler(DragDrop.DragOverEvent, OnVideoHostDragOver);
         control.AddHandler(DragDrop.DropEvent, OnVideoHostDrop);
     }
+
 
     private static string? GetDroppedLocalFilePath(DragEventArgs e)
     {
@@ -849,10 +1024,10 @@ public partial class MainWindow : Window
         => _shell.ToggleTrueDrive(Protocol.MediaSlot.Drive9);
 
     private void OnMenuAttachDrive9(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.AttachAsync(Protocol.MediaSlot.Drive9);
+        => ObserveDesktopTask(ct => _shell.AttachAsync(Protocol.MediaSlot.Drive9, ct));
 
     private void OnMenuDetachDrive9(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.DetachAsync(Protocol.MediaSlot.Drive9);
+        => ObserveDesktopTask(ct => _shell.DetachAsync(Protocol.MediaSlot.Drive9, ct));
 
     private void OnMenuShowSettings(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         => _shell.ShowSettings();
@@ -920,19 +1095,40 @@ public partial class MainWindow : Window
             }
         });
         closeButton.Click += (_, _) => about.Close();
-        about.ShowDialog(this);
+        _ = about.ShowDialog(this);
     }
 
     private void OnMenuSmartAttach(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.AttachAsync(Protocol.MediaSlot.Drive8);
+        => ObserveDesktopTask(ct => _shell.AttachAsync(Protocol.MediaSlot.Drive8, ct));
 
     private void OnMenuAttachDrive8(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.AttachAsync(Protocol.MediaSlot.Drive8);
+        => ObserveDesktopTask(ct => _shell.AttachAsync(Protocol.MediaSlot.Drive8, ct));
 
     private void OnMenuDetachDrive8(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = _shell.DetachAsync(Protocol.MediaSlot.Drive8);
+        => ObserveDesktopTask(ct => _shell.DetachAsync(Protocol.MediaSlot.Drive8, ct));
 
-    private async Task RunCommandAsync(Func<Task<Protocol.EmulatorCommandResponse>> action)
+    /// <summary>2026-11-26: await a desktop UI callback through its owning window.</summary>
+    private async void ObserveDesktopTask(Func<CancellationToken, Task> operation) =>
+        await RunOwnedDesktopTaskAsync(operation).ConfigureAwait(true);
+
+    /// <summary>
+    /// 2026-11-26: TR-APP-EXCEPTION-001/observe-on-owner. Propagate the window token
+    /// to the client.
+    /// 2026-11-28: TR-APP-EXCEPTION-001/observe-on-owner preserves received
+    /// server cancellation as a fault, including after the window closes.
+    /// </summary>
+    internal Task RunOwnedDesktopTaskAsync(Func<CancellationToken, Task> operation) =>
+        _exceptionReporter.ObserveCallbackAsync("desktop-owned-async", operation, _ownedUiTaskToken);
+
+    /// <summary>
+    /// 2026-11-26: distinguish this window's cancellation from escaping non-owner faults.
+    /// 2026-11-28: TEST-APP-EXCEPTION-001/success-and-cancel requires the exact owner token.
+    /// </summary>
+    private static bool IsUiOwnerCancellation(Exception fault, CancellationToken token) =>
+        token.IsCancellationRequested && fault is OperationCanceledException canceled && canceled.CancellationToken == token;
+
+    /// <summary>2026-11-26: report failed shell actions and return owner cancellation to the callback boundary.</summary>
+    private async Task RunCommandAsync(Func<Task<Protocol.EmulatorCommandResponse>> action, CancellationToken cancellationToken)
     {
         try
         {
@@ -940,14 +1136,25 @@ public partial class MainWindow : Window
             ApplyStatus(response.EmulatorStatus, response.Status);
             _video.Focus();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!IsUiOwnerCancellation(ex, cancellationToken))
         {
+            _exceptionReporter.ReportStopped("desktop-command", ex);
             ApplyStatus(null, Protocol.RpcStatus.Unavailable(ex.Message));
         }
     }
 
+    private void OnRenderTick(object? sender, EventArgs e) => ObserveDesktopPoll(RefreshFrameAsync());
+
+    private void OnStatusTick(object? sender, EventArgs e) => ObserveDesktopPoll(UpdateStatusAsync());
+
+    // Polls use the window token and report terminal faults before they escape to the UI dispatcher.
+    private static async void ObserveDesktopPoll(Task poll) => await poll.ConfigureAwait(true);
+
     private async Task RefreshFrameAsync()
     {
+        if (_ownedUiTaskToken.IsCancellationRequested)
+            return;
+
         try
         {
             // In-process: zero-allocation, lock-free copy of the emulation thread's
@@ -958,7 +1165,8 @@ public partial class MainWindow : Window
                 var sessionId = _hostClient.SessionId;
                 if (string.IsNullOrWhiteSpace(sessionId))
                 {
-                    await _hostClient.ListMediaAsync().ConfigureAwait(true);
+                    await ReadDesktopPollAsync(_hostClient.ListMediaAsync).ConfigureAwait(true);
+                    _ownedUiTaskToken.ThrowIfCancellationRequested();
                     sessionId = _hostClient.SessionId;
                 }
 
@@ -970,27 +1178,69 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var frame = await _hostClient.GetFrameAsync().ConfigureAwait(true);
-            if (frame.Status.IsSuccess)
+            var requestedSessionId = _hostClient.SessionId;
+            var frame = await ReadDesktopPollAsync(_hostClient.GetFrameAsync).ConfigureAwait(true);
+            _ownedUiTaskToken.ThrowIfCancellationRequested();
+            if (frame?.Status.IsSuccess == true
+                && (string.IsNullOrWhiteSpace(requestedSessionId)
+                    || StringComparer.Ordinal.Equals(requestedSessionId, _hostClient.SessionId)))
+            {
                 _video.SetFrame(frame.Frame);
+            }
         }
-        catch
+        catch (Exception fault) when (IsUiOwnerCancellation(fault, _ownedUiTaskToken))
         {
-            // Host connectivity failures are reflected by the attach/status panel.
+        }
+        catch (Exception fault)
+        {
+            _exceptionReporter.ReportTerminal("desktop-render-tick", fault);
+            throw;
         }
     }
 
     private async Task UpdateStatusAsync()
     {
+        if (_ownedUiTaskToken.IsCancellationRequested)
+            return;
+
         try
         {
-            var response = await _hostClient.GetStatusAsync().ConfigureAwait(true);
+            var response = await ReadDesktopPollAsync(_hostClient.GetStatusAsync).ConfigureAwait(true);
+            _ownedUiTaskToken.ThrowIfCancellationRequested();
+            if (response is null)
+                return;
+
+            if (response.Status.IsSuccess && response.EmulatorStatus is { } status
+                && !string.IsNullOrWhiteSpace(status.SessionId)
+                && !StringComparer.Ordinal.Equals(status.SessionId, _hostClient.SessionId))
+            {
+                return;
+            }
+
             ApplyStatus(response.EmulatorStatus, response.Status);
             _localHost?.DiagnosticsState.MarkStatusUpdated();
         }
-        catch
+        catch (Exception fault) when (IsUiOwnerCancellation(fault, _ownedUiTaskToken))
         {
-            // The attach panel already shows connectivity problems.
+        }
+        catch (Exception fault)
+        {
+            _exceptionReporter.ReportTerminal("desktop-status-tick", fault);
+            throw;
+        }
+    }
+
+    /// <summary>Only transport unavailability in the RPC itself is an expected missed poll.</summary>
+    private async ValueTask<T?> ReadDesktopPollAsync<T>(Func<CancellationToken, ValueTask<T>> read) where T : class
+    {
+        try
+        {
+            return await read(_ownedUiTaskToken).ConfigureAwait(true);
+        }
+        catch (global::Grpc.Core.RpcException fault) when (fault.StatusCode is global::Grpc.Core.StatusCode.Unavailable
+            or global::Grpc.Core.StatusCode.DeadlineExceeded)
+        {
+            return null;
         }
     }
 
@@ -1004,32 +1254,43 @@ public partial class MainWindow : Window
 
     private async void OnHostClientSessionIdChanged(object? sender, string sessionId)
     {
-        try
-        {
-            await UpdateDiagnosticsSessionAsync(sessionId).ConfigureAwait(true);
-        }
-        catch
-        {
-            // Diagnostics metadata must not destabilize the UI.
-        }
+        if (_localHost is { } host && !string.IsNullOrWhiteSpace(sessionId))
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                UpdateDiagnosticsSessionAsync(sessionId, host.UpdateCurrentSessionAsync, host.SubscribeWarpMode))
+                .ConfigureAwait(false);
     }
 
-    private async Task UpdateDiagnosticsSessionAsync(string sessionId)
-    {
-        if (_localHost is null || string.IsNullOrWhiteSpace(sessionId))
-            return;
+    /// <summary>TR-APP-EXCEPTION-001/observe-on-owner keeps publication and subscription within the window lifetime.</summary>
+    internal Task UpdateDiagnosticsSessionAsync(string sessionId, Func<string, CancellationToken, ValueTask> publish,
+        Func<string, Action<WarpModeEvent>, IDisposable?> subscribe) =>
+        _exceptionReporter.ObserveCallbackAsync("desktop-session-changed", async token =>
+        {
+            if (!StringComparer.Ordinal.Equals(_hostClient.SessionId, sessionId))
+                return;
 
-        _warpModeSubscription?.Dispose();
-        _warpModeSubscription = null;
-        _statusBarViewModel.ResetWarpModeEvent();
-        await _localHost.UpdateCurrentSessionAsync(sessionId).ConfigureAwait(true);
-        _warpModeSubscription = _localHost.SubscribeWarpMode(sessionId, OnWarpModePublished);
-    }
+            await publish(sessionId, token).ConfigureAwait(true);
+            token.ThrowIfCancellationRequested();
+            if (!StringComparer.Ordinal.Equals(_hostClient.SessionId, sessionId))
+                return;
+
+            var previous = _warpModeSubscription;
+            _warpModeSubscription = null;
+            previous?.Dispose();
+            _statusBarViewModel.ResetWarpModeEvent();
+            var subscription = subscribe(sessionId, OnWarpModePublished);
+            if (token.IsCancellationRequested)
+                subscription?.Dispose();
+            else
+                _warpModeSubscription = subscription;
+        }, _ownedUiTaskToken);
 
     private void OnWarpModePublished(WarpModeEvent warpMode)
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (_ownedUiTaskToken.IsCancellationRequested)
+                return;
+
             _statusBarViewModel.ApplyWarpMode(warpMode);
             _attachViewModel.ApplyWarpMode(warpMode);
         });
@@ -1093,7 +1354,7 @@ public partial class MainWindow : Window
         const KeyModifiers required = KeyModifiers.Control | KeyModifiers.Shift;
         return e.Key == Key.R
             && (e.KeyModifiers & required) == required
-            && (e.KeyModifiers & KeyModifiers.Alt) == 0;
+            && (e.KeyModifiers & KeyModifiers.Alt) == KeyModifiers.None;
     }
 
     private async void OnVideoKeyUp(object? sender, KeyEventArgs e)
@@ -1149,10 +1410,10 @@ public partial class MainWindow : Window
 
     private static string? ToHostKeyName(KeyEventArgs e)
     {
-        if ((e.KeyModifiers & KeyModifiers.Alt) != 0 && e.Key == Key.F4)
+        if ((e.KeyModifiers & KeyModifiers.Alt) != KeyModifiers.None && e.Key == Key.F4)
             return null;
 
-        var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        var shift = (e.KeyModifiers & KeyModifiers.Shift) != KeyModifiers.None;
         return e.Key switch
         {
             Key.None => null,
@@ -1196,7 +1457,7 @@ public partial class MainWindow : Window
             AllowMultiple = false,
             FileTypeFilter = fileTypes,
             Title = $"Attach {slot.Title}"
-        });
+        }).ConfigureAwait(true);
 
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }
@@ -1218,7 +1479,7 @@ public partial class MainWindow : Window
                 }
             ],
             Title = "Select VICE keyboard map"
-        });
+        }).ConfigureAwait(true);
 
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }

@@ -24,7 +24,7 @@ using Xunit;
 public sealed class InProcessGrpcHostTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: The Avalonia shell calls
     /// <see cref="InProcessGrpcHost.StartAsync"/> at app startup and
     /// expects to receive a fully-bound listening endpoint without having
@@ -47,7 +47,7 @@ public sealed class InProcessGrpcHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: The Avalonia UI resolves
     /// <see cref="ILocalVideoFrameSource"/> directly off the host (the
     /// fast-path that bypasses the gRPC wire for local frame polling).
@@ -66,7 +66,7 @@ public sealed class InProcessGrpcHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: A gRPC client connects to the host endpoint and issues
     /// a CreateSession call. The host must accept the connection and
     /// return a populated session id, proving the entire pipeline
@@ -94,7 +94,7 @@ public sealed class InProcessGrpcHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: Two independent hosts (e.g. one foreground UI process
     /// already running and a second instance spinning up alongside it,
     /// or a test fixture running multiple parallel hosts) must each
@@ -114,7 +114,7 @@ public sealed class InProcessGrpcHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: A UI restart (settings change, profile switch) tears
     /// down the host and immediately starts a fresh one. The factory
     /// must support this pattern: there is no shared static state that
@@ -145,7 +145,7 @@ public sealed class InProcessGrpcHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: After the UI disposes the host (app shutdown), any
     /// late gRPC client that still holds the endpoint must fail to
     /// reach the listener. Leaking a stale port to a new client is a
@@ -156,6 +156,7 @@ public sealed class InProcessGrpcHostTests
     /// <see cref="RpcException"/> (transport failure) rather than
     /// silently succeeding.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task DisposeAsync_RefusesNewGrpcConnectionsAfterTeardown()
     {
@@ -171,11 +172,11 @@ public sealed class InProcessGrpcHostTests
         await Assert.ThrowsAsync<RpcException>(async () =>
             await client.CreateSessionAsync(
                 new GrpcContracts.CreateEmulatorSessionRequest(),
-                cancellationToken: TestContext.Current.CancellationToken));
+                cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: The Avalonia bootstrap pipeline passes a cancellation
     /// token through to <see cref="InProcessGrpcHost.StartAsync"/>; if
     /// the UI is closed before startup completes (rapid app exit) the
@@ -185,6 +186,7 @@ public sealed class InProcessGrpcHostTests
     /// throws <see cref="OperationCanceledException"/> before the host
     /// is published.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task StartAsync_PreCancelledTokenAbortsStartup()
     {
@@ -193,12 +195,15 @@ public sealed class InProcessGrpcHostTests
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
-            await using var host = await InProcessGrpcHost.StartAsync(cts.Token);
-        });
+            var host = await InProcessGrpcHost.StartAsync(cts.Token).ConfigureAwait(true);
+            await using (host.ConfigureAwait(true))
+            {
+            }
+        }).ConfigureAwait(true);
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: A single host endpoint should accept concurrent gRPC
     /// channels (one per UI panel, e.g. the video panel and the
     /// monitor panel each open their own client). The host must not
@@ -208,6 +213,7 @@ public sealed class InProcessGrpcHostTests
     /// host endpoint and each receive an Ok status with a distinct
     /// session id.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task StartAsync_AcceptsMultipleConcurrentClients()
     {
@@ -227,11 +233,11 @@ public sealed class InProcessGrpcHostTests
 
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, responseA.Status.Code);
         Assert.Equal(GrpcContracts.RpcStatusCode.Ok, responseB.Status.Code);
-        Assert.NotEqual(responseA.SessionId, responseB.SessionId);
+        Assert.NotEqual(responseA.SessionId, responseB.SessionId, StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 InProcessGrpcHost).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 InProcessGrpcHost).
     /// Use case: The Avalonia UI accesses
     /// <see cref="InProcessGrpcHost.VideoFrameSource"/> repeatedly (the
     /// frame-display loop). The accessor must be a stable singleton

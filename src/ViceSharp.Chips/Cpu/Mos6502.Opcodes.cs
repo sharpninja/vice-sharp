@@ -40,8 +40,10 @@ partial class Mos6502
 
     /// <summary>
     /// Executes a complete opcode through the instruction-at-a-time path.
-    /// 2026-11-23, FR-CPU-001 ac-01 and D6/R18: preserve the opcode
+    /// 2026-11-23, FR-MOS6510-ISA-001 ac-01 and D6/R18: preserve the opcode
     /// address across fetch for VICE's branch displacement base.
+    /// 2026-11-27, FR-MOS6510-OP-JSR-ABS-001 ac-execute-instruction-late-high.
+    /// The direct JSR path preserves the mapped operand and stack ordering of pinned VICE.
     /// </summary>
     /// <returns>The opcode's base cycle count.</returns>
     public int ExecuteInstruction()
@@ -57,7 +59,7 @@ partial class Mos6502
     }
 
     private partial int GetCycleCount(byte opcode) => OpCycleCounts[opcode];
-    
+
     private partial AddressingMode GetAddressingMode(byte opcode)
     {
         // Addressing mode lookup table implementation
@@ -90,7 +92,7 @@ partial class Mos6502
     private partial bool ExecuteAddressing(AddressingMode mode)
     {
         bool pageCrossed = false;
-        
+
         switch (mode)
         {
             case AddressingMode.Immediate:
@@ -144,8 +146,11 @@ partial class Mos6502
         return (opcode & 0x0F) is 0x19 or 0x1D or 0x1E or 0x39 or 0x3D or 0x3E or 0x59 or 0x5D or 0x5E or 0x79 or 0x7D or 0x7E or 0xB1 or 0xB9 or 0xBD or 0xD1 or 0xD9 or 0xDD or 0xF1 or 0xF9 or 0xFD;
     }
 
+    /// <remarks>2026-12-12, FR-MOS6510-ISA-001: The full byte/alias decoder is the source-audit boundary for pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075 6510core.c instruction macros. JSR stack-alias and late-high reads, register updates and mapped side effects stay in one opcode dispatch; style-only case partitioning obscures this contract.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, FR-MOS6510-ISA-001: The full byte/alias decoder is the source-audit boundary for pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075 6510core.c instruction macros. JSR stack-alias and late-high reads, register updates and mapped side effects stay in one opcode dispatch; style-only case partitioning obscures this contract.")]
     private partial void ExecuteOpcode(byte opcode)
     {
+        byte value;
         switch (opcode)
         {
             // LDA - Load Accumulator
@@ -223,13 +228,17 @@ partial class Mos6502
 
             // JSR - Jump to Subroutine
             case 0x20:
-                var jsrSource = (ushort)(PC - 1);
-                ushort addr = Absolute();
-                var returnPc = PC;
-                PushWord((ushort)(PC - 1));
-                PC = addr;
-                PublishControlTransfer(jsrSource, addr, returnPc, opcode);
+            {
+                ushort jsrSource = unchecked((ushort)(PC - 1));
+                byte targetLow = Fetch();
+                ushort highAddress = PC;
+                ReadStackDummy();
+                PushWord(highAddress);
+                ushort target = ReadJsrTarget(highAddress, targetLow);
+                PC = target;
+                PublishControlTransfer(jsrSource, target, unchecked((ushort)(highAddress + 1)), opcode);
                 break;
+            }
 
             // STA - Store Accumulator
             case 0x85: _bus.Write(ZeroPage(), A); break;
@@ -324,18 +333,8 @@ partial class Mos6502
             case 0x28: P = (byte)(Pop() | 0x20); break;
 
             // BIT - Bit Test
-            case 0x24:
-                byte value = _bus.Read(ZeroPage());
-                P &= 0x3D;
-                P |= (byte)(value & 0xC0);
-                if ((A & value) == 0) P |= 0x02;
-                break;
-            case 0x2C:
-                value = _bus.Read(Absolute());
-                P &= 0x3D;
-                P |= (byte)(value & 0xC0);
-                if ((A & value) == 0) P |= 0x02;
-                break;
+            case 0x24: TestBits(_bus.Read(ZeroPage())); break;
+            case 0x2C: TestBits(_bus.Read(Absolute())); break;
 
             // NOP undocumented variants
             case 0x1A:
@@ -437,34 +436,34 @@ partial class Mos6502
             case 0xF0: BranchRelative((P & 0x02) != 0); break; // BEQ
 
             // Logical AND
-            case 0x29: A &= _bus.Read(Immediate()); UpdateNZ(A); break;
-            case 0x25: A &= _bus.Read(ZeroPage()); UpdateNZ(A); break;
-            case 0x35: A &= _bus.Read(ZeroPageX()); UpdateNZ(A); break;
-            case 0x2D: A &= _bus.Read(Absolute()); UpdateNZ(A); break;
-            case 0x3D: A &= _bus.Read(AbsoluteX()); UpdateNZ(A); break;
-            case 0x39: A &= _bus.Read(AbsoluteY()); UpdateNZ(A); break;
-            case 0x21: A &= _bus.Read(IndirectX()); UpdateNZ(A); break;
-            case 0x31: A &= _bus.Read(IndirectY()); UpdateNZ(A); break;
+            case 0x29: ApplyAccumulatorLogic(opcode, A, _bus.Read(Immediate())); break;
+            case 0x25: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPage())); break;
+            case 0x35: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPageX())); break;
+            case 0x2D: ApplyAccumulatorLogic(opcode, A, _bus.Read(Absolute())); break;
+            case 0x3D: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteX())); break;
+            case 0x39: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteY())); break;
+            case 0x21: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectX())); break;
+            case 0x31: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectY())); break;
 
             // Logical OR
-            case 0x09: A |= _bus.Read(Immediate()); UpdateNZ(A); break;
-            case 0x05: A |= _bus.Read(ZeroPage()); UpdateNZ(A); break;
-            case 0x15: A |= _bus.Read(ZeroPageX()); UpdateNZ(A); break;
-            case 0x0D: A |= _bus.Read(Absolute()); UpdateNZ(A); break;
-            case 0x1D: A |= _bus.Read(AbsoluteX()); UpdateNZ(A); break;
-            case 0x19: A |= _bus.Read(AbsoluteY()); UpdateNZ(A); break;
-            case 0x01: A |= _bus.Read(IndirectX()); UpdateNZ(A); break;
-            case 0x11: A |= _bus.Read(IndirectY()); UpdateNZ(A); break;
+            case 0x09: ApplyAccumulatorLogic(opcode, A, _bus.Read(Immediate())); break;
+            case 0x05: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPage())); break;
+            case 0x15: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPageX())); break;
+            case 0x0D: ApplyAccumulatorLogic(opcode, A, _bus.Read(Absolute())); break;
+            case 0x1D: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteX())); break;
+            case 0x19: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteY())); break;
+            case 0x01: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectX())); break;
+            case 0x11: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectY())); break;
 
             // Logical Exclusive OR
-            case 0x49: A ^= _bus.Read(Immediate()); UpdateNZ(A); break;
-            case 0x45: A ^= _bus.Read(ZeroPage()); UpdateNZ(A); break;
-            case 0x55: A ^= _bus.Read(ZeroPageX()); UpdateNZ(A); break;
-            case 0x4D: A ^= _bus.Read(Absolute()); UpdateNZ(A); break;
-            case 0x5D: A ^= _bus.Read(AbsoluteX()); UpdateNZ(A); break;
-            case 0x59: A ^= _bus.Read(AbsoluteY()); UpdateNZ(A); break;
-            case 0x41: A ^= _bus.Read(IndirectX()); UpdateNZ(A); break;
-            case 0x51: A ^= _bus.Read(IndirectY()); UpdateNZ(A); break;
+            case 0x49: ApplyAccumulatorLogic(opcode, A, _bus.Read(Immediate())); break;
+            case 0x45: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPage())); break;
+            case 0x55: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPageX())); break;
+            case 0x4D: ApplyAccumulatorLogic(opcode, A, _bus.Read(Absolute())); break;
+            case 0x5D: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteX())); break;
+            case 0x59: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteY())); break;
+            case 0x41: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectX())); break;
+            case 0x51: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectY())); break;
 
             // Arithmetic Shift Left
             case 0x0A: A = ASL(A); break;
@@ -565,7 +564,7 @@ partial class Mos6502
             // KIL (CPU freeze)
             case 0x02: case 0x12: case 0x22: case 0x32: case 0x42: case 0x52: case 0x62: case 0x72:
             case 0x92: case 0xB2: case 0xD2: case 0xF2: break;
-            
+
             // LAX (load A and X)
             case 0xAB: A = X = _bus.Read(Immediate()); UpdateNZ(A); break;
             case 0xA7: A = X = _bus.Read(ZeroPage()); UpdateNZ(A); break;
@@ -574,13 +573,13 @@ partial class Mos6502
             case 0xBF: A = X = _bus.Read(AbsoluteY()); UpdateNZ(A); break;
             case 0xA3: A = X = _bus.Read(IndirectX()); UpdateNZ(A); break;
             case 0xB3: A = X = _bus.Read(IndirectY()); UpdateNZ(A); break;
-            
+
             // SAX (store A AND X)
             case 0x87: _bus.Write(ZeroPage(), (byte)(A & X)); break;
             case 0x97: _bus.Write(ZeroPageY(), (byte)(A & X)); break;
             case 0x8F: _bus.Write(Absolute(), (byte)(A & X)); break;
             case 0x83: _bus.Write(IndirectX(), (byte)(A & X)); break;
-            
+
             default:
                 // Unimplemented opcode - read to consume cycle
                 break;
@@ -609,6 +608,13 @@ partial class Mos6502
         _bus.Write((ushort)(0x0100 + S--), value);
     }
 
+    /// <summary>
+    /// 2026-11-27, FR-MOS6510-OP-JSR-ABS-001 ac-execute-instruction-late-high
+    /// and TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-stack-sequence.
+    /// Issue a mapped read at the current page-one stack address without advancing S.
+    /// </summary>
+    private void ReadStackDummy() => Read((ushort)(0x0100 | S));
+
     private byte Pop()
     {
         return _bus.Read((ushort)(0x0100 + ++S));
@@ -629,7 +635,15 @@ partial class Mos6502
 
     private void Compare(byte register, ushort address)
     {
-        byte value = _bus.Read(address);
+        CompareValue(register, _bus.Read(address));
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-ISA-001 and TR-CYCLE-001 ac-04. Apply VICE CP
+    /// flags to the value already read at the operand's scheduled clock.
+    /// </summary>
+    private void CompareValue(byte register, byte value)
+    {
         ushort result = (ushort)(register - value);
 
         if (register >= value)
@@ -638,6 +652,15 @@ partial class Mos6502
             P &= 0xFE;
 
         UpdateNZ((byte)result);
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-OP-BIT-ZP-001 and FR-MOS6510-OP-BIT-ABS-001 ac-bit-flags.
+    /// Take N and V from the observed byte and Z from the masked A value.
+    /// </summary>
+    private void TestBits(byte value)
+    {
+        P = (byte)((P & 0x3D) | (value & 0xC0) | ((A & value) == 0 ? 2 : 0));
     }
 
     private void BranchRelative(bool shouldBranch)
@@ -705,45 +728,109 @@ partial class Mos6502
         return value;
     }
 
-    private void ADC(byte value)
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-OP-ARR-IMM-001 ac-rotate/ac-binary/ac-decimal.
+    /// N/Z use the raw rotate. Decimal correction uses the masked
+    /// byte and changes only the result and decimal carry.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-immediate-so.
+    /// Share ARR arithmetic between the staged C64 and drive CPU.
+    /// </summary>
+    private void ApplyArr(byte value)
     {
-        int carry = (P & 0x01);
-        int result = A + value + carry;
-
-        // Overflow flag
-        if (((A ^ result) & (value ^ result) & 0x80) != 0)
-            P |= 0x40;
+        var masked = A & value;
+        var rotated = (masked | ((P & 1) << 8)) >> 1;
+        var result = rotated;
+        bool carry;
+        bool overflow;
+        if ((P & 0x08) == 0)
+        {
+            carry = (rotated & 0x40) != 0;
+            overflow = ((rotated ^ (rotated << 1)) & 0x40) != 0;
+        }
         else
-            P &= 0xBF;
-
-        // Carry flag
-        if (result > 0xFF)
-            P |= 0x01;
-        else
-            P &= 0xFE;
-
+        {
+            overflow = ((rotated ^ masked) & 0x40) != 0;
+            if ((masked & 0x0F) + (masked & 1) > 5)
+                result = (result & 0xF0) | ((result + 6) & 0x0F);
+            carry = (masked & 0xF0) + (masked & 0x10) > 0x50;
+            if (carry)
+                result = (result & 0x0F) | ((result + 0x60) & 0xF0);
+        }
+        P = (byte)((P & 0x3C) | (rotated & 0x80) | (rotated == 0 ? 2 : 0) |
+            (overflow ? 0x40 : 0) | (carry ? 1 : 0));
         A = (byte)result;
-        UpdateNZ(A);
     }
 
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-ISA-001 ac-03. Follow pinned VICE NMOS ADC.
+    /// Decimal Z comes from the binary sum. Decimal N and V come from
+    /// the intermediate sum before high correction. The adjusted result sets C.
+    /// </summary>
+    private void ADC(byte value)
+    {
+        var carry = P & 0x01;
+        var binary = A + value + carry;
+        var intermediate = binary;
+        var result = binary;
+        if ((P & 0x08) != 0)
+        {
+            var low = (A & 0x0F) + (value & 0x0F) + carry;
+            if (low > 9)
+                low += 6;
+            intermediate = (A & 0xF0) + (value & 0xF0) + (low & 0x0F);
+            if (low > 0x0F)
+                intermediate += 0x10;
+            result = intermediate;
+            if ((result & 0x1F0) > 0x90)
+                result += 0x60;
+        }
+
+        var overflow = ((A ^ intermediate) & (value ^ intermediate) & 0x80) != 0;
+        P = (byte)((P & 0x3C) | (intermediate & 0x80) | (overflow ? 0x40 : 0) |
+            ((binary & 0xFF) == 0 ? 2 : 0) | (result > 0xFF ? 1 : 0));
+        A = unchecked((byte)result);
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-ISA-001 ac-03. Follow pinned VICE NMOS SBC.
+    /// C/N/V/Z always use the binary difference. Decimal mode corrects
+    /// the accumulator only, including inputs with invalid BCD digits.
+    /// </summary>
     private void SBC(byte value)
     {
-        int carry = (P & 0x01) ^ 0x01;
-        int result = A - value - carry;
+        var borrow = (P & 0x01) ^ 0x01;
+        var binary = A - value - borrow;
+        var result = binary;
+        if ((P & 0x08) != 0)
+        {
+            var low = (A & 0x0F) - (value & 0x0F) - borrow;
+            var high = (A & 0xF0) - (value & 0xF0);
+            if ((low & 0x10) != 0)
+            {
+                low -= 6;
+                high -= 0x10;
+            }
+            result = high | (low & 0x0F);
+            if ((result & 0x100) != 0)
+                result -= 0x60;
+        }
 
-        // Overflow flag
-        if (((A ^ result) & (~value ^ result) & 0x80) != 0)
-            P |= 0x40;
-        else
-            P &= 0xBF;
+        var overflow = ((A ^ binary) & (A ^ value) & 0x80) != 0;
+        P = (byte)((P & 0x3C) | (binary & 0x80) | (overflow ? 0x40 : 0) |
+            ((binary & 0xFF) == 0 ? 2 : 0) | (binary >= 0 ? 1 : 0));
+        A = unchecked((byte)result);
+    }
 
-        // Carry flag
-        if (result >= 0)
-            P |= 0x01;
-        else
-            P &= 0xFE;
-
-        A = (byte)result;
+    /// <summary>FR-MOS6510-ISA-001/ac-01. Apply the resolved operand to A and update N and Z.</summary>
+    private void ApplyAccumulatorLogic(byte opcode, byte accumulator, byte value)
+    {
+        A = (opcode >> 5) switch
+        {
+            0 => (byte)(accumulator | value),
+            1 => (byte)(accumulator & value),
+            2 => (byte)(accumulator ^ value),
+            _ => throw new InvalidOperationException("Invalid accumulator logic opcode.")
+        };
         UpdateNZ(A);
     }
 }

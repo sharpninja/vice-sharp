@@ -9,6 +9,7 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// mem_mmu_translate. Extra compiler arguments select the double's shape (for example the 32-row
 /// x64sc layout). No VICE sources, objects, build targets or emulator binaries are used.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 internal sealed class CompiledBusProbe : IBusObserverProbe
 {
     private static readonly string[] Kinds = ["init", "layout", "repatch", "access", "translate", "missing", "foreign", "watch", "cycle"];
@@ -37,7 +38,7 @@ internal sealed class CompiledBusProbe : IBusObserverProbe
             {
                 var text = line.TrimEnd('\r');
                 var comma = text.IndexOf(',');
-                if (comma <= 0 || !Kinds.Contains(text[..comma]))
+                if (comma <= 0 || !Kinds.Contains(text[..comma], global::System.StringComparer.Ordinal))
                     throw new InvalidDataException("Unexpected C fixture output: " + line);
                 return new BusEvent(text[..comma], text[(comma + 1)..]);
             }).ToArray();

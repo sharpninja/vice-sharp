@@ -45,32 +45,3 @@ public interface IFlashCartImageBuilder : INotifyPropertyChanged
     /// <summary>Saves the image and any companion data to a local path.</summary>
     Task SaveAsync(string path, CancellationToken cancellationToken = default);
 }
-
-/// <summary>
-/// Profile information displayed by the desktop builder.
-/// 2026-11-23, TR-MVVM-001 and FR-FLASHCART-001, D6/R18.
-/// </summary>
-public interface IFlashCartBuilderProfile
-{
-    /// <summary>Stable profile key.</summary>
-    string Id { get; }
-
-    /// <summary>Human-readable profile label.</summary>
-    string DisplayName { get; }
-}
-
-/// <summary>
-/// Bank information displayed by the desktop builder.
-/// 2026-11-23, TR-MVVM-001 and FR-FLASHCART-001, D6/R18.
-/// </summary>
-public interface IFlashCartBuilderBank
-{
-    /// <summary>Display label for the bank.</summary>
-    string Label { get; }
-
-    /// <summary>Display label for the bank's current contents.</summary>
-    string ContentKind { get; }
-
-    /// <summary>Display name of the source file.</summary>
-    string SourceName { get; }
-}

@@ -6,6 +6,7 @@ namespace ViceSharp.Core.Capture;
 /// and Huffman coded. A block that is not flat emits nonzero AC coefficients.
 /// Color is three components that share the luminance tables.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MED-005 ac-03. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class JpegFrameArtifactWriter
 {
     // JPEG markers
@@ -92,8 +93,12 @@ public static class JpegFrameArtifactWriter
         if (bgraFrame.Length != expectedLength)
             throw new ArgumentException("BGRA frame length does not match width and height.", nameof(bgraFrame));
 
-        await using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await using var ms = new MemoryStream();
+        var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var streamLifetime = stream.ConfigureAwait(continueOnCapturedContext: true);
+        var ms = new MemoryStream();
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var msLifetime = ms.ConfigureAwait(continueOnCapturedContext: true);
 
         WriteJfifJpeg(ms, bgraFrame.Span, width, height, quality);
 

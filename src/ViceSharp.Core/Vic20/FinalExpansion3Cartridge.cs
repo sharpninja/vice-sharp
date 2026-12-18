@@ -13,6 +13,7 @@ namespace ViceSharp.Core.Vic20;
 /// follows VICE TYPE_B erase_alarm cycle counts via <see cref="Flash040Core.AdvanceCycles"/>.
 /// START/FLASH menu boot still needs a user flash image with cart software.
 /// </remarks>
+/// <remarks>Analyzer repair context (2026-12-12): FR-FLASHCART-001 portable-bank-builder. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class FinalExpansion3Cartridge : IAddressSpace
 {
     public const int FlashSize = 0x80000;
@@ -93,63 +94,57 @@ public sealed class FinalExpansion3Cartridge : IAddressSpace
         {
             case "start":
             case "menu":
-                _registerA = ModeStart;
-                _registerB = 0;
+                SetConfigurationRegisters(ModeStart, 0);
                 break;
             case "flash":
                 // VICE FE3 FLASH mode (REGA mode bits): bankable flash window for programming/menu.
-                _registerA = ModeFlash;
-                _registerB = 0;
+                SetConfigurationRegisters(ModeFlash, 0);
                 break;
             case "super-rom":
             case "superrom":
-                _registerA = ModeSuperRom;
-                _registerB = 0;
+                SetConfigurationRegisters(ModeSuperRom, 0);
                 break;
             case "rom-ram":
             case "romram":
-                _registerA = ModeRomRam;
-                _registerB = 0;
+                SetConfigurationRegisters(ModeRomRam, 0);
                 break;
             case "ram2":
-                _registerA = ModeRam2;
-                _registerB = 0;
+                SetConfigurationRegisters(ModeRam2, 0);
                 break;
             case "none":
             case "unexpanded":
-                _registerA = ModeRam1;
-                _registerB = (byte)(RegBBlk0Off | RegBBlk1Off | RegBBlk2Off | RegBBlk3Off | RegBBlk5Off);
+                SetConfigurationRegisters(ModeRam1, (byte)(RegBBlk0Off | RegBBlk1Off | RegBBlk2Off | RegBBlk3Off | RegBBlk5Off));
                 break;
             case "3k":
-                _registerA = (byte)(ModeRam1 | RegABlk0Ro);
-                _registerB = (byte)(RegBBlk1Off | RegBBlk2Off | RegBBlk3Off | RegBBlk5Off);
+                SetConfigurationRegisters((byte)(ModeRam1 | RegABlk0Ro), (byte)(RegBBlk1Off | RegBBlk2Off | RegBBlk3Off | RegBBlk5Off));
                 break;
             case "8k":
-                _registerA = (byte)(ModeRam1 | RegABlk1Sel);
-                _registerB = (byte)(RegBBlk0Off | RegBBlk2Off | RegBBlk3Off | RegBBlk5Off);
+                SetConfigurationRegisters((byte)(ModeRam1 | RegABlk1Sel), (byte)(RegBBlk0Off | RegBBlk2Off | RegBBlk3Off | RegBBlk5Off));
                 break;
             case "16k":
-                _registerA = (byte)(ModeRam1 | RegABlk1Sel | RegABlk2Sel);
-                _registerB = (byte)(RegBBlk0Off | RegBBlk3Off | RegBBlk5Off);
+                SetConfigurationRegisters((byte)(ModeRam1 | RegABlk1Sel | RegABlk2Sel), (byte)(RegBBlk0Off | RegBBlk3Off | RegBBlk5Off));
                 break;
             case "24k":
-                _registerA = (byte)(ModeRam1 | RegABlk1Sel | RegABlk2Sel | RegABlk3Sel);
-                _registerB = (byte)(RegBBlk0Off | RegBBlk5Off);
+                SetConfigurationRegisters((byte)(ModeRam1 | RegABlk1Sel | RegABlk2Sel | RegABlk3Sel), (byte)(RegBBlk0Off | RegBBlk5Off));
                 break;
             case "full":
             case "all":
             case "32k":
-                _registerA = (byte)(ModeRam1 | RegABlk0Ro | RegABlk1Sel | RegABlk2Sel | RegABlk3Sel | RegABlk5Sel);
-                _registerB = 0;
+                SetConfigurationRegisters((byte)(ModeRam1 | RegABlk0Ro | RegABlk1Sel | RegABlk2Sel | RegABlk3Sel | RegABlk5Sel), 0);
                 break;
             case "super-ram":
             case "superram":
-                _registerA = (byte)(ModeSuperRam | RegABlk1Sel | RegABlk2Sel | RegABlk3Sel | RegABlk5Sel);
-                _registerB = 0;
+                SetConfigurationRegisters((byte)(ModeSuperRam | RegABlk1Sel | RegABlk2Sel | RegABlk3Sel | RegABlk5Sel), 0);
                 break;
             default:
                 throw new ArgumentException($"Unknown FE3 preset '{presetId}'.", nameof(presetId));
         }
+    }
+    /// <summary>2026-12-12, FR-VIC20-002: retain ordered register assignments from the original constant preset table.</summary>
+    private void SetConfigurationRegisters(byte registerA, byte registerB)
+    {
+        _registerA = registerA;
+        _registerB = registerB;
     }
 
     public bool HandlesAddress(ushort address)
@@ -299,25 +294,9 @@ public sealed class FinalExpansion3Cartridge : IAddressSpace
         useFlash = mode is ModeStart or ModeFlash or ModeSuperRom or ModeRomRam;
 
         // VICE RAM map (simplified): BLK windows into 8K slices; SUPER_RAM banks N*64K.
-        int windowBase = address switch
-        {
-            >= 0x0400 and <= 0x0FFF => 0x0400,
-            >= 0x2000 and <= 0x3FFF => 0x0000,
-            >= 0x4000 and <= 0x5FFF => 0x2000,
-            >= 0x6000 and <= 0x7FFF => 0x4000,
-            >= 0xA000 and <= 0xBFFF => 0x6000,
-            _ => 0,
-        };
+        int windowBase = GetRamWindowBase(address);
 
-        var local = address switch
-        {
-            >= 0x0400 and <= 0x0FFF => address - 0x0400,
-            >= 0x2000 and <= 0x3FFF => address - 0x2000,
-            >= 0x4000 and <= 0x5FFF => address - 0x4000,
-            >= 0x6000 and <= 0x7FFF => address - 0x6000,
-            >= 0xA000 and <= 0xBFFF => address - 0xA000,
-            _ => 0,
-        };
+        var local = GetWindowLocal(address);
 
         if (mode == ModeSuperRam)
         {
@@ -363,4 +342,26 @@ public sealed class FinalExpansion3Cartridge : IAddressSpace
 
         return true;
     }
+    /// <summary>2026-12-12, FR-VIC20-002: retain the original pure address table without allocating a lookup object.</summary>
+    private static int GetRamWindowBase(ushort address) => address switch
+        {
+            >= 0x0400 and <= 0x0FFF => 0x0400,
+            >= 0x2000 and <= 0x3FFF => 0x0000,
+            >= 0x4000 and <= 0x5FFF => 0x2000,
+            >= 0x6000 and <= 0x7FFF => 0x4000,
+            >= 0xA000 and <= 0xBFFF => 0x6000,
+            _ => 0,
+        };
+
+    /// <summary>2026-12-12, FR-VIC20-002: retain the original pure address table without allocating a lookup object.</summary>
+    private static int GetWindowLocal(ushort address) => address switch
+        {
+            >= 0x0400 and <= 0x0FFF => address - 0x0400,
+            >= 0x2000 and <= 0x3FFF => address - 0x2000,
+            >= 0x4000 and <= 0x5FFF => address - 0x4000,
+            >= 0x6000 and <= 0x7FFF => address - 0x6000,
+            >= 0xA000 and <= 0xBFFF => address - 0xA000,
+            _ => 0,
+        };
+
 }

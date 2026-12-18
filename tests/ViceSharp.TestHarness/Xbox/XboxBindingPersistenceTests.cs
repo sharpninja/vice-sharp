@@ -177,6 +177,9 @@ public sealed class XboxBindingPersistenceTests
     /// and no <c>ViceSharp.Xbox.Input</c> source file calls a reflective generic
     /// <c>JsonSerializer.Serialize&lt;&gt;</c>/<c>Deserialize&lt;&gt;</c> overload.
     /// </summary>
+    /// <remarks>2026-12-12: FR-SYSBTN-001 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "Serialization_GoesThroughSourceGenContext_NoReflectiveOverload: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     [Fact]
     [Trait("Category", "Xbox")]
     public void Serialization_GoesThroughSourceGenContext_NoReflectiveOverload()
@@ -196,7 +199,7 @@ public sealed class XboxBindingPersistenceTests
         // '<' keeps an XML-doc close tag like "JsonSerializer.Serialize</c>" from
         // reading as a hit.
         var reflective = new Regex(
-            @"JsonSerializer\s*\.\s*(Serialize|Deserialize)\s*<\s*[A-Za-z_]", RegexOptions.Compiled);
+            @"JsonSerializer\s*\.\s*(?<1>Serialize|Deserialize)\s*<\s*[A-Za-z_]", RegexOptions.Compiled);
 
         var violations = new List<string>();
         bool usesContext = false;

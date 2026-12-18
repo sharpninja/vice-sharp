@@ -6,7 +6,9 @@ This project is a thin entry-point that boots the shared `ViceSharp.Avalonia.App
 plus the in-process gRPC host composition from `ViceSharp.Host`. It contains
 no UI of its own; all view models, controls, and host services are inherited
 from those two projects so the Xbox build stays bit-for-bit consistent with
-the desktop build (per FR-Host-UI-Boundary).
+the desktop build, following the shared host/UI boundary described by
+[FR-UI-001](../../docs/Project/wiki/github/Functional-Requirements.md#fr-ui-001-dockable-host-ui-control-client)
+and [TR-GRPC-BOUNDARY-001](../../docs/Project/wiki/github/Technical-Requirements.md#tr-grpc-boundary-001).
 
 ## Target framework
 

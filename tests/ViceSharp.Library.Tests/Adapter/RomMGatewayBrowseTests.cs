@@ -9,6 +9,7 @@ namespace ViceSharp.Library.Tests.Adapter;
 /// FR-ROMM-BROWSE-001 (AC-BROWSE-01/02/03). Use case: the adapter turns a RomM roms page into a
 /// <see cref="LibraryPage"/>, scopes it to the active machine's platform, and passes the search term.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class RomMGatewayBrowseTests
 {
@@ -41,7 +42,7 @@ public sealed class RomMGatewayBrowseTests
         // RomM emits lowercase keys; the gateway normalizes to uppercase for the A-Z strip.
         page.CharIndex.Should().Contain(new KeyValuePair<string, int>("B", 0));
         page.CharIndex.Should().Contain(new KeyValuePair<string, int>("H", 1));
-        page.CharIndex.Keys.Should().OnlyContain(k => k == k.ToUpperInvariant());
+        page.CharIndex.Keys.Should().OnlyContain(k => string.Equals(k, k.ToUpperInvariant(), StringComparison.Ordinal));
     }
 
     /// <summary>AC-BROWSE-02: the platform slug resolves (and caches) to a numeric id that scopes the query.</summary>
@@ -59,10 +60,10 @@ public sealed class RomMGatewayBrowseTests
 
         // Cached: a second resolve does not hit /api/platforms again.
         await gateway.ResolvePlatformIdAsync("c64", ct);
-        handler.Requests.Count(r => r.Uri.AbsolutePath == "/api/platforms").Should().Be(1);
+        handler.Requests.Count(r => string.Equals(r.Uri.AbsolutePath, "/api/platforms", global::System.StringComparison.Ordinal)).Should().Be(1);
 
         await gateway.BrowseAsync(new LibraryQuery(null, id, 50, 0), ct);
-        FakeRomMHandler.Captured romsRequest = handler.Requests.First(r => r.Uri.AbsolutePath == "/api/roms");
+        FakeRomMHandler.Captured romsRequest = handler.Requests.First(r => string.Equals(r.Uri.AbsolutePath, "/api/roms", global::System.StringComparison.Ordinal));
         romsRequest.Uri.Query.Should().Contain("platform_ids=15");
     }
 
@@ -78,7 +79,7 @@ public sealed class RomMGatewayBrowseTests
 
         await gateway.BrowseAsync(new LibraryQuery("boulder", 15, 50, 0), ct);
 
-        FakeRomMHandler.Captured romsRequest = handler.Requests.First(r => r.Uri.AbsolutePath == "/api/roms");
+        FakeRomMHandler.Captured romsRequest = handler.Requests.First(r => string.Equals(r.Uri.AbsolutePath, "/api/roms", global::System.StringComparison.Ordinal));
         romsRequest.Uri.Query.Should().Contain("search_term=boulder");
     }
 }

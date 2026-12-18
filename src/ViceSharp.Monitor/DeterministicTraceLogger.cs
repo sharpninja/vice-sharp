@@ -11,6 +11,7 @@ namespace ViceSharp.Monitor;
 /// Zero-allocation deterministic logger that outputs monitor-style traces
 /// compatible with VICE x64sc monitor format for cycle-accurate validation.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MON-003 ac-08. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public class DeterministicTraceLogger : IDisposable
 {
     private readonly IMachine _machine;
@@ -59,11 +60,11 @@ public class DeterministicTraceLogger : IDisposable
         _lineBuilder.Clear();
         
         _lineBuilder.Append('[');
-        _lineBuilder.Append(_frameCount.ToString("D5"));
+        _lineBuilder.Append(_frameCount.ToString("D5", System.Globalization.CultureInfo.CurrentCulture));
         _lineBuilder.Append(':');
-        _lineBuilder.Append(_rasterLine.ToString("D3"));
+        _lineBuilder.Append(_rasterLine.ToString("D3", System.Globalization.CultureInfo.CurrentCulture));
         _lineBuilder.Append(':');
-        _lineBuilder.Append(_rasterCycle.ToString("D3"));
+        _lineBuilder.Append(_rasterCycle.ToString("D3", System.Globalization.CultureInfo.CurrentCulture));
         _lineBuilder.Append("] ");
         
         _lineBuilder.Append(state.PC.ToString("X4"));

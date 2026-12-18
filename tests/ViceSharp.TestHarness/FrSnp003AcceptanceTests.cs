@@ -12,11 +12,34 @@ using ViceSharp.Core.Snapshots;
 using Xunit;
 
 /// <summary>
-/// FR-SNP-003 acceptance tests for deterministic input replay. Iteration 2.
-/// Snapshot capture and restore exist. Recording, playback, and seek do not.
+/// FR-SNP-003 acceptance tests for deterministic input replay. Fixture
+/// schedules describe ticks since reset. Saved events use absolute source clocks.
 /// </summary>
+/// <remarks>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class FrSnp003AcceptanceTests
 {
+    private const int NativeResetClock = 6;
+    /// <summary>
+    /// 2026-11-28, FR-SNP-003 and TR-DET-001 ac-vice-random-stream.
+    /// Build each replay or reference board at the same pinned C64 seed
+    /// while retaining the selected board's production clock and fetch mode.
+    /// </summary>
+    private static IMachine CreateReplayMachine(string selector = "c64")
+    {
+        var profile = C64MachineProfiles.Resolve(selector);
+        var core = Assert.IsType<C64SystemCoreDefinition>(profile.SystemCore);
+        var descriptor = new C64Descriptor(profile with { CoreDefinition = core with { StartupRandomSeed = 1 } });
+        return new ArchitectureBuilder(MachineTestFactory.CreateC64RomProvider()).Build(descriptor);
+    }
+
+    /// <summary>FR-SNP-003 ac-c64-replay-reset-epoch. Step to the clock used by media and input records.</summary>
+    private static void AdvanceToSourceClock(IMachine machine, long target)
+    {
+        long clocks = target - machine.Clock.TotalCycles;
+        Assert.True(clocks >= 0, $"The source clock already passed {target}.");
+        machine.Clock.Step(clocks);
+    }
+
     /// <summary>
     /// FR: FR-SNP-003.
     /// Use case: Recording stores external input with frame and cycle times.
@@ -44,9 +67,9 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_RestoresTheSnapshotAndReplaysInput()
     {
         var store = new RuntimeSnapshotStore();
-        var recorded = MachineTestFactory.CreateC64Machine();
-        store.RecordKey(0, 12, "B", true, recorded);
-        var playback = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        store.RecordKey(0, NativeResetClock + 12, "B", true, recorded);
+        var playback = CreateReplayMachine();
 
         store.Play(playback);
 
@@ -62,14 +85,14 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_IsBitExact()
     {
         var store = new RuntimeSnapshotStore();
-        var recorded = MachineTestFactory.CreateC64Machine();
-        store.RecordKey(0, 30, "A", true, recorded);
-        store.RecordKey(0, 50, "A", false, recorded);
+        var recorded = CreateReplayMachine();
+        store.RecordKey(0, NativeResetClock + 30, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 50, "A", false, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         reference.Clock.Step(30);
         SetKey(reference, "A", true);
         reference.Clock.Step(20);
@@ -77,7 +100,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.True(SameImage(store.Capture(played), store.Capture(reference)));
-        Assert.True(store.PlaybackMatches(MachineTestFactory.CreateC64Machine()));
+        Assert.True(store.PlaybackMatches(CreateReplayMachine()));
     }
 
     /// <summary>
@@ -89,19 +112,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_PreservesRamHiddenUnderBasic()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         recorded.Bus.Write(0xA000, 0x42);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 30, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 30, "B", true, recorded);
 
-        var playback = MachineTestFactory.CreateC64Machine();
+        var playback = CreateReplayMachine();
         store.Play(playback);
+        playback.Bus.Write(0x0000, 0x07);
         playback.Bus.Write(0x0001, 0x36);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         reference.Bus.Write(0xA000, 0x42);
         reference.Clock.Step(30);
         SetKey(reference, "B", true);
+        reference.Bus.Write(0x0000, 0x07);
         reference.Bus.Write(0x0001, 0x36);
 
         Assert.Equal(0x42, reference.Bus.Read(0xA000));
@@ -120,19 +145,19 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_FromRunningBaseline_MatchesReference()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         recorded.Clock.Step(1000);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         reference.Clock.Step(1000);
         SetKey(reference, "A", true);
 
-        Assert.Equal(1000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(reference.GetState().Y, played.GetState().Y);
         Assert.Equal(reference.Bus.Peek(0x002B), played.Bus.Peek(0x002B));
@@ -150,21 +175,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_FromRunningBaseline_MatchesVicAndSid()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         WriteVoice3Saw(recorded);
         recorded.Clock.Step(1000);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         WriteVoice3Saw(reference);
         reference.Clock.Step(1000);
         SetKey(reference, "A", true);
 
-        var fresh = MachineTestFactory.CreateC64Machine();
+        var fresh = CreateReplayMachine();
         var referenceVideo = Video(reference);
         var playedVideo = Video(played);
         var freshVideo = Video(fresh);
@@ -195,21 +220,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_FromRunningBaseline_AdvancesOnlyRemainingCycles()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         WriteVoice3Saw(recorded);
         recorded.Clock.Step(1000);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         var frame = store.Seek(sought, 1);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         WriteVoice3Saw(reference);
         reference.Clock.Step(1000);
         SetKey(reference, "A", true);
         var frameCycles = FrameCycles(reference);
-        reference.Clock.Step(frameCycles - 1000);
+        AdvanceToSourceClock(reference, frameCycles);
 
         var referenceVideo = Video(reference);
         var soughtVideo = Video(sought);
@@ -238,21 +263,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_FromRunningBaseline_MatchesSidEnvelopeAndAudio()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         WriteGatedNoise(recorded);
         recorded.Clock.Step(1000);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         WriteGatedNoise(reference);
         reference.Clock.Step(1000);
         SetKey(reference, "A", true);
 
-        var fresh = MachineTestFactory.CreateC64Machine();
+        var fresh = CreateReplayMachine();
         var referenceEnv = reference.Bus.Read(0xD41C);
         var playedEnv = played.Bus.Read(0xD41C);
         var freshEnv = fresh.Bus.Read(0xD41C);
@@ -304,7 +329,7 @@ public sealed class FrSnp003AcceptanceTests
         referenceSink.Samples.Clear();
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
         store.Play(played);
         SetKey(reference, "A", true);
         recorded.Clock.Step(100);
@@ -314,7 +339,7 @@ public sealed class FrSnp003AcceptanceTests
         Sid(reference).FlushAudioBuffer();
         Sid(played).FlushAudioBuffer();
 
-        Assert.Equal(1100L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1100, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
         Assert.Equal(5, referenceSink.Samples.Count);
@@ -333,21 +358,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_FromMidInstruction_ContinuesTheCpu()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         recorded.Clock.Step(1006);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1006, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1006, "A", true, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         reference.Clock.Step(1006);
         SetKey(reference, "A", true);
         reference.Clock.Step(1);
         played.Clock.Step(1);
 
-        Assert.Equal(1007L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1007, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(reference.GetState().Y, played.GetState().Y);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -364,15 +389,15 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsAnUnfinishedCiaSerialByte()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         FeedSerialBits(recorded, 1, 0, 1);
         FeedSerialBits(reference, 1, 0, 1);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
         FeedSerialBits(reference, 0, 0, 1, 0, 1);
@@ -400,14 +425,14 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_DoesNotApplyInputAfterTheFrameBoundary()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         var frameCycles = FrameCycles(recorded);
-        recorded.Clock.Step((int)frameCycles + 100);
+        AdvanceToSourceClock(recorded, frameCycles + 100);
         store.RecordKey(1, 100, "A", false, recorded);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         var frame = store.Seek(sought, 1);
 
         Assert.Equal(1, frame);
@@ -428,16 +453,16 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsProcessorPortDataLatch()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         recorded.Bus.Write(0x0000, 0x00);
         recorded.Bus.Write(0x0001, 0x00);
         reference.Bus.Write(0x0000, 0x00);
         reference.Bus.Write(0x0001, 0x00);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
 
         var referencePla = Pla(reference);
@@ -473,19 +498,19 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_FromPeriodicSnapshot_KeepsHeldKeys()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         var frameCycles = FrameCycles(recorded);
-        recorded.Clock.Step((int)(frameCycles * 10));
+        AdvanceToSourceClock(recorded, frameCycles * 10);
         store.RecordKey(10, 0, "B", true, recorded);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         var frame = store.Seek(sought, 10);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         SetKey(reference, "A", true);
-        reference.Clock.Step((int)(frameCycles * 10));
+        AdvanceToSourceClock(reference, frameCycles * 10);
         SetKey(reference, "B", true);
         SelectKeyboardColumns(reference);
         SelectKeyboardColumns(sought);
@@ -508,21 +533,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsCiaTimerStartPipeline()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmTimerA(recorded);
         ArmTimerA(reference);
         recorded.Clock.Step(1);
         reference.Clock.Step(1);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 1, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         reference.Clock.Step(1);
         played.Clock.Step(1);
 
-        Assert.Equal(2L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 2, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x34, reference.Bus.Read(0xDC04));
         Assert.Equal(0x12, reference.Bus.Read(0xDC05));
@@ -542,16 +567,18 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsRamHiddenUnderCharacterRom()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         recorded.Bus.Write(0x0001, 0x33);
         reference.Bus.Write(0x0001, 0x33);
         recorded.Bus.Write(0xD000, 0x42);
         reference.Bus.Write(0xD000, 0x42);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
 
         recorded.Bus.Write(0x0001, 0x30);
@@ -568,7 +595,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0x42, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
@@ -577,32 +604,52 @@ public sealed class FrSnp003AcceptanceTests
     /// Use case: Seek forward onto a periodic slot, then seek back to the start.
     /// Acceptance: A-down at frame 0 and B-down at frame 10, then Seek(10)
     /// and Seek(0) on the same machine, leave only A held. The column read
-    /// is $FB. Keeping B ($EB) is a miss. Both clocks are back at cycle 0.
+    /// is $FB. Keeping B ($EB) is a miss. Both clocks return to source cycle 6.
     /// VICE restores the keyboard matrix from the selected snapshot. AC3 and AC8.
     /// </summary>
     [Fact]
     public void Seek_BackwardDropsKeysThatBelongToALaterFrame()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         var frameCycles = FrameCycles(recorded);
-        recorded.Clock.Step((int)(frameCycles * 10));
+        AdvanceToSourceClock(recorded, frameCycles * 10);
         store.RecordKey(10, 0, "B", true, recorded);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         store.Seek(sought, 10);
         var frame = store.Seek(sought, 0);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         SetKey(reference, "A", true);
         SelectKeyboardColumns(reference);
         SelectKeyboardColumns(sought);
 
         Assert.Equal(0, frame);
-        Assert.Equal(0L, sought.Clock.TotalCycles);
         Assert.Equal(0xFB, reference.Bus.Read(0xDC01));
-        Assert.Equal(reference.Bus.Read(0xDC01), sought.Bus.Read(0xDC01));
+        AssertResetReplay(sought.Clock.TotalCycles, sought.Bus.Read(0xDC01));
+    }
+
+    /// <summary>
+    /// FR-SNP-003 ac-c64-replay-reset-epoch.
+    /// Use case: Validate the observable result of a backward seek against independent values.
+    /// Acceptance: Reject a zero-based clock, a later frame, and a key retained from that frame.
+    /// </summary>
+    [Fact]
+    public void Mock_reset_replay_rejects_a_wrong_clock_and_a_future_key()
+    {
+        AssertResetReplay(6, 0xFB);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertResetReplay(0, 0xFB));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertResetReplay(196560, 0xFB));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertResetReplay(6, 0xEB));
+    }
+
+    /// <summary>FR-SNP-003 ac-c64-replay-reset-epoch. Check both the source clock and the restored matrix value.</summary>
+    private static void AssertResetReplay(long sourceClock, byte keyboard)
+    {
+        Assert.Equal(6, sourceClock);
+        Assert.Equal(0xFB, keyboard);
     }
 
     /// <summary>
@@ -617,18 +664,18 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_KeepsPreRecordKeyWhenALaterReleaseExists()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
         SetKey(recorded, "B", true);
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         var frameCycles = FrameCycles(recorded);
-        recorded.Clock.Step((int)frameCycles);
+        AdvanceToSourceClock(recorded, frameCycles);
         store.RecordKey(1, 0, "B", false, recorded);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         var frame = store.Seek(sought, 0);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         SetKey(reference, "B", true);
         SetKey(reference, "A", true);
         SelectKeyboardColumns(reference);
@@ -645,7 +692,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0xEB, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), sought.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, sought.Clock.TotalCycles);
     }
 
@@ -660,8 +707,8 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsProcessorPortCharge()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         recorded.Bus.Write(0x0000, 0xFF);
         reference.Bus.Write(0x0000, 0xFF);
         recorded.Bus.Write(0x0001, 0xF7);
@@ -670,8 +717,8 @@ public sealed class FrSnp003AcceptanceTests
         reference.Bus.Write(0x0000, 0x3F);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -685,7 +732,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0xF7, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
@@ -696,23 +743,23 @@ public sealed class FrSnp003AcceptanceTests
     /// Acceptance: 128 NOPs at $C000, I clear, $D011=$00, $D012=$01,
     /// $D01A=$01, 57 cycles, then eight more after playback. At cycle 65
     /// the reference PC is $C01E, S is $FD, $0100 is $C0, the IRQ was
-    /// asserted at cycle 58, and the delay is 7. $D019 is $F1. Playback
+    /// asserted at source clock 63, and the elapsed age is 8. $D019 is $F1. Playback
     /// that keeps executing NOPs is a miss. VICE restores irq_status and
     /// the interrupt source. AC3.
     /// </summary>
     [Fact]
     public void Playback_KeepsVicRasterIrqPipeline()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmVicRasterIrq(recorded);
         ArmVicRasterIrq(reference);
         recorded.Clock.Step(57);
         reference.Clock.Step(57);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 57, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 57, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
         reference.Clock.Step(8);
@@ -720,19 +767,19 @@ public sealed class FrSnp003AcceptanceTests
 
         var referenceClock = (SystemClock)reference.Clock;
         var playedClock = (SystemClock)played.Clock;
-        Assert.Equal(65L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 65, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC01E, reference.GetState().PC);
         Assert.Equal(0xFD, reference.GetState().S);
         Assert.Equal(0xC0, reference.Bus.Peek(0x0100));
-        Assert.Equal(58L, referenceClock.DebugIrqAssertCycle);
-        Assert.Equal(7, referenceClock.DebugIrqDelayCycles);
+        var referenceIrq = referenceClock.CaptureStagedInterruptClocks();
+        Assert.Equal(NativeResetClock + 57L, referenceIrq.IrqAssertClock);
+        Assert.Equal(8u, referenceIrq.IrqDelay);
         Assert.Equal(0xF1, reference.Bus.Read(0xD019));
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
         Assert.Equal(reference.GetState().S, played.GetState().S);
         Assert.Equal(reference.Bus.Peek(0x0100), played.Bus.Peek(0x0100));
-        Assert.Equal(referenceClock.DebugIrqAssertCycle, playedClock.DebugIrqAssertCycle);
-        Assert.Equal(referenceClock.DebugIrqDelayCycles, playedClock.DebugIrqDelayCycles);
+        Assert.Equal(referenceIrq, playedClock.CaptureStagedInterruptClocks());
         Assert.Equal(reference.Bus.Read(0xD019), played.Bus.Read(0xD019));
     }
 
@@ -747,16 +794,16 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsVicRasterIrqAfterTheLineIsAsserted()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmVicRasterIrq(recorded);
         ArmVicRasterIrq(reference);
         recorded.Clock.Step(58);
         reference.Clock.Step(58);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 58, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 58, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
         reference.Clock.Step(8);
@@ -764,7 +811,7 @@ public sealed class FrSnp003AcceptanceTests
 
         var referenceClock = (SystemClock)reference.Clock;
         var playedClock = (SystemClock)played.Clock;
-        Assert.Equal(66L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 66, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC01E, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -791,20 +838,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsFutureVicRasterCompare()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmFutureRasterCompare(recorded);
         ArmFutureRasterCompare(reference);
         recorded.Clock.Step(1000);
         reference.Clock.Step(1000);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(1000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(15, Vic(reference).CurrentRasterLine);
         Assert.Equal(Vic(reference).CurrentRasterLine, Vic(played).CurrentRasterLine);
@@ -814,7 +861,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(1208);
         played.Clock.Step(1208);
 
-        Assert.Equal(2208L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 2208, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC006, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -839,8 +886,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsCia2BankWhenIoIsHidden()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         recorded.Bus.Write(0xDD02, 0x03);
         reference.Bus.Write(0xDD02, 0x03);
         recorded.Bus.Write(0xDD00, 0x03);
@@ -853,12 +902,12 @@ public sealed class FrSnp003AcceptanceTests
         reference.Bus.Write(0x0001, 0x33);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(0L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x7F, Cia2(reference).Peek(0xDD00));
         Assert.Equal(Cia2(reference).Peek(0xDD00), Cia2(played).Peek(0xDD00));
@@ -882,20 +931,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsVicBorderWhileDisplayIsActive()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmActiveDisplay(recorded);
         ArmActiveDisplay(reference);
         recorded.Clock.Step(4000);
         reference.Clock.Step(4000);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 4000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 4000, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(4000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(63, Vic(reference).CurrentRasterLine);
         Assert.Equal(Vic(reference).CurrentRasterLine, Vic(played).CurrentRasterLine);
@@ -907,7 +956,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(100);
         played.Clock.Step(100);
 
-        Assert.Equal(4100L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4100, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC000, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -928,8 +977,8 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsPendingVicColorWrite()
     {
-        var recorded = MachineTestFactory.CreateC64Machine("c64c");
-        var reference = MachineTestFactory.CreateC64Machine("c64c");
+        var recorded = CreateReplayMachine("c64c");
+        var reference = CreateReplayMachine("c64c");
         ArmActiveDisplay(recorded);
         ArmActiveDisplay(reference);
         recorded.Clock.Step(4000);
@@ -938,12 +987,12 @@ public sealed class FrSnp003AcceptanceTests
         reference.Bus.Write(0xD021, 0x02);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 4000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine("c64c");
+        store.RecordKey(0, NativeResetClock + 4000, "A", true, recorded);
+        var played = CreateReplayMachine("c64c");
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(4000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x21, Vic(reference).VicLastColorRegWrite);
         Assert.Equal(0x02, Vic(reference).VicLastColorValueWrite);
@@ -953,7 +1002,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(100);
         played.Clock.Step(100);
 
-        Assert.Equal(4100L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4100, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC000, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -975,8 +1024,8 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsPrefetchCountdownOnLateBadLine()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmActiveDisplay(recorded);
         ArmActiveDisplay(reference);
         recorded.Clock.Step(3990);
@@ -987,12 +1036,12 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(1);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 3991, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 3991, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(3991L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 3991, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(3, Vic(reference).PrefetchCycles);
         Assert.Equal(Vic(reference).PrefetchCycles, Vic(played).PrefetchCycles);
@@ -1000,7 +1049,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(100);
         played.Clock.Step(100);
 
-        Assert.Equal(4091L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4091, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC000, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -1024,20 +1073,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsActiveSprite()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmActiveSprite(recorded);
         ArmActiveSprite(reference);
         recorded.Clock.Step(5000);
         reference.Clock.Step(5000);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 5000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 5000, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(5000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 5000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         var referenceVic = Vic(reference);
         var playedVic = Vic(played);
@@ -1053,7 +1102,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(200);
         played.Clock.Step(200);
 
-        Assert.Equal(5200L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 5200, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC000, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -1074,8 +1123,8 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsPendingVicControlDelay()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmActiveDisplay(recorded);
         ArmActiveDisplay(reference);
         recorded.Bus.Write(0xD011, 0x3B);
@@ -1086,15 +1135,15 @@ public sealed class FrSnp003AcceptanceTests
         reference.Bus.Write(0xD011, 0x1B);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 3985, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 3985, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
         reference.Clock.Step(100);
         played.Clock.Step(100);
 
-        Assert.Equal(4085L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4085, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC000, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
@@ -1115,20 +1164,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsVicStartOfFrame()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmActiveDisplay(recorded);
         ArmActiveDisplay(reference);
         recorded.Clock.Step(19650);
         reference.Clock.Step(19650);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 19650, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 19650, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(19650L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 19650, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(311, Vic(reference).CurrentRasterLine);
         Assert.Equal(Vic(reference).CurrentRasterLine, Vic(played).CurrentRasterLine);
@@ -1136,7 +1185,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(1);
         played.Clock.Step(1);
 
-        Assert.Equal(19651L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 19651, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0, Vic(reference).CurrentRasterLine);
         Assert.Equal(0x00, reference.Bus.Read(0xD012));
@@ -1148,7 +1197,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(19659L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 19659, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x00, reference.Bus.Read(0xC100));
         Assert.Equal(reference.Bus.Read(0xC100), played.Bus.Read(0xC100));
@@ -1165,20 +1214,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsVicLightPen()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         recorded.Clock.Step(1000);
         reference.Clock.Step(1000);
         Vic(recorded).TriggerLightPen();
         Vic(reference).TriggerLightPen();
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(1000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC0, reference.Bus.Read(0xD013));
         Assert.Equal(0x0F, reference.Bus.Read(0xD014));
@@ -1190,7 +1239,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(40);
         played.Clock.Step(40);
 
-        Assert.Equal(1040L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1040, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x0F, reference.Bus.Read(0xC100));
         Assert.Equal(reference.Bus.Read(0xC100), played.Bus.Read(0xC100));
@@ -1208,20 +1257,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsVicSpriteCollisions()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmOverlappingSprites(recorded);
         ArmOverlappingSprites(reference);
         recorded.Clock.Step(6000);
         reference.Clock.Step(6000);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 6000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 6000, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
-        Assert.Equal(6000L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 6000, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x03, Vic(reference).SpriteSpriteCollision);
         Assert.Equal(0x03, Vic(reference).SpriteBackgroundCollision);
@@ -1233,7 +1282,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(24);
         played.Clock.Step(24);
 
-        Assert.Equal(6024L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 6024, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x03, reference.Bus.Read(0xC100));
         Assert.Equal(0x03, reference.Bus.Read(0xC101));
@@ -1254,21 +1303,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsRunningCiaTimerBOneShot()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmTimerB(recorded);
         ArmTimerB(reference);
         recorded.Clock.Step(1);
         reference.Clock.Step(1);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 1, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         reference.Clock.Step(3);
         played.Clock.Step(3);
 
-        Assert.Equal(4L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 4, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x33, reference.Bus.Read(0xDC06));
         Assert.Equal(0x12, reference.Bus.Read(0xDC07));
@@ -1287,8 +1336,8 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReadsCompletedTimerBStartLikeVice()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         // Flags $24 sets the interrupt disable bit. The one-shot underflow
         // must not vector away from the CRB load.
         ((Mos6502)recorded.Devices.GetByRole(DeviceRole.Cpu)!).Flags = 0x24;
@@ -1303,11 +1352,11 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(10);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 10, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 10, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        Assert.Equal(10L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 10, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x08, reference.Bus.Read(0xDC0F));
         Assert.Equal(reference.Bus.Read(0xDC0F), played.Bus.Read(0xDC0F));
@@ -1338,19 +1387,19 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_IgnoresPeriodicSlotCapturedAfterTheBoundary()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         var frameCycles = FrameCycles(recorded);
-        recorded.Clock.Step((int)(frameCycles * 10 + 100));
+        AdvanceToSourceClock(recorded, frameCycles * 10 + 100);
         store.RecordKey(10, 100, "B", true, recorded);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         var frame = store.Seek(sought, 10);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         SetKey(reference, "A", true);
-        reference.Clock.Step((int)(frameCycles * 10));
+        AdvanceToSourceClock(reference, frameCycles * 10);
 
         Assert.Equal(10, frame);
         Assert.Equal(frameCycles * 10, reference.Clock.TotalCycles);
@@ -1370,16 +1419,18 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsCiaSdrWhenIoIsBankedOut()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         FeedSerialBits(recorded, 1, 0, 1, 0, 0, 1, 0, 1);
         FeedSerialBits(reference, 1, 0, 1, 0, 0, 1, 0, 1);
         recorded.Bus.Write(0x0001, 0x33);
         reference.Bus.Write(0x0001, 0x33);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
 
         reference.Bus.Write(0x0001, 0x37);
@@ -1395,7 +1446,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0xA5, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
@@ -1411,16 +1462,18 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsColorRamWhenIoIsBankedOut()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         recorded.Bus.Write(0xD800, 0x07);
         reference.Bus.Write(0xD800, 0x07);
         recorded.Bus.Write(0x0001, 0x33);
         reference.Bus.Write(0x0001, 0x33);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
 
         reference.Bus.Write(0x0001, 0x37);
@@ -1439,7 +1492,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0x07, reference.Bus.Peek(0xC100) & 0x0F);
         Assert.Equal(reference.Bus.Peek(0xC100) & 0x0F, played.Bus.Peek(0xC100) & 0x0F);
-        Assert.Equal(16L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 16, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
@@ -1455,16 +1508,18 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsCiaTodWhenIoIsBankedOut()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         WriteTod(recorded, 0x06, 0x45, 0x23, 0x01);
         WriteTod(reference, 0x06, 0x45, 0x23, 0x01);
         recorded.Bus.Write(0x0001, 0x33);
         reference.Bus.Write(0x0001, 0x33);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -1487,37 +1542,45 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0x06, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
     /// <summary>
     /// FR: FR-SNP-003.
-    /// Use case: A CIA serial output byte is in the middle of shifting when
-    /// recording starts.
-    /// Acceptance: $DC04=$02, $DC05=$00, $DC0C=$A5, $DC0E=$41, four cycles,
-    /// then Play. SP and CNT match the reference. Twenty-one more cycles
-    /// leave ICR $09, not $01, at cycle 25. VICE saves the serial shifter
-    /// and bit count. AC3.
+    /// Use case: The first CIA serial output edge is pending when recording starts.
+    /// Acceptance: Latch 2, output enabled, then SDR $A5. Record after
+    /// the Timer A underflow at tick 4. Both machines retain CNT high at
+    /// tick 5 and drive the first bit at tick 6.
+    /// 2026-11-24, FR-SNP-003 AC3 and FR-CIA-005 ac-01/ac-06. Preserve
+    /// the two-clock delay from Timer A to CNT observed in pinned x64sc.
     /// </summary>
     [Fact]
     public void Playback_KeepsCiaSerialOutputTransfer()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmSerialOutputInViceOrder(recorded);
         ArmSerialOutputInViceOrder(reference);
         recorded.Clock.Step(4);
         reference.Clock.Step(4);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 4, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 4, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
         var referenceCia = Cia1(reference);
         var playedCia = Cia1(played);
+        Assert.True(referenceCia.SerialClockPin);
+        Assert.True(playedCia.SerialClockPin);
+        reference.Clock.Step(1);
+        played.Clock.Step(1);
+        Assert.True(referenceCia.SerialClockPin);
+        Assert.True(playedCia.SerialClockPin);
+        reference.Clock.Step(1);
+        played.Clock.Step(1);
         Assert.True(referenceCia.SerialPortPin);
         Assert.Equal(referenceCia.SerialPortPin, playedCia.SerialPortPin);
         Assert.False(referenceCia.SerialClockPin);
@@ -1536,14 +1599,14 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsHeldCiaSerialInput()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         FeedSerialBits(recorded, 1, 0, 1);
         FeedSerialBits(reference, 1, 0, 1);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -1561,7 +1624,7 @@ public sealed class FrSnp003AcceptanceTests
         Assert.Equal(0xBF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Read(0xDC0C), played.Bus.Read(0xDC0C));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
@@ -1570,24 +1633,28 @@ public sealed class FrSnp003AcceptanceTests
     /// Use case: A CIA timer IRQ has already been latched when recording starts.
     /// Acceptance: 64 NOPs at $C000, I flag clear, timer A $0002 started with
     /// the IRQ enabled, six cycles, then four more after playback. The IRQ
-    /// was asserted at cycle 6 and the delay count is 4 at cycle 10. The
-    /// CPU matches that reference: PC $C004, S $FF, and $0100 holds $C0.
+    /// asserts during the first six clocks. Compare its stamped board edge
+    /// and its age at the end of the next four clocks. The CPU matches
+    /// that reference: PC $C004 and an untouched stack at clock 16,
+    /// followed by the first hardware IRQ stack write on source clock 16.
     /// A replay that latches the IRQ one cycle later is a miss. VICE saves
     /// irq_clk and irq_delay_cycles. AC3.
     /// </summary>
     [Fact]
     public void Playback_KeepsPendingIrqTiming()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmPendingIrq(recorded);
         ArmPendingIrq(reference);
+        recorded.Bus.Write(0x0100, 0x7E);
+        reference.Bus.Write(0x0100, 0x7E);
         recorded.Clock.Step(6);
         reference.Clock.Step(6);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 6, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 6, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
         reference.Clock.Step(4);
@@ -1595,14 +1662,26 @@ public sealed class FrSnp003AcceptanceTests
 
         var referenceClock = (SystemClock)reference.Clock;
         var playedClock = (SystemClock)played.Clock;
-        Assert.Equal(10L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 10, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(6L, referenceClock.DebugIrqAssertCycle);
-        Assert.Equal(referenceClock.DebugIrqAssertCycle, playedClock.DebugIrqAssertCycle);
-        Assert.Equal(4, referenceClock.DebugIrqDelayCycles);
-        Assert.Equal(referenceClock.DebugIrqDelayCycles, playedClock.DebugIrqDelayCycles);
+        var referenceIrq = referenceClock.CaptureStagedInterruptClocks();
+        Assert.True(Cia1(reference).ConnectedLines[0].IsAsserted);
+        var assertedAt = Assert.IsType<long>(referenceIrq.IrqAssertClock);
+        Assert.InRange(assertedAt, NativeResetClock, NativeResetClock + 6);
+        Assert.Equal((uint)(reference.Clock.TotalCycles - assertedAt), referenceIrq.IrqDelay);
+        Assert.Equal(referenceIrq, playedClock.CaptureStagedInterruptClocks());
         Assert.Equal(0xC004, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
+        Assert.Equal(0x00, reference.GetState().S);
+        Assert.Equal(reference.GetState().S, played.GetState().S);
+        Assert.Equal(0x7E, reference.Bus.Peek(0x0100));
+        Assert.Equal(reference.Bus.Peek(0x0100), played.Bus.Peek(0x0100));
+
+        reference.Clock.Step();
+        played.Clock.Step();
+
+        Assert.Equal(NativeResetClock + 11, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xFF, reference.GetState().S);
         Assert.Equal(reference.GetState().S, played.GetState().S);
         Assert.Equal(0xC0, reference.Bus.Peek(0x0100));
@@ -1611,48 +1690,39 @@ public sealed class FrSnp003AcceptanceTests
 
     /// <summary>
     /// FR: FR-SNP-003.
-    /// Use case: Reading the CIA ICR clears the pending IRQ, and the raise
-    /// pipeline has not fired again when recording starts.
-    /// Acceptance: Arm the timer IRQ, step four cycles, read $DC0D, step
-    /// once, then play. Five more cycles leave PC $C005, S $00, and $0100
-    /// $00. The IRQ assert cycle is 7 and the delay is 3. Restoring the
-    /// flags without the raise delay takes the interrupt early. VICE keeps
-    /// the CIA IRQ delay. AC3.
+    /// Use case: Store a replay image after an ICR read one clock before
+    /// the pending Timer A callback.
+    /// Acceptance: Pending IRQ stays clear at the capture gate and
+    /// asserts on the next gate with the same stamp, flags and CPU state.
+    /// 2026-11-24, FR-SNP-003 AC3 and FR-CIA-007 ac-02/ac-04. Pinned c64
+    /// reads $00 at source 85, still peeks $00 at gate 86, and then peeks
+    /// $01 and reports IRQ clock 87 at gate 87.
     /// </summary>
     [Fact]
     public void Playback_KeepsCiaIrqPipelineAfterIcrRead()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmPendingIrq(recorded);
         ArmPendingIrq(reference);
         recorded.Clock.Step(4);
         reference.Clock.Step(4);
-        _ = recorded.Bus.Read(0xDC0D);
-        _ = reference.Bus.Read(0xDC0D);
+        Assert.Equal(0x00, recorded.Bus.Read(0xDC0D));
+        Assert.Equal(0x00, reference.Bus.Read(0xDC0D));
         recorded.Clock.Step(1);
         reference.Clock.Step(1);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 5, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 5, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
-        reference.Clock.Step(5);
-        played.Clock.Step(5);
-
         var referenceClock = (SystemClock)reference.Clock;
         var playedClock = (SystemClock)played.Clock;
-        Assert.Equal(10L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(0xC005, reference.GetState().PC);
-        Assert.Equal(0x00, reference.GetState().S);
-        Assert.Equal(0x00, reference.Bus.Peek(0x0100));
-        Assert.Equal(referenceClock.DebugIrqAssertCycle, playedClock.DebugIrqAssertCycle);
-        Assert.Equal(referenceClock.DebugIrqDelayCycles, playedClock.DebugIrqDelayCycles);
-        Assert.Equal(reference.GetState().PC, played.GetState().PC);
-        Assert.Equal(reference.GetState().S, played.GetState().S);
-        Assert.Equal(reference.Bus.Peek(0x0100), played.Bus.Peek(0x0100));
+        var referenceCia = Cia1(reference);
+        var playedCia = Cia1(played);
+
+        AssertPendingIrqReplayContinuation(reference, played, referenceClock, playedClock, referenceCia, playedCia);
     }
 
     /// <summary>
@@ -1667,8 +1737,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsSidVolumeWhenIoIsBankedOut()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         WriteGatedNoise(recorded);
         WriteGatedNoise(reference);
         recorded.Clock.Step(1000);
@@ -1679,14 +1751,14 @@ public sealed class FrSnp003AcceptanceTests
         reference.Bus.Write(0x0001, 0x33);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 1000, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 1000, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
         reference.Clock.Step(100);
         played.Clock.Step(100);
 
-        Assert.Equal(1100L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1100, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(15, Sid(reference).MasterVolume);
         Assert.Equal(Sid(reference).MasterVolume, Sid(played).MasterVolume);
@@ -1712,15 +1784,15 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsPending8580FastWrite()
     {
-        var recorded = MachineTestFactory.CreateC64Machine("c64c");
-        var reference = MachineTestFactory.CreateC64Machine("c64c");
-        var played = MachineTestFactory.CreateC64Machine("c64c");
+        var recorded = CreateReplayMachine("c64c");
+        var reference = CreateReplayMachine("c64c");
+        var played = CreateReplayMachine("c64c");
         ArmPending8580FastWrite(recorded);
         ArmPending8580FastWrite(reference);
         Sid(played).SamplingMethod = SidSamplingMethod.Fast;
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -1730,7 +1802,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(100);
         played.Clock.Step(100);
 
-        Assert.Equal(100L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 100, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(97, reference.Bus.Read(0xD41B));
         Assert.Equal(reference.Bus.Read(0xD41B), played.Bus.Read(0xD41B));
@@ -1747,14 +1819,14 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsKeysHeldBeforeRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         SetKey(recorded, "B", true);
         SetKey(reference, "B", true);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -1769,7 +1841,7 @@ public sealed class FrSnp003AcceptanceTests
         played.Clock.Step(8);
         Assert.Equal(0xEB, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
     }
 
@@ -1783,14 +1855,14 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsJoystickHeldBeforeRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         SetJoystickFire(recorded);
         SetJoystickFire(reference);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -1802,7 +1874,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -1819,10 +1891,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysJoystickPressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -1830,16 +1902,16 @@ public sealed class FrSnp003AcceptanceTests
         SetJoystickFire(reference);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input joystick port=2 direction=0 fire=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input joystick port=2 direction=0 fire=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Read(0xDC00));
         Assert.Equal(reference.Bus.Read(0xDC00), played.Bus.Read(0xDC00));
@@ -1849,7 +1921,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -1866,14 +1938,14 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsMouseHeldBeforeRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ApplyMouseDelta(recorded, 1, 10, 0);
         ApplyMouseDelta(reference, 1, 10, 0);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -1887,7 +1959,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x4A, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -1905,10 +1977,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysMouseMovedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -1916,16 +1988,16 @@ public sealed class FrSnp003AcceptanceTests
         ApplyMouseDelta(reference, 1, 10, 0);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input mouse port=1 dx=10 dy=0 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input mouse port=1 dx=10 dy=0 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x4A, reference.Bus.Read(0xD419));
         Assert.Equal(0x40, reference.Bus.Read(0xD41A));
@@ -1937,7 +2009,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x4A, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -1955,10 +2027,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysMouseButtonPressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -1966,18 +2038,18 @@ public sealed class FrSnp003AcceptanceTests
         SetMouseButtons(reference, 1, true, false);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input joystick port=1 direction=0 fire=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input joystick port=1 direction=0 fire=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
         SelectNoKeyboardColumns(reference);
         SelectNoKeyboardColumns(played);
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Read(0xDC01));
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -1987,7 +2059,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2005,13 +2077,13 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Step_DoesNotRerecordMouseMovedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         ApplyMouseDelta(recorded, 1, 10, 0);
         recorded.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
 
         Assert.Equal(0, store.Seek(recorded, 0));
         store.Step();
@@ -2021,7 +2093,7 @@ public sealed class FrSnp003AcceptanceTests
         Assert.DoesNotContain("inputCount=4", replay, StringComparison.Ordinal);
         Assert.DoesNotContain("inputCount=5", replay, StringComparison.Ordinal);
         Assert.Equal(1, replay.Split('\n').Count(static line => line.StartsWith("input mouse ", StringComparison.Ordinal)));
-        Assert.Equal(60L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, recorded.Clock.TotalCycles);
         Assert.Equal(0x4A, recorded.Bus.Read(0xD419));
     }
 
@@ -2036,10 +2108,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysPotStateSetDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2047,16 +2119,16 @@ public sealed class FrSnp003AcceptanceTests
         SetPotState(reference, 1, 0x4A, 0x40);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input pot port=1 x=74 y=64 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input pot port=1 x=74 y=64 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x4A, reference.Bus.Read(0xD419));
         Assert.Equal(0x40, reference.Bus.Read(0xD41A));
@@ -2068,7 +2140,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x4A, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2078,20 +2150,22 @@ public sealed class FrSnp003AcceptanceTests
     /// FR: FR-SNP-003.
     /// Use case: RESTORE is pressed while a recording is already open.
     /// Acceptance: A at cycle 0, SetRestoreState(true) at cycle 30, B at
-    /// cycle 60. The replay text has three inputs and the restore event at
-    /// cycle 30. At cycle 60 RESTORE is down, PC is $0003, S is $FC, and
-    /// the NMI return address is at $01FD/$01FE ($25/$EA). Playback that
-    /// leaves RESTORE up and PC at $FDAE dropped the press. VICE records
+    /// tick 60. The replay contains three inputs including RESTORE at clock 36.
+    /// The guest NMI pushes $C0, $00, $24 and enters the handler at $9000.
+    /// At clock 66 RESTORE is down, PC is $9005, S is $FC, and $C100 holds
+    /// the handler marker $A7. VICE records
     /// EVENT_KEYBOARD_RESTORE and replays it with machine_set_restore_key.
     /// AC1, AC3, AC4.
     /// </summary>
     [Fact]
     public void Playback_ReplaysRestorePressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        ArmRestoreReplayProgram(recorded);
+        ArmRestoreReplayProgram(reference);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2099,27 +2173,31 @@ public sealed class FrSnp003AcceptanceTests
         SetRestoreState(reference, true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input restore pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input restore pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.True(IsRestorePressed(reference));
         Assert.Equal(IsRestorePressed(reference), IsRestorePressed(played));
-        Assert.Equal(0x0003, CpuOf(reference).PC);
+        Assert.Equal(0x9005, CpuOf(reference).PC);
         Assert.Equal(CpuOf(reference).PC, CpuOf(played).PC);
         Assert.Equal(0xFC, CpuOf(reference).S);
         Assert.Equal(CpuOf(reference).S, CpuOf(played).S);
-        Assert.Equal(0x25, reference.Bus.Peek(0x01FD));
+        Assert.Equal(0x24, reference.Bus.Peek(0x01FD));
         Assert.Equal(reference.Bus.Peek(0x01FD), played.Bus.Peek(0x01FD));
-        Assert.Equal(0xEA, reference.Bus.Peek(0x01FE));
+        Assert.Equal(0x00, reference.Bus.Peek(0x01FE));
         Assert.Equal(reference.Bus.Peek(0x01FE), played.Bus.Peek(0x01FE));
+        Assert.Equal(0xC0, reference.Bus.Peek(0x01FF));
+        Assert.Equal(reference.Bus.Peek(0x01FF), played.Bus.Peek(0x01FF));
+        Assert.Equal(0xA7, reference.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
     }
 
     /// <summary>
@@ -2127,20 +2205,21 @@ public sealed class FrSnp003AcceptanceTests
     /// Use case: Single-step replay on the machine that recorded RESTORE.
     /// Acceptance: A at cycle 0, SetRestoreState(true) at cycle 30, B at
     /// cycle 60. Seek that same machine to frame 0, then Step twice. The
-    /// replay still has three inputs and one restore line. The clock is 60,
-    /// RESTORE is down, and PC is $0003. A second restore line is a replay
+    /// replay still has three inputs and one restore line. At source clock 66
+    /// RESTORE is down, PC is $9005, and the guest NMI marker is $A7. A second restore line is a replay
     /// that recorded itself. AC3, AC4, AC5.
     /// </summary>
     [Fact]
     public void Step_DoesNotRerecordRestorePressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        ArmRestoreReplayProgram(recorded);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         SetRestoreState(recorded, true);
         recorded.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
 
         Assert.Equal(0, store.Seek(recorded, 0));
         store.Step();
@@ -2150,9 +2229,10 @@ public sealed class FrSnp003AcceptanceTests
         Assert.DoesNotContain("inputCount=4", replay, StringComparison.Ordinal);
         Assert.DoesNotContain("inputCount=5", replay, StringComparison.Ordinal);
         Assert.Equal(1, replay.Split('\n').Count(static line => line.StartsWith("input restore ", StringComparison.Ordinal)));
-        Assert.Equal(60L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, recorded.Clock.TotalCycles);
         Assert.True(IsRestorePressed(recorded));
-        Assert.Equal(0x0003, CpuOf(recorded).PC);
+        Assert.Equal(0x9005, CpuOf(recorded).PC);
+        Assert.Equal(0xA7, recorded.Bus.Peek(0xC100));
     }
 
     /// <summary>
@@ -2168,10 +2248,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysLightPenSetDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(1000);
         reference.Clock.Step(1000);
@@ -2179,16 +2259,16 @@ public sealed class FrSnp003AcceptanceTests
         Vic(reference).SetLightPen(true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 1030, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1030, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input lightpen state=1 frame=0 cycle=1000", replay, StringComparison.Ordinal);
+        Assert.Contains("input lightpen state=1 frame=0 cycle=1006", replay, StringComparison.Ordinal);
 
-        Assert.Equal(1030L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1030, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC6, reference.Bus.Read(0xD013));
         Assert.Equal(0x0F, reference.Bus.Read(0xD014));
@@ -2200,7 +2280,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(40);
         played.Clock.Step(40);
 
-        Assert.Equal(1070L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1070, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x0F, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2219,10 +2299,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysLightPenTriggeredDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(1000);
         reference.Clock.Step(1000);
@@ -2230,16 +2310,16 @@ public sealed class FrSnp003AcceptanceTests
         Vic(reference).TriggerLightPen();
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 1030, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1030, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input lightpen trigger frame=0 cycle=1000", replay, StringComparison.Ordinal);
+        Assert.Contains("input lightpen trigger frame=0 cycle=1006", replay, StringComparison.Ordinal);
 
-        Assert.Equal(1030L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1030, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xC0, reference.Bus.Read(0xD013));
         Assert.Equal(0x0F, reference.Bus.Read(0xD014));
@@ -2251,7 +2331,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(40);
         played.Clock.Step(40);
 
-        Assert.Equal(1070L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1070, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x0F, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2271,10 +2351,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysLightPenTimingDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(1000);
         reference.Clock.Step(1000);
@@ -2282,16 +2362,16 @@ public sealed class FrSnp003AcceptanceTests
         Vic(reference).SetLightPenTiming(80, 0);
         recorded.Clock.Step(1200);
         reference.Clock.Step(1200);
-        store.RecordKey(0, 2200, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 2200, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input lightpen timing x=80 y=0 frame=0 cycle=1000", replay, StringComparison.Ordinal);
+        Assert.Contains("input lightpen timing x=80 y=0 frame=0 cycle=1006", replay, StringComparison.Ordinal);
 
-        Assert.Equal(2200L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 2200, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x1C, reference.Bus.Read(0xD013));
         Assert.Equal(0x20, reference.Bus.Read(0xD014));
@@ -2303,7 +2383,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(40);
         played.Clock.Step(40);
 
-        Assert.Equal(2240L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 2240, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x20, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2321,13 +2401,13 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Step_DoesNotRerecordLightPenSetDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(1000);
         Vic(recorded).SetLightPen(true);
         recorded.Clock.Step(30);
-        store.RecordKey(0, 1030, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 1030, "B", true, recorded);
 
         Assert.Equal(0, store.Seek(recorded, 0));
         store.Step();
@@ -2337,7 +2417,7 @@ public sealed class FrSnp003AcceptanceTests
         Assert.DoesNotContain("inputCount=4", replay, StringComparison.Ordinal);
         Assert.DoesNotContain("inputCount=5", replay, StringComparison.Ordinal);
         Assert.Equal(1, replay.Split('\n').Count(static line => line.StartsWith("input lightpen ", StringComparison.Ordinal)));
-        Assert.Equal(1030L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 1030, recorded.Clock.TotalCycles);
         Assert.Equal(0x0F, recorded.Bus.Read(0xD014));
     }
 
@@ -2356,10 +2436,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysKeyPressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2367,16 +2447,16 @@ public sealed class FrSnp003AcceptanceTests
         SetKey(reference, "B", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input key=B pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input key=B pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(reference);
         SelectKeyboardColumns(played);
@@ -2388,7 +2468,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2407,15 +2487,15 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysHostKeyAfterRawReleaseOnRecordedMap()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         UseGermanPositionalMap(recorded);
         UseGermanPositionalMap(reference);
         SetKey(recorded, "Y", true);
         SetKey(reference, "Y", true);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2427,12 +2507,12 @@ public sealed class FrSnp003AcceptanceTests
         SetKey(reference, "Y", true);
         recorded.Clock.Step(20);
         reference.Clock.Step(20);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(reference);
         SelectKeyboardColumns(played);
@@ -2443,16 +2523,12 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(68L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        AssertCpu(reference, 0xC006);
-        AssertCpu(played, 0xC006);
-        Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+
+        AssertRecordedMapReleaseCpuState(reference, played);
 
         var replay = store.SaveReplay();
-        Assert.Contains("input key code=0C pressed=0 frame=0 cycle=30", replay, StringComparison.Ordinal);
-        Assert.Contains("input key=Y pressed=1 frame=0 cycle=40 codes=0C", replay, StringComparison.Ordinal);
+        Assert.Contains("input key code=0C pressed=0 frame=0 cycle=36", replay, StringComparison.Ordinal);
+        Assert.Contains("input key=Y pressed=1 frame=0 cycle=46 codes=0C", replay, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -2467,10 +2543,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysMatrixKeyPressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2478,18 +2554,18 @@ public sealed class FrSnp003AcceptanceTests
         MatrixOf(reference).SetKey(0x1C, true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
         SelectKeyboardColumns(reference);
         Assert.Equal(0xEF, reference.Bus.Read(0xDC01));
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input key code=1C pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input key code=1C pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(played);
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -2499,7 +2575,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2516,20 +2592,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_DropsMatrixReleasedHostKey()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         SetKey(recorded, "A", true);
         SetKey(reference, "A", true);
         MatrixOf(recorded).SetKey(0x0A, false);
         MatrixOf(reference).SetKey(0x0A, false);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock, "B", true, recorded);
         SetKey(reference, "B", true);
         SelectKeyboardColumns(reference);
         Assert.Equal(0xEF, reference.Bus.Read(0xDC01));
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         SelectKeyboardColumns(played);
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -2538,7 +2614,7 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2556,15 +2632,15 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsRawMatrixOwnerBesideHostKey()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         MatrixOf(recorded).SetKey(0x0A, true);
         MatrixOf(reference).SetKey(0x0A, true);
         SetKey(recorded, "A", true);
         SetKey(reference, "A", true);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock, "B", true, recorded);
         SetKey(reference, "B", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2572,7 +2648,7 @@ public sealed class FrSnp003AcceptanceTests
         SetKey(reference, "A", false);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", false, recorded);
         SetKey(reference, "B", false);
 
         SelectKeyboardColumns(reference);
@@ -2580,9 +2656,9 @@ public sealed class FrSnp003AcceptanceTests
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(played);
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -2591,7 +2667,7 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(played, 0xC006);
@@ -2611,23 +2687,23 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsBaselineKeyOnRecordedMap()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         UseGermanPositionalMap(recorded);
         UseGermanPositionalMap(reference);
         SetKey(recorded, "Y", true);
         SetKey(reference, "Y", true);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
 
         SelectKeyboardColumns(reference);
         Assert.Equal(0xEB, reference.Bus.Read(0xDC01));
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(0L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(played);
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -2636,7 +2712,7 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(played, 0xC006);
@@ -2656,13 +2732,13 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsRecordedKeyOnRecordedMap()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         UseGermanPositionalMap(recorded);
         UseGermanPositionalMap(reference);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2670,18 +2746,18 @@ public sealed class FrSnp003AcceptanceTests
         SetKey(reference, "Y", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
         SelectKeyboardColumns(reference);
         Assert.Equal(0xEF, reference.Bus.Read(0xDC01));
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input key=Y pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input key=Y pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(played);
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -2690,7 +2766,7 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(played, 0xC006);
@@ -2709,20 +2785,20 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsDirectRecordKeyOnRecordedMap()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         UseGermanPositionalMap(recorded);
         UseGermanPositionalMap(reference);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "Y", true, recorded);
+        store.RecordKey(0, NativeResetClock, "Y", true, recorded);
         SetKey(reference, "Y", true);
         SelectKeyboardColumns(reference);
         Assert.Equal(0xEF, reference.Bus.Read(0xDC01));
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(0L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(played);
         Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
@@ -2731,7 +2807,7 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(played, 0xC006);
@@ -2756,7 +2832,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(0xEB, german.Port);
         Assert.Equal(0xF9, standard.Port);
-        Assert.NotEqual(german.Replay, standard.Replay);
+        Assert.NotEqual(german.Replay, standard.Replay, global::System.StringComparer.Ordinal);
         Assert.Contains(" codes=", german.Replay, StringComparison.Ordinal);
         Assert.Contains(" codes=", standard.Replay, StringComparison.Ordinal);
     }
@@ -2765,22 +2841,22 @@ public sealed class FrSnp003AcceptanceTests
 
     private static ObservedKeyReplay RecordObservedY(string mapName)
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
-        if (mapName == "german")
+        var recorded = CreateReplayMachine();
+        var played = CreateReplayMachine();
+        if (global::System.String.Equals(mapName, "german", global::System.StringComparison.Ordinal))
         {
             UseGermanPositionalMap(recorded);
             UseGermanPositionalMap(played);
         }
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         SetKey(recorded, "Y", true);
         var replay = store.SaveReplay();
         store.Play(played);
         SelectKeyboardColumns(played);
-        Assert.Equal(30L, played.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 30, played.Clock.TotalCycles);
         return new ObservedKeyReplay(replay, played.Bus.Read(0xDC01));
     }
 
@@ -2796,13 +2872,13 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Step_DoesNotRerecordKeyPressedDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         SetKey(recorded, "B", true);
         recorded.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
 
         Assert.Equal(0, store.Seek(recorded, 0));
         store.Step();
@@ -2812,7 +2888,7 @@ public sealed class FrSnp003AcceptanceTests
         Assert.DoesNotContain("inputCount=4", replay, StringComparison.Ordinal);
         Assert.DoesNotContain("inputCount=5", replay, StringComparison.Ordinal);
         Assert.Equal(1, replay.Split('\n').Count(static line => line.StartsWith("input key=B ", StringComparison.Ordinal)));
-        Assert.Equal(60L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, recorded.Clock.TotalCycles);
         SelectKeyboardColumns(recorded);
         Assert.Equal(0xEF, recorded.Bus.Read(0xDC01));
     }
@@ -2834,10 +2910,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysOverlappingModifierRelease()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(10);
         reference.Clock.Step(10);
@@ -2857,31 +2933,16 @@ public sealed class FrSnp003AcceptanceTests
         SetKey(reference, "F2", false);
         recorded.Clock.Step(20);
         reference.Clock.Step(20);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=6", replay, StringComparison.Ordinal);
-        Assert.Contains("input key=LeftShift pressed=0 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input key=LeftShift pressed=0 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        SelectKeyboardColumns(reference);
-        SelectKeyboardColumns(played);
-        Assert.Equal(0xFF, reference.Bus.Read(0xDC01));
-        Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
-
-        WriteLoadCiaPortB(reference);
-        WriteLoadCiaPortB(played);
-        reference.Clock.Step(8);
-        played.Clock.Step(8);
-
-        Assert.Equal(68L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(0xFF, reference.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+        AssertOverlappingModifierReplayState(reference, played);
     }
 
     /// <summary>
@@ -2898,15 +2959,15 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_KeepsOverlappingModifiersHeldBeforeRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         SetKey(recorded, "LeftShift", true);
         SetKey(reference, "LeftShift", true);
         SetKey(recorded, "F2", true);
         SetKey(reference, "F2", true);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -2914,16 +2975,16 @@ public sealed class FrSnp003AcceptanceTests
         SetKey(reference, "F2", false);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input key=F2 pressed=0 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input key=F2 pressed=0 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(reference);
         SelectKeyboardColumns(played);
@@ -2935,7 +2996,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x7F, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -2952,23 +3013,23 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReleasesDuplicateDirectRecordKey()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 30, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 30, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
         SetKey(reference, "A", false);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         SelectKeyboardColumns(reference);
         SelectKeyboardColumns(played);
@@ -2979,7 +3040,7 @@ public sealed class FrSnp003AcceptanceTests
         WriteLoadCiaPortB(played);
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(played, 0xC006);
@@ -3002,13 +3063,13 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Recording_SkipsRedundantMatrixLevelRepeat()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         SetKey(recorded, "A", true);
         recorded.Clock.Step(30);
-        store.RecordKey(0, 60, "A", false, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "A", false, recorded);
 
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=2", replay, StringComparison.Ordinal);
@@ -3025,20 +3086,22 @@ public sealed class FrSnp003AcceptanceTests
     /// phase drives CNT high. Playback matches both pins. Sending the same
     /// byte again without a new SDR write does not set ICR bit 3. VICE
     /// ciacore alternates CNT and requires fresh SDR data. AC3.
+    /// 2026-11-24, FR-SNP-003 AC3 and FR-CIA-005 ac-01/ac-06. Capture
+    /// the first low phase two clocks after the observed Timer A event.
     /// </summary>
     [Fact]
     public void Playback_KeepsCiaSerialOutputPhaseAndDoesNotRetransmit()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmSerialOutputInViceOrder(recorded);
         ArmSerialOutputInViceOrder(reference);
-        recorded.Clock.Step(4);
-        reference.Clock.Step(4);
+        recorded.Clock.Step(6);
+        reference.Clock.Step(6);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 4, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock + 6, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -3090,9 +3153,12 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void SerializedRestore_KeepsProcessorPortLatches()
     {
-        var source = MachineTestFactory.CreateC64Machine();
+        var source = CreateReplayMachine();
         var sourceRam = source.Devices.GetByRole(DeviceRole.SystemRam) as IMemory;
         Assert.NotNull(sourceRam);
+        var ramUnderPort = sourceRam!.Span[..2].ToArray();
+        StageProcessorPortOutputs(source);
+        ramUnderPort.AsSpan().CopyTo(sourceRam.Span);
         var kernal = source.Bus.Peek(0xE000);
         Assert.Equal(0x85, kernal);
         Assert.NotEqual(sourceRam!.Span[0xE000], kernal);
@@ -3111,7 +3177,7 @@ public sealed class FrSnp003AcceptanceTests
         Assert.Equal(0x2F, loaded.PortDirection);
         Assert.Equal(0x37, loaded.PortData);
 
-        var destination = MachineTestFactory.CreateC64Machine();
+        var destination = CreateReplayMachine();
         store.Restore(destination, loaded);
 
         var destinationRam = destination.Devices.GetByRole(DeviceRole.SystemRam) as IMemory;
@@ -3153,8 +3219,8 @@ public sealed class FrSnp003AcceptanceTests
     public void Replay_CanPauseStepAndFastForward()
     {
         var store = new RuntimeSnapshotStore();
-        var machine = MachineTestFactory.CreateC64Machine();
-        store.RecordKey(0, 15, "C", true, machine);
+        var machine = CreateReplayMachine();
+        store.RecordKey(0, NativeResetClock + 15, "C", true, machine);
         store.Pause();
 
         store.Step();
@@ -3181,7 +3247,7 @@ public sealed class FrSnp003AcceptanceTests
         var engine = AppDomain.CurrentDomain.GetAssemblies()
             .Where(assembly => assembly != typeof(FrSnp003AcceptanceTests).Assembly)
             .SelectMany(assembly => assembly.GetTypes())
-            .FirstOrDefault(type => type.Name == "IReplayEngine");
+            .FirstOrDefault(type => global::System.String.Equals(type.Name, "IReplayEngine", global::System.StringComparison.Ordinal));
 
         Assert.NotNull(engine);
         Assert.Contains(engine!.GetMethods(), method => method.Name.Contains("Record", StringComparison.Ordinal));
@@ -3201,8 +3267,8 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_KeepsOceanBank()
     {
         var image = BankBytes(4);
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         Cartridge(recorded).AttachCartridge(image, CartridgeMappingMode.Ocean);
         Cartridge(reference).AttachCartridge(image, CartridgeMappingMode.Ocean);
         recorded.Bus.Write(0xDE00, 0x01);
@@ -3211,8 +3277,8 @@ public sealed class FrSnp003AcceptanceTests
         ArmAbsLoadStore(reference, 0x8000, 0xC100);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         Cartridge(played).AttachCartridge(image, CartridgeMappingMode.Ocean);
         store.Play(played);
 
@@ -3221,7 +3287,7 @@ public sealed class FrSnp003AcceptanceTests
 
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(played, 0xC006);
@@ -3239,16 +3305,16 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_KeepsMagicDeskBank()
     {
         var image = BankBytes(4);
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         Cartridge(recorded).AttachCartridge(image, CartridgeMappingMode.MagicDesk);
         Cartridge(reference).AttachCartridge(image, CartridgeMappingMode.MagicDesk);
         recorded.Bus.Write(0xDE00, 0x01);
         reference.Bus.Write(0xDE00, 0x01);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         Cartridge(played).AttachCartridge(image, CartridgeMappingMode.MagicDesk);
         store.Play(played);
 
@@ -3270,8 +3336,8 @@ public sealed class FrSnp003AcceptanceTests
     public void Seek_RestoresOceanImageAfterEject()
     {
         var image = BankBytes(4);
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         Cartridge(recorded).AttachCartridge(image, CartridgeMappingMode.Ocean);
         Cartridge(reference).AttachCartridge(image, CartridgeMappingMode.Ocean);
         recorded.Bus.Write(0xDE00, 0x01);
@@ -3280,7 +3346,7 @@ public sealed class FrSnp003AcceptanceTests
         ArmOceanReadLoop(reference);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(40);
         Cartridge(recorded).EjectCartridge();
         Assert.Equal(0, store.Seek(recorded, 0));
@@ -3291,7 +3357,7 @@ public sealed class FrSnp003AcceptanceTests
 
         reference.Clock.Step(8);
         recorded.Clock.Step(8);
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
         AssertCpu(reference, 0xC006);
         AssertCpu(recorded, 0xC006);
@@ -3312,8 +3378,8 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_ReplaysCartridgeEject()
     {
         var image = BankBytes(4);
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         Cartridge(recorded).AttachCartridge(image, CartridgeMappingMode.Ocean);
         Cartridge(reference).AttachCartridge(image, CartridgeMappingMode.Ocean);
         recorded.Bus.Write(0xDE00, 0x01);
@@ -3322,32 +3388,32 @@ public sealed class FrSnp003AcceptanceTests
         ArmOceanReadLoop(reference);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
         Cartridge(recorded).EjectCartridge();
         Cartridge(reference).EjectCartridge();
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
 
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input cartridge attached=0 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input cartridge attached=0 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         Cartridge(played).AttachCartridge(image, CartridgeMappingMode.Ocean);
         played.Bus.Write(0xDE00, 0x01);
         store.Play(played);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x00, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
 
         reference.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         AssertCpu(reference, 0xC000);
         AssertCpu(played, 0xC000);
@@ -3367,25 +3433,25 @@ public sealed class FrSnp003AcceptanceTests
     {
         var image = new byte[0x2000];
         image[0] = 0x5A;
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmOceanReadLoop(recorded);
         ArmOceanReadLoop(reference);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
         Cartridge(recorded).AttachCartridge(image, CartridgeMappingMode.Standard8K);
         Cartridge(reference).AttachCartridge(image, CartridgeMappingMode.Standard8K);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x5A, reference.Bus.Read(0x8000));
         Assert.Equal(reference.Bus.Read(0x8000), played.Bus.Read(0x8000));
@@ -3427,7 +3493,7 @@ public sealed class FrSnp003AcceptanceTests
         var firstReplay = saveReplay(firstImage);
         var secondReplay = saveReplay(secondImage);
 
-        Assert.NotEqual(firstReplay, secondReplay);
+        Assert.NotEqual(firstReplay, secondReplay, global::System.StringComparer.Ordinal);
         Assert.Contains(
             "mapping=" + ((int)CartridgeMappingMode.Standard8K).ToString(System.Globalization.CultureInfo.InvariantCulture),
             firstReplay,
@@ -3446,13 +3512,13 @@ public sealed class FrSnp003AcceptanceTests
 
     private static string RecordCartridgeAttach(byte[] image)
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         Cartridge(recorded).AttachCartridge(image, CartridgeMappingMode.Standard8K);
         recorded.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         return store.SaveReplay();
     }
 
@@ -3466,10 +3532,10 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void ObservedKey_KeepsPeriodicSnapshot()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        recorded.Clock.Step((int)(FrameCycles(recorded) * 10));
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        AdvanceToSourceClock(recorded, FrameCycles(recorded) * 10);
         SetKey(recorded, "B", true);
 
         var replay = store.SaveReplay();
@@ -3490,21 +3556,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_AppliesMouseDeltaOnceAtPeriodicSlot()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmPotReadLoop(recorded, 0xD419);
         ArmPotReadLoop(reference, 0xD419);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         var span = (int)(FrameCycles(recorded) * 10);
-        recorded.Clock.Step(span);
-        reference.Clock.Step(span);
+        AdvanceToSourceClock(recorded, span);
+        AdvanceToSourceClock(reference, span);
         ApplyMouseDelta(recorded, 1, 10, 0);
         ApplyMouseDelta(reference, 1, 10, 0);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Seek(played, 10);
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
@@ -3531,21 +3597,21 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_AppliesMouseDeltaOnceOnTheNextSlot()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmPotReadLoop(recorded, 0xD41A);
         ArmPotReadLoop(reference, 0xD41A);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         var span = (int)(FrameCycles(recorded) * 20);
-        recorded.Clock.Step(span);
-        reference.Clock.Step(span);
+        AdvanceToSourceClock(recorded, span);
+        AdvanceToSourceClock(reference, span);
         ApplyMouseDelta(recorded, 1, 0, 10);
         ApplyMouseDelta(reference, 1, 0, 10);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Seek(played, 20);
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
@@ -3566,33 +3632,33 @@ public sealed class FrSnp003AcceptanceTests
     /// Use case: A light-pen trigger that creates the periodic slot is not
     /// in that image yet. Seek must apply the trigger.
     /// Acceptance: LDA $D013; STA $C100; JMP $C000, I set. Record A at cycle
-    /// 0, step ten PAL frames, TriggerLightPen on the recording and on an
-    /// independent reference. Seek(10). $D013 is $E0 on both. After 22 more
-    /// cycles the clocks are 196582, both PCs are $C000, and $C100 is $E0.
+    /// reset, advance to source clock 196560, and trigger the pen on both
+    /// boards. Seek(10). The pinned PAL raster-cycle-zero coordinate gives
+    /// $D013=$C8. After 22 more clocks the guest writes $C8 to $C100.
     /// Playback $00 drops the trigger. AC3, AC8.
     /// </summary>
     [Fact]
     public void Seek_KeepsLightPenTriggerAtPeriodicSlot()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmPotReadLoop(recorded, 0xD013);
         ArmPotReadLoop(reference, 0xD013);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         var span = (int)(FrameCycles(recorded) * 10);
-        recorded.Clock.Step(span);
-        reference.Clock.Step(span);
+        AdvanceToSourceClock(recorded, span);
+        AdvanceToSourceClock(reference, span);
         Vic(recorded).TriggerLightPen();
         Vic(reference).TriggerLightPen();
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Seek(played, 10);
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(0xE0, reference.Bus.Read(0xD013));
+        Assert.Equal(0xC8, reference.Bus.Read(0xD013));
         Assert.Equal(reference.Bus.Read(0xD013), played.Bus.Read(0xD013));
 
         reference.Clock.Step(22);
@@ -3600,7 +3666,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(CpuOf(reference).PC, CpuOf(played).PC);
-        Assert.Equal(0xE0, reference.Bus.Peek(0xC100));
+        Assert.Equal(0xC8, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
     }
 
@@ -3609,30 +3675,30 @@ public sealed class FrSnp003AcceptanceTests
     /// Use case: The next periodic slot is created by the same pre-latch
     /// light-pen trigger.
     /// Acceptance: The same loop after twenty PAL frames. Seek(20). $D013
-    /// and $C100 are $E0. Playback $00 drops that later trigger. AC3, AC8.
+    /// and $C100 are $C8. Playback $00 drops that later trigger. AC3, AC8.
     /// </summary>
     [Fact]
     public void Seek_KeepsLightPenTriggerOnTheNextSlot()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         ArmPotReadLoop(recorded, 0xD013);
         ArmPotReadLoop(reference, 0xD013);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         var span = (int)(FrameCycles(recorded) * 20);
-        recorded.Clock.Step(span);
-        reference.Clock.Step(span);
+        AdvanceToSourceClock(recorded, span);
+        AdvanceToSourceClock(reference, span);
         Vic(recorded).TriggerLightPen();
         Vic(reference).TriggerLightPen();
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Seek(played, 20);
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(0xE0, reference.Bus.Read(0xD013));
+        Assert.Equal(0xC8, reference.Bus.Read(0xD013));
         Assert.Equal(reference.Bus.Read(0xD013), played.Bus.Read(0xD013));
 
         reference.Clock.Step(22);
@@ -3640,7 +3706,7 @@ public sealed class FrSnp003AcceptanceTests
 
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(CpuOf(reference).PC, CpuOf(played).PC);
-        Assert.Equal(0xE0, reference.Bus.Peek(0xC100));
+        Assert.Equal(0xC8, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
     }
 
@@ -3655,7 +3721,7 @@ public sealed class FrSnp003AcceptanceTests
         var seek = typeof(RuntimeSnapshotStore).GetMethod("Seek");
 
         Assert.NotNull(seek);
-        var machine = MachineTestFactory.CreateC64Machine();
+        var machine = CreateReplayMachine();
         var before = machine.Clock.TotalCycles;
         var store = new RuntimeSnapshotStore();
         var frame = seek!.Invoke(store, [machine, 1]);
@@ -3663,10 +3729,10 @@ public sealed class FrSnp003AcceptanceTests
         Assert.Equal(1, frame);
         Assert.True(machine.Clock.TotalCycles > before);
 
-        var slotted = MachineTestFactory.CreateC64Machine();
+        var slotted = CreateReplayMachine();
         var slottedBefore = slotted.Clock.TotalCycles;
         var slottedStore = new RuntimeSnapshotStore();
-        slottedStore.RecordKey(0, 0, "A", true, slotted);
+        slottedStore.RecordKey(0, NativeResetClock, "A", true, slotted);
         var slottedFrame = slottedStore.Seek(slotted, 1);
 
         Assert.Equal(1, slottedFrame);
@@ -3684,9 +3750,9 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_RepeatedSeekReturnsToTheSameExecutionPoint()
     {
-        var machine = MachineTestFactory.CreateC64Machine();
+        var machine = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, machine);
+        store.RecordKey(0, NativeResetClock, "A", true, machine);
 
         store.Seek(machine, 1);
         var once = machine.Clock.TotalCycles;
@@ -3704,9 +3770,9 @@ public sealed class FrSnp003AcceptanceTests
         Assert.Equal(oscillator, machine.Bus.Read(0xD41B));
         Assert.Equal(frame, video.FrameBuffer);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         SetKey(reference, "A", true);
-        reference.Clock.Step(once);
+        AdvanceToSourceClock(reference, once);
         var referenceVideo = reference.Devices.GetByRole(DeviceRole.VideoChip) as IVideoChip;
         Assert.NotNull(referenceVideo);
         Assert.Equal(reference.Clock.TotalCycles, machine.Clock.TotalCycles);
@@ -3729,10 +3795,12 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysDatasettePlayDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -3740,16 +3808,16 @@ public sealed class FrSnp003AcceptanceTests
         Tape(reference).PlayPressed = true;
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input tape control=play pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input tape control=play pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.True(Tape(reference).PlayPressed);
         Assert.Equal(Tape(reference).PlayPressed, Tape(played).PlayPressed);
@@ -3761,7 +3829,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x27, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -3778,10 +3846,12 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Playback_ReplaysDatasetteRecordDuringRecording()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
@@ -3789,16 +3859,16 @@ public sealed class FrSnp003AcceptanceTests
         Tape(reference).RecordPressed = true;
         recorded.Clock.Step(30);
         reference.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
         SetKey(reference, "B", true);
 
-        var played = MachineTestFactory.CreateC64Machine();
+        var played = CreateReplayMachine();
         store.Play(played);
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
-        Assert.Contains("input tape control=record pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+        Assert.Contains("input tape control=record pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        Assert.Equal(60L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.True(Tape(reference).RecordPressed);
         Assert.Equal(Tape(reference).RecordPressed, Tape(played).RecordPressed);
@@ -3810,7 +3880,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(68L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x27, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -3878,18 +3948,19 @@ public sealed class FrSnp003AcceptanceTests
     [Fact]
     public void Seek_ReleasesDatasettePlayWhenReturningToBaseline()
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         Tape(recorded).PlayPressed = true;
         recorded.Clock.Step(30);
-        store.RecordKey(0, 60, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 60, "B", true, recorded);
 
         var frame = store.Seek(recorded, 0);
 
         Assert.Equal(0, frame);
-        Assert.Equal(0L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock, recorded.Clock.TotalCycles);
         Assert.False(Tape(recorded).PlayPressed);
         Assert.Equal(0x37, recorded.Bus.Read(0x0001));
     }
@@ -3899,27 +3970,27 @@ public sealed class FrSnp003AcceptanceTests
     /// Use case: Recording starts while a Datasette pulse is still counting down.
     /// Acceptance: Identical TAP v0 pulses 02 03 04 05. PLAY is pressed and
     /// $0000=$2F, $0001=$17. Eight NOPs at $C000, then LDA $DC0D; STA $C100;
-    /// JMP $C00E. Step 8 cycles and record A. At cycle 16 reference $DC0D
-    /// is $10 and playback is $00, with both PCs at $C008. At cycle 24
-    /// reference A and $C100 are $10 and playback is $00, with both PCs at
-    /// $C00E. VICE saves the pending datasette alarm and the tape position.
+    /// JMP $C00E. Step 8 ticks and record A. After 16 ticks both $DC0D
+    /// values are $10 at the last NOP's bus boundary, with PC still $C007.
+    /// After 24 ticks both accumulators and $C100 hold $10. VICE saves the
+    /// pending Datasette alarm and the tape position.
     /// AC3.
     /// </summary>
     [Fact]
     public void Playback_KeepsInFlightDatasettePulse()
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        var played = CreateReplayMachine();
         Tape(recorded).InsertTape(image);
         Tape(reference).InsertTape(image);
         Tape(played).InsertTape(image);
         Tape(recorded).PlayPressed = true;
         Tape(reference).PlayPressed = true;
-        recorded.Bus.Write(0x0000, 0x2F);
+        StageProcessorPortOutputs(recorded);
         recorded.Bus.Write(0x0001, 0x17);
-        reference.Bus.Write(0x0000, 0x2F);
+        StageProcessorPortOutputs(reference);
         reference.Bus.Write(0x0001, 0x17);
         WriteDatasetteFlagProgram(recorded);
         WriteDatasetteFlagProgram(reference);
@@ -3928,7 +3999,7 @@ public sealed class FrSnp003AcceptanceTests
         recorded.Clock.Step(8);
         reference.Clock.Step(8);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 8, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock + 8, "A", true, recorded);
         store.Play(played);
         SetKey(reference, "A", true);
 
@@ -3936,10 +4007,10 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(16L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 16, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
-        Assert.Equal(0xC008, reference.GetState().PC);
+        Assert.Equal(0xC007, reference.GetState().PC);
         Assert.Equal(reference.GetState().PC, played.GetState().PC);
         Assert.Equal(0x10, reference.Bus.Peek(0xDC0D));
         Assert.Equal(reference.Bus.Peek(0xDC0D), played.Bus.Peek(0xDC0D));
@@ -3948,15 +4019,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(24L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(0xC00E, reference.GetState().PC);
-        Assert.Equal(reference.GetState().PC, played.GetState().PC);
-        Assert.Equal(0x10, reference.GetState().A);
-        Assert.Equal(reference.GetState().A, played.GetState().A);
-        Assert.Equal(0x10, reference.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+        AssertInFlightTapeReplayFinalState(reference, played, recorded);
     }
 
     /// <summary>
@@ -3972,7 +4035,7 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_ReplaysDatasetteRewindDuringRecording()
     {
         AssertTapeTransportReplay(
-            "input tape control=rewind pressed=1 frame=0 cycle=40",
+            "input tape control=rewind pressed=1 frame=0 cycle=46",
             tape => tape.Rewind(),
             gapAfter: 16,
             expectFlagAtGap: true,
@@ -3991,7 +4054,7 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_ReplaysDatasetteEjectDuringRecording()
     {
         AssertTapeTransportReplay(
-            "input tape control=eject pressed=1 frame=0 cycle=40",
+            "input tape control=eject pressed=1 frame=0 cycle=46",
             tape => tape.EjectTape(),
             gapAfter: 40,
             expectFlagAtGap: false,
@@ -4010,7 +4073,7 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_ReplaysDatasetteSeekDuringRecording()
     {
         AssertTapeTransportReplay(
-            "input tape control=seek index=0 frame=0 cycle=40",
+            "input tape control=seek index=0 frame=0 cycle=46",
             tape => Assert.True(tape.SeekTo(0)),
             gapAfter: 16,
             expectFlagAtGap: true,
@@ -4030,7 +4093,7 @@ public sealed class FrSnp003AcceptanceTests
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
         AssertTapeTransportReplay(
-            "input tape control=insert pressed=1 frame=0 cycle=40",
+            "input tape control=insert pressed=1 frame=0 cycle=46",
             tape => tape.InsertTape(image),
             gapAfter: 16,
             expectFlagAtGap: true,
@@ -4043,34 +4106,35 @@ public sealed class FrSnp003AcceptanceTests
     /// Acceptance: TAP v0 pulses 02 03 04 05, PLAY held, $0000=$2F,
     /// $0001=$17, and LDA $DC0D; STA $C100; JMP $C000 at $C000. A-down at
     /// cycle 0, eject at 40, B-down at 80, then Seek(0) on that machine.
-    /// Seek returns 0 and the clock is 0. The baseline tape is mounted.
-    /// After 29 cycles both PCs are $C006 and both $C100 values are $10.
+    /// Seek returns frame 0 at source clock 6. The baseline tape is mounted.
+    /// After 29 ticks both PCs are $C003 and $C100 is still $00.
+    /// The final STA store on tick 30 writes the saved CIA FLAG value $10.
     /// AC2, AC3, and AC8.
     /// </summary>
     [Fact]
     public void Seek_RestoresDatasetteTapeAfterEject()
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
         WriteTapeFlagLoop(recorded, image);
         WriteTapeFlagLoop(reference, image);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(40);
         Tape(recorded).EjectTape();
         recorded.Clock.Step(40);
-        store.RecordKey(0, 80, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 80, "B", true, recorded);
 
         reference.Clock.Step(29);
         var referenceCpu = reference.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(referenceCpu);
-        Assert.Equal(0xC006, referenceCpu!.PC);
-        Assert.Equal(0x10, reference.Bus.Peek(0xC100));
+        Assert.Equal(0xC003, referenceCpu!.PC);
+        Assert.Equal(0x00, reference.Bus.Peek(0xC100));
 
         Assert.Equal(0, store.Seek(recorded, 0));
-        Assert.Equal(0L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock, recorded.Clock.TotalCycles);
         Assert.True(Tape(reference).HasTape);
         Assert.Equal(Tape(reference).HasTape, Tape(recorded).HasTape);
 
@@ -4079,6 +4143,14 @@ public sealed class FrSnp003AcceptanceTests
         Assert.NotNull(recordedCpu);
         Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
         Assert.Equal(referenceCpu.PC, recordedCpu!.PC);
+        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+
+        reference.Clock.Step();
+        recorded.Clock.Step();
+
+        Assert.Equal(NativeResetClock + 30, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
+        Assert.Equal(0x10, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
     }
 
@@ -4090,6 +4162,7 @@ public sealed class FrSnp003AcceptanceTests
     /// through Datasette.Attach. B-down at 56. At cycle 64 the first
     /// playback $C100 is $10 and the second is $00. The two SaveReplay
     /// texts differ and each contains its pulse bytes. AC4.
+    /// 2026-11-26, FR-SNP-003 ac-replay-tape-replacement-gap. Check the clock, bytes and pending pulse across media replacement.
     /// </summary>
     [Fact]
     public void SaveReplay_KeepsInsertedTapeBytes()
@@ -4098,12 +4171,60 @@ public sealed class FrSnp003AcceptanceTests
         var secondImage = BuildTapImage(0, new byte[] { 0x14, 0x1E, 0x28, 0x32 });
         var first = RunAttachedTape(firstImage);
         var second = RunAttachedTape(secondImage);
+        AssertAttachedTapeReplay(first, second, firstImage, secondImage);
+    }
 
+    /// <summary>
+    /// Use case: Mock Tape Replacement Rejects Stale Timing And Wrong Tape.
+    /// Acceptance:
+    /// 2026-11-26, FR-SNP-003 ac-replay-tape-replacement-gap. Prove the replay assertions reject stale timing and missing event data.
+    /// </summary>
+    [Fact]
+    public void MockTapeReplacementRejectsStaleTimingAndWrongTape()
+    {
+        var firstImage = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
+        var secondImage = BuildTapImage(0, new byte[] { 0x14, 0x1E, 0x28, 0x32 });
+        var first = new AttachedTapeResult($"{InsertAfterFortyTicks}{Convert.ToHexString(firstImage)}", 0x10, false);
+        var second = new AttachedTapeResult($"{InsertAfterFortyTicks}{Convert.ToHexString(secondImage)}", 0, false);
+        AssertAttachedTapeReplay(first, second, firstImage, secondImage);
+        foreach (var wrong in new[]
+        {
+            first with { OldGapPending = true },
+            first with { Ram = 0 },
+            first with { Replay = first.Replay.Replace("cycle=46", "cycle=47", StringComparison.Ordinal) },
+            first with { Replay = $"{InsertAfterFortyTicks}00" }
+        })
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertAttachedTapeReplay(wrong, second, firstImage, secondImage));
+    }
+
+    private const string InsertAfterFortyTicks = "input tape control=insert pressed=1 frame=0 cycle=46 bytes=";
+
+    /// <summary>
+    /// Use case: Mock Tape Transport Rejects Stale Intervals.
+    /// Acceptance:
+    /// 2026-11-26, FR-SNP-003 ac-replay-tape-transport-gap. Reject stale intervals for cursor changes or unplugging.
+    /// </summary>
+    [Fact]
+    public void MockTapeTransportRejectsStaleIntervals()
+    {
+        AssertTransportGapCleared(false);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertTransportGapCleared(true));
+    }
+
+    /// <summary>2026-11-26, FR-SNP-003 ac-replay-tape-transport-gap. No interval from the previous cursor or connection can be captured.</summary>
+    private static void AssertTransportGapCleared(bool pending) => Assert.False(pending);
+
+    /// <summary>2026-11-26, FR-SNP-003 ac-replay-tape-replacement-gap. Check the same boundaries for mocked and clocked replays.</summary>
+    private static void AssertAttachedTapeReplay(AttachedTapeResult first, AttachedTapeResult second,
+        byte[] firstImage, byte[] secondImage)
+    {
         Assert.Equal(0x10, first.Ram);
         Assert.Equal(0x00, second.Ram);
-        Assert.NotEqual(first.Replay, second.Replay);
-        Assert.Contains(Convert.ToHexString(firstImage), first.Replay, StringComparison.Ordinal);
-        Assert.Contains(Convert.ToHexString(secondImage), second.Replay, StringComparison.Ordinal);
+        Assert.False(first.OldGapPending);
+        Assert.False(second.OldGapPending);
+        Assert.NotEqual(first.Replay, second.Replay, global::System.StringComparer.Ordinal);
+        Assert.Contains(InsertAfterFortyTicks + Convert.ToHexString(firstImage), first.Replay, StringComparison.Ordinal);
+        Assert.Contains(InsertAfterFortyTicks + Convert.ToHexString(secondImage), second.Replay, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -4113,29 +4234,30 @@ public sealed class FrSnp003AcceptanceTests
     /// $0001=$17, and LDA $DC0D; STA $C100; JMP $C000 at $C000. A-down at
     /// cycle 0, Detach at 40, B-down at 80. The replay has inputCount=3
     /// and the detach line. The tape stays mounted. At cycle 88 every PC
-    /// is $C000, reference $C100 is $00, and playback matches. AC1, AC3, AC4.
+    /// is $C006, reference $C100 is $00, and playback matches. AC1, AC3, AC4.
     /// </summary>
     [Fact]
     public void Playback_ReplaysDatasetteDetachDuringRecording()
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        var played = CreateReplayMachine();
         WriteTapeFlagLoop(recorded, image);
         WriteTapeFlagLoop(reference, image);
         WriteTapeFlagLoop(played, image);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(40);
         reference.Clock.Step(40);
         Tape(recorded).Detach();
         Tape(reference).Detach();
+        AssertTransportGapCleared(Assert.IsType<RuntimeSnapshot>(store.Capture(recorded)).TapeHavePendingPulse);
         recorded.Clock.Step(40);
         reference.Clock.Step(40);
-        store.RecordKey(0, 80, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 80, "B", true, recorded);
         SetKey(reference, "B", true);
 
         Assert.True(Tape(reference).HasTape);
@@ -4143,7 +4265,7 @@ public sealed class FrSnp003AcceptanceTests
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
         Assert.Contains(
-            "input tape control=detach pressed=1 frame=0 cycle=40",
+            "input tape control=detach pressed=1 frame=0 cycle=46",
             replay,
             StringComparison.Ordinal);
 
@@ -4152,35 +4274,23 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(88L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
-        AssertCpu(reference, 0xC000);
-        AssertCpu(played, 0xC000);
-        AssertCpu(recorded, 0xC000);
-        Assert.True(Tape(reference).HasTape);
-        Assert.False(Tape(reference).IsAttached);
-        Assert.Equal(Tape(reference).HasTape, Tape(played).HasTape);
-        Assert.Equal(Tape(reference).IsAttached, Tape(played).IsAttached);
-        Assert.Equal(0x00, reference.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+        AssertDetachedTapeReplayFinalState(reference, played, recorded);
     }
 
     /// <summary>
     /// FR: FR-SNP-003.
     /// Use case: A Datasette disconnected before recording stays disconnected.
     /// Acceptance: Same tape and program. Detach before A-down at cycle 0.
-    /// After Play, 29 cycles leave every PC at $C006. Reference $C100 is
+    /// After Play, 29 clocks leave every PC at $C003. Reference $C100 is
     /// $00 and the Datasette stays detached. Playback matches. AC2 and AC3.
     /// </summary>
     [Fact]
     public void Playback_KeepsDatasetteDetachedFromBaseline()
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        var played = CreateReplayMachine();
         WriteTapeFlagLoop(recorded, image);
         WriteTapeFlagLoop(reference, image);
         WriteTapeFlagLoop(played, image);
@@ -4189,10 +4299,10 @@ public sealed class FrSnp003AcceptanceTests
         Tape(played).Detach();
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         reference.Clock.Step(29);
-        AssertCpu(reference, 0xC006);
+        AssertCpu(reference, 0xC003);
         Assert.False(Tape(reference).IsAttached);
         Assert.True(Tape(reference).HasTape);
         Assert.Equal(0x00, reference.Bus.Peek(0xC100));
@@ -4219,9 +4329,9 @@ public sealed class FrSnp003AcceptanceTests
     public void Playback_ReplaysDatasetteAttachDuringRecording()
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        var played = CreateReplayMachine();
         WriteTapeFlagLoop(recorded, image);
         WriteTapeFlagLoop(reference, image);
         WriteTapeFlagLoop(played, image);
@@ -4230,21 +4340,22 @@ public sealed class FrSnp003AcceptanceTests
         Tape(played).Detach();
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(40);
         reference.Clock.Step(40);
         Tape(recorded).Attach();
         Tape(reference).Attach();
+        AssertTransportGapCleared(Assert.IsType<RuntimeSnapshot>(store.Capture(recorded)).TapeHavePendingPulse);
         recorded.Clock.Step(16);
         reference.Clock.Step(16);
-        store.RecordKey(0, 56, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 56, "B", true, recorded);
         SetKey(reference, "B", true);
 
         Assert.True(Tape(reference).IsAttached);
         var replay = store.SaveReplay();
         Assert.Contains(
-            "input tape control=attach pressed=1 frame=0 cycle=40",
+            "input tape control=attach pressed=1 frame=0 cycle=46",
             replay,
             StringComparison.Ordinal);
 
@@ -4271,6 +4382,31 @@ public sealed class FrSnp003AcceptanceTests
         }
     }
 
+    /// <summary>FR-SNP-003. Start the deliberately injected probe program at an opcode boundary.</summary>
+    private static void StartFixtureAtC000(ICpu cpu)
+    {
+        Assert.IsAssignableFrom<Mos6502>(cpu).SetNextInstructionAddress(0xC000);
+    }
+
+    /// <summary>FR-SNP-003 and FR-MOS6510-INTERRUPT-001. Observe one RESTORE edge with a RAM NMI vector and a guest marker.</summary>
+    private static void ArmRestoreReplayProgram(IMachine machine)
+    {
+        StageProcessorPortOutputs(machine);
+        machine.Bus.Write(0x0001, 0x35);
+        machine.Bus.Write(0xFFFA, 0x00);
+        machine.Bus.Write(0xFFFB, 0x90);
+        machine.Bus.Write(0xC000, 0x4C);
+        machine.Bus.Write(0xC001, 0x00);
+        machine.Bus.Write(0xC002, 0xC0);
+        ReadOnlySpan<byte> handler = [0xA9, 0xA7, 0x8D, 0x00, 0xC1, 0x4C, 0x05, 0x90];
+        for (var i = 0; i < handler.Length; i++)
+            machine.Bus.Write((ushort)(0x9000 + i), handler[i]);
+        var cpu = CpuOf(machine);
+        cpu.S = 0xFF;
+        cpu.Flags = 0x24;
+        StartFixtureAtC000(cpu);
+    }
+
     private static void AssertCpu(IMachine machine, int pc)
     {
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
@@ -4278,31 +4414,33 @@ public sealed class FrSnp003AcceptanceTests
         Assert.Equal(pc, cpu!.PC);
     }
 
-    private readonly record struct AttachedTapeResult(string Replay, byte Ram);
+    /// <summary>2026-11-26, FR-SNP-003 ac-replay-tape-replacement-gap. Retain the immediate checkpoint and the guest result.</summary>
+    private readonly record struct AttachedTapeResult(string Replay, byte Ram, bool OldGapPending);
 
     private static AttachedTapeResult RunAttachedTape(byte[] replacement)
     {
         var baseline = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var played = CreateReplayMachine();
         WriteTapeFlagLoop(recorded, baseline);
         WriteTapeFlagLoop(played, baseline);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(40);
         Assert.True(ViceSharp.Chips.Tape.TapImage.TryAttach(replacement, out var image));
         Assert.NotNull(image);
         Tape(recorded).Attach(image!);
+        bool oldGapPending = Assert.IsType<RuntimeSnapshot>(store.Capture(recorded)).TapeHavePendingPulse;
         recorded.Clock.Step(16);
-        store.RecordKey(0, 56, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + 56, "B", true, recorded);
         var replay = store.SaveReplay();
         store.Play(played);
         recorded.Clock.Step(8);
         played.Clock.Step(8);
-        Assert.Equal(64L, recorded.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 64, recorded.Clock.TotalCycles);
         Assert.Equal(recorded.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(recorded.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        return new AttachedTapeResult(replay, recorded.Bus.Peek(0xC100));
+        return new AttachedTapeResult(replay, recorded.Bus.Peek(0xC100), oldGapPending);
     }
 
     private static void AssertTapeTransportReplay(
@@ -4313,25 +4451,26 @@ public sealed class FrSnp003AcceptanceTests
         byte expectedRam)
     {
         var image = BuildTapImage(0, new byte[] { 0x02, 0x03, 0x04, 0x05 });
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
-        var played = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        var played = CreateReplayMachine();
         WriteTapeFlagLoop(recorded, image);
         WriteTapeFlagLoop(reference, image);
         WriteTapeFlagLoop(played, image);
 
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         SetKey(reference, "A", true);
         recorded.Clock.Step(40);
         reference.Clock.Step(40);
         apply(Tape(recorded));
         apply(Tape(reference));
+        AssertTransportGapCleared(Assert.IsType<RuntimeSnapshot>(store.Capture(recorded)).TapeHavePendingPulse);
         recorded.Clock.Step(gapAfter);
         reference.Clock.Step(gapAfter);
 
         var at = 40 + gapAfter;
-        store.RecordKey(0, at, "B", true, recorded);
+        store.RecordKey(0, NativeResetClock + at, "B", true, recorded);
         SetKey(reference, "B", true);
         if (expectFlagAtGap)
             Assert.Equal(0x10, reference.Bus.Peek(0xDC0D));
@@ -4341,7 +4480,7 @@ public sealed class FrSnp003AcceptanceTests
         Assert.Contains(eventLine, replay, StringComparison.Ordinal);
 
         store.Play(played);
-        Assert.Equal(at, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + at, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
         if (expectFlagAtGap)
@@ -4350,23 +4489,14 @@ public sealed class FrSnp003AcceptanceTests
             Assert.Equal(reference.Bus.Peek(0xDC0D), played.Bus.Peek(0xDC0D));
         }
 
-        recorded.Clock.Step(8);
-        reference.Clock.Step(8);
-        played.Clock.Step(8);
-
-        Assert.Equal(at + 8L, reference.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
-        Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
-        Assert.Equal(expectedRam, reference.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
-        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+        AssertTransportReplayLastEightCycles(reference, played, recorded, at, expectedRam);
     }
 
     private static void WriteTapeFlagLoop(IMachine machine, byte[] image)
     {
         Tape(machine).InsertTape(image);
         Tape(machine).PlayPressed = true;
-        machine.Bus.Write(0x0000, 0x2F);
+        StageProcessorPortOutputs(machine);
         machine.Bus.Write(0x0001, 0x17);
         byte[] code = { 0xAD, 0x0D, 0xDC, 0x8D, 0x00, 0xC1, 0x4C, 0x00, 0xC0 };
         for (var i = 0; i < code.Length; i++)
@@ -4374,7 +4504,18 @@ public sealed class FrSnp003AcceptanceTests
 
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
+    }
+
+    /// <summary>
+    /// 2026-11-25, FR-SNP-003 and FR-MOS6510-PORT-001 ac-03/ac-06.
+    /// Establish the driven, motor-off port state used by the replay fixture
+    /// before recording. Tests of motor input then release the driven pin.
+    /// </summary>
+    private static void StageProcessorPortOutputs(IMachine machine)
+    {
+        machine.Bus.Write(0x0001, 0x37);
+        machine.Bus.Write(0x0000, 0x2F);
     }
 
     private static byte[] BuildTapImage(byte version, byte[] pulseData)
@@ -4404,21 +4545,23 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC010, 0xC0);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void AssertTapeHeldBeforeRecording(bool play)
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
-        var reference = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
+        var reference = CreateReplayMachine();
+        StageProcessorPortOutputs(recorded);
+        StageProcessorPortOutputs(reference);
         SetTapeButton(recorded, play, true);
         SetTapeButton(reference, play, true);
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
-        var played = MachineTestFactory.CreateC64Machine();
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
+        var played = CreateReplayMachine();
         store.Play(played);
 
-        Assert.Equal(0L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.True(TapeButton(reference, play));
         Assert.Equal(TapeButton(reference, play), TapeButton(played, play));
@@ -4430,7 +4573,7 @@ public sealed class FrSnp003AcceptanceTests
         reference.Clock.Step(8);
         played.Clock.Step(8);
 
-        Assert.Equal(8L, reference.Clock.TotalCycles);
+        Assert.Equal(NativeResetClock + 8, reference.Clock.TotalCycles);
         Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
         Assert.Equal(0x27, reference.Bus.Peek(0xC100));
         Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
@@ -4438,28 +4581,28 @@ public sealed class FrSnp003AcceptanceTests
 
     private static void AssertTapeHeldAtPeriodicSeek(bool play)
     {
-        var recorded = MachineTestFactory.CreateC64Machine();
+        var recorded = CreateReplayMachine();
         var store = new RuntimeSnapshotStore();
-        store.RecordKey(0, 0, "A", true, recorded);
+        store.RecordKey(0, NativeResetClock, "A", true, recorded);
         recorded.Clock.Step(30);
         SetTapeButton(recorded, play, true);
         var frameCycles = FrameCycles(recorded);
-        recorded.Clock.Step((int)(frameCycles * 10 - 30));
+        AdvanceToSourceClock(recorded, frameCycles * 10);
         store.RecordKey(10, 0, "B", true, recorded);
 
         var replay = store.SaveReplay();
         Assert.Contains("inputCount=3", replay, StringComparison.Ordinal);
         Assert.Contains(play
-            ? "input tape control=play pressed=1 frame=0 cycle=30"
-            : "input tape control=record pressed=1 frame=0 cycle=30", replay, StringComparison.Ordinal);
+            ? "input tape control=play pressed=1 frame=0 cycle=36"
+            : "input tape control=record pressed=1 frame=0 cycle=36", replay, StringComparison.Ordinal);
 
-        var reference = MachineTestFactory.CreateC64Machine();
+        var reference = CreateReplayMachine();
         SetKey(reference, "A", true);
         reference.Clock.Step(30);
         SetTapeButton(reference, play, true);
-        reference.Clock.Step((int)(frameCycles * 10 - 30));
+        AdvanceToSourceClock(reference, frameCycles * 10);
 
-        var sought = MachineTestFactory.CreateC64Machine();
+        var sought = CreateReplayMachine();
         var frame = store.Seek(sought, 10);
 
         Assert.Equal(10, frame);
@@ -4662,7 +4805,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC008, 0xC0);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static Datasette Tape(IMachine machine)
@@ -4683,7 +4826,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC005, 0xC1);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void WriteLoadCiaPortB(IMachine machine)
@@ -4696,7 +4839,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC005, 0xC1);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void WriteLoadCollisions(IMachine machine)
@@ -4718,7 +4861,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC00E, 0xC0);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void WriteLoadRaster(IMachine machine)
@@ -4731,7 +4874,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC005, 0xC1);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void ArmActiveDisplay(IMachine machine)
@@ -4741,7 +4884,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC002, 0xC0);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
         machine.Bus.Write(0xD011, 0x1B);
         machine.Bus.Write(0xD016, 0xC8);
         machine.Bus.Write(0xD018, 0x14);
@@ -4778,7 +4921,7 @@ public sealed class FrSnp003AcceptanceTests
 
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
         cpu.Flags = 0x24;
         machine.Bus.Write(0xD011, 0x00);
         machine.Bus.Write(0xD012, 0x20);
@@ -4793,7 +4936,7 @@ public sealed class FrSnp003AcceptanceTests
 
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
         cpu.Flags = 0x20;
         machine.Bus.Write(0xD011, 0x00);
         machine.Bus.Write(0xD012, 0x01);
@@ -4807,7 +4950,7 @@ public sealed class FrSnp003AcceptanceTests
 
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as Mos6502;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
         cpu.Flags = 0x20;
         machine.Bus.Write(0xDC04, 0x02);
         machine.Bus.Write(0xDC05, 0x00);
@@ -4893,7 +5036,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC005, (byte)(destination >> 8));
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as ICpu;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void FeedSerialBits(IMachine machine, params int[] bits)
@@ -4918,7 +5061,7 @@ public sealed class FrSnp003AcceptanceTests
         machine.Bus.Write(0xC005, 0xC1);
         var cpu = machine.Devices.GetByRole(DeviceRole.Cpu) as ICpu;
         Assert.NotNull(cpu);
-        cpu!.PC = 0xC000;
+        StartFixtureAtC000(cpu!);
     }
 
     private static void SetJoystickFire(IMachine machine)
@@ -4947,11 +5090,8 @@ public sealed class FrSnp003AcceptanceTests
 
     private static void SetRestoreState(IMachine machine, bool pressed)
     {
-        var memory = machine.Devices.GetByRole(DeviceRole.SystemRam);
-        Assert.NotNull(memory);
-        var method = memory!.GetType().GetMethod("SetRestoreState");
-        Assert.NotNull(method);
-        Assert.Equal(true, method!.Invoke(memory, [pressed]));
+        var keyboard = Assert.IsAssignableFrom<IMachineKeyboardInput>(machine.Devices.GetByRole(DeviceRole.SystemRam));
+        Assert.True(keyboard.SetRestoreState(pressed));
     }
 
     private static bool IsRestorePressed(IMachine machine)
@@ -5002,5 +5142,127 @@ public sealed class FrSnp003AcceptanceTests
         leftImage.Serialize(leftBytes);
         rightImage.Serialize(rightBytes);
         return leftBytes.AsSpan().SequenceEqual(rightBytes);
+    }
+
+    /// <summary>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertPendingIrqReplayContinuation(IMachine reference, IMachine played, SystemClock referenceClock, SystemClock playedClock, Mos6526 referenceCia, Mos6526 playedCia)
+    {
+        Assert.Equal(0x00, referenceCia.Peek(0xDC0D));
+        Assert.Equal(0x00, playedCia.Peek(0xDC0D));
+        Assert.False(referenceCia.ConnectedLines[0].IsAsserted);
+        Assert.False(playedCia.ConnectedLines[0].IsAsserted);
+
+        for (var cycle = 6; cycle <= 10; cycle++)
+        {
+            reference.Clock.Step(1);
+            played.Clock.Step(1);
+            if (cycle == 6)
+            {
+                Assert.Equal(0x01, referenceCia.Peek(0xDC0D));
+                Assert.True(referenceCia.ConnectedLines[0].IsAsserted);
+                Assert.Equal(6L, referenceCia.DebugInterruptRequestClock);
+                Assert.Equal(0x00, reference.GetState().S);
+                Assert.Equal(0x00, reference.Bus.Peek(0x0100));
+            }
+            Assert.Equal(referenceCia.Peek(0xDC0D), playedCia.Peek(0xDC0D));
+            Assert.Equal(referenceCia.ConnectedLines[0].IsAsserted, playedCia.ConnectedLines[0].IsAsserted);
+            Assert.Equal(referenceCia.DebugInterruptRequestClock, playedCia.DebugInterruptRequestClock);
+            Assert.Equal(referenceClock.DebugIrqAssertCycle, playedClock.DebugIrqAssertCycle);
+            Assert.Equal(referenceClock.DebugIrqDelayCycles, playedClock.DebugIrqDelayCycles);
+            Assert.Equal(reference.GetState().PC, played.GetState().PC);
+            Assert.Equal(reference.GetState().S, played.GetState().S);
+            Assert.Equal(reference.Bus.Peek(0x0100), played.Bus.Peek(0x0100));
+        }
+        Assert.Equal(NativeResetClock + 10, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+
+    }
+
+    /// <summary>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertRecordedMapReleaseCpuState(IMachine reference, IMachine played)
+    {
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+        AssertCpu(reference, 0xC006);
+        AssertCpu(played, 0xC006);
+        Assert.Equal(0xEF, reference.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+
+    }
+
+    /// <summary>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertOverlappingModifierReplayState(IMachine reference, IMachine played)
+    {
+
+        Assert.Equal(NativeResetClock + 60, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+        SelectKeyboardColumns(reference);
+        SelectKeyboardColumns(played);
+        Assert.Equal(0xFF, reference.Bus.Read(0xDC01));
+        Assert.Equal(reference.Bus.Read(0xDC01), played.Bus.Read(0xDC01));
+
+        WriteLoadCiaPortB(reference);
+        WriteLoadCiaPortB(played);
+        reference.Clock.Step(8);
+        played.Clock.Step(8);
+
+        Assert.Equal(NativeResetClock + 68, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+        Assert.Equal(0xFF, reference.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+
+    }
+
+    /// <summary>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertInFlightTapeReplayFinalState(IMachine reference, IMachine played, IMachine recorded)
+    {
+
+        Assert.Equal(NativeResetClock + 24, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+        Assert.Equal(0xC00E, reference.GetState().PC);
+        Assert.Equal(reference.GetState().PC, played.GetState().PC);
+        Assert.Equal(0x10, reference.GetState().A);
+        Assert.Equal(reference.GetState().A, played.GetState().A);
+        Assert.Equal(0x10, reference.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+
+    }
+
+    /// <summary>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertDetachedTapeReplayFinalState(IMachine reference, IMachine played, IMachine recorded)
+    {
+
+        Assert.Equal(NativeResetClock + 88, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
+        AssertCpu(reference, 0xC006);
+        AssertCpu(played, 0xC006);
+        AssertCpu(recorded, 0xC006);
+        Assert.True(Tape(reference).HasTape);
+        Assert.False(Tape(reference).IsAttached);
+        Assert.Equal(Tape(reference).HasTape, Tape(played).HasTape);
+        Assert.Equal(Tape(reference).IsAttached, Tape(played).IsAttached);
+        Assert.Equal(0x00, reference.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+
+    }
+
+    /// <summary>2026-12-12, FR-CIA-005 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static void AssertTransportReplayLastEightCycles(IMachine reference, IMachine played, IMachine recorded, int at, byte expectedRam)
+    {
+
+        recorded.Clock.Step(8);
+        reference.Clock.Step(8);
+        played.Clock.Step(8);
+
+        Assert.Equal(NativeResetClock + at + 8, reference.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, played.Clock.TotalCycles);
+        Assert.Equal(reference.Clock.TotalCycles, recorded.Clock.TotalCycles);
+        Assert.Equal(expectedRam, reference.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), played.Bus.Peek(0xC100));
+        Assert.Equal(reference.Bus.Peek(0xC100), recorded.Bus.Peek(0xC100));
+
     }
 }

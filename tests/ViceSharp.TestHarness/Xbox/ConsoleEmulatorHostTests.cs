@@ -111,7 +111,7 @@ public sealed class ConsoleEmulatorHostTests
     }
 
     /// <summary>
-    /// FR: FR-INPROC-004, TR: TR-INPROC-005. TEST-INPROC-002.
+    /// FR: FR-INPROC-003, TR: TR-INPROC-005. TEST-INPROC-002.
     /// Use case: A controller press on the head must route to the correct C64 control
     /// port; explicit ports must be swap-immune (unlike the primary-joystick alias).
     /// Acceptance: SetJoystick(Joystick2, 0x01, fire) records control port 2's state

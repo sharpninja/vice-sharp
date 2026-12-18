@@ -11,6 +11,7 @@ namespace ViceSharp.Build.Testing;
 /// failed, blocked (a failure whose message starts with <c>BLOCKED:</c>, the third outcome the cumulative target
 /// reports beside pass and fail), skipped or not executed. A run with zero selected cases is nonpassing.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 internal static class TrxOutcomes
 {
     /// <summary>Prefix a real-bound VSF case uses when it fails because of a named blocker.</summary>
@@ -20,8 +21,8 @@ internal static class TrxOutcomes
 
     internal sealed record TrxSummary(int Total, int Passed, int Failed, int Blocked, int Skipped, int NotExecuted, IReadOnlyList<TrxCase> Cases)
     {
-        public IEnumerable<TrxCase> BlockedCases => Cases.Where(c => c.Outcome == "Blocked");
-        public IEnumerable<TrxCase> FailedCases => Cases.Where(c => c.Outcome == "Failed");
+        public IEnumerable<TrxCase> BlockedCases => Cases.Where(c => string.Equals(c.Outcome, "Blocked", global::System.StringComparison.Ordinal));
+        public IEnumerable<TrxCase> FailedCases => Cases.Where(c => string.Equals(c.Outcome, "Failed", global::System.StringComparison.Ordinal));
     }
 
     /// <summary>Summarizes every TRX file given.</summary>
@@ -32,30 +33,30 @@ internal static class TrxOutcomes
         {
             var document = XDocument.Load(path);
             var project = Path.GetFileNameWithoutExtension(path);
-            var methods = document.Descendants().Where(e => e.Name.LocalName == "UnitTest")
+            var methods = document.Descendants().Where(e => string.Equals(e.Name.LocalName, "UnitTest", global::System.StringComparison.Ordinal))
                 .ToDictionary(
                     e => e.Attribute("id")!.Value,
                     e =>
                     {
-                        var method = e.Descendants().First(x => x.Name.LocalName == "TestMethod");
+                        var method = e.Descendants().First(x => string.Equals(x.Name.LocalName, "TestMethod", global::System.StringComparison.Ordinal));
                         return method.Attribute("className")!.Value + "." + method.Attribute("name")!.Value;
-                    });
-            foreach (var result in document.Descendants().Where(e => e.Name.LocalName == "UnitTestResult"))
+                    }, global::System.StringComparer.Ordinal);
+            foreach (var result in document.Descendants().Where(e => string.Equals(e.Name.LocalName, "UnitTestResult", global::System.StringComparison.Ordinal)))
             {
                 var id = result.Attribute("testId")!.Value;
                 var outcome = result.Attribute("outcome")?.Value ?? "NotExecuted";
-                var message = result.Descendants().FirstOrDefault(e => e.Name.LocalName == "Message")?.Value;
-                if (outcome == "Failed" && message is not null && message.TrimStart().StartsWith(BlockedPrefix, StringComparison.Ordinal))
+                var message = result.Descendants().FirstOrDefault(e => string.Equals(e.Name.LocalName, "Message", global::System.StringComparison.Ordinal))?.Value;
+                if (string.Equals(outcome, "Failed", global::System.StringComparison.Ordinal) && message is not null && message.TrimStart().StartsWith(BlockedPrefix, StringComparison.Ordinal))
                     outcome = "Blocked";
                 cases.Add(new TrxCase(project, methods.TryGetValue(id, out var name) ? name : result.Attribute("testName")!.Value, outcome, message));
             }
         }
         return new TrxSummary(
             cases.Count,
-            cases.Count(c => c.Outcome == "Passed"),
-            cases.Count(c => c.Outcome == "Failed"),
-            cases.Count(c => c.Outcome == "Blocked"),
-            cases.Count(c => c.Outcome == "NotExecuted" && c.Message is null ? false : c.Outcome is "Skipped" or "Inconclusive"),
+            cases.Count(c => string.Equals(c.Outcome, "Passed", global::System.StringComparison.Ordinal)),
+            cases.Count(c => string.Equals(c.Outcome, "Failed", global::System.StringComparison.Ordinal)),
+            cases.Count(c => string.Equals(c.Outcome, "Blocked", global::System.StringComparison.Ordinal)),
+            cases.Count(c => string.Equals(c.Outcome, "NotExecuted", global::System.StringComparison.Ordinal) && c.Message is null ? false : c.Outcome is "Skipped" or "Inconclusive"),
             cases.Count(c => c.Outcome is "NotExecuted" or "Aborted" or "Timeout" or "Pending" or "InProgress"),
             cases);
     }

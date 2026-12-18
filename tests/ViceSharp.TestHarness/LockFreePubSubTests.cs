@@ -19,10 +19,11 @@ using Xunit;
 /// concurrent stress workload to confirm slot mutation maintains
 /// invariants under contention.
 /// </summary>
+/// <remarks>2026-12-12. Explicit Sequential layout matches the retained IrqSignal compiled metadata. The earlier source reference TR-PUBSUB-PERFORMANCE is absent from the live effective requirement set; no replacement ID, criterion or acceptance is invented. Test assertions and topic order remain unchanged.</remarks>
 public sealed class LockFreePubSubTests
 {
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: A single subscriber registers for a topic, then the
     /// producer publishes one message. This is the smallest possible
     /// hot-path scenario - a device publishing a memory-write event
@@ -54,7 +55,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: A subscriber unsubscribes mid-session (a virtual
     /// device is detached at runtime). Subsequent publishes on the
     /// topic should not reach the unsubscribed handler.
@@ -83,7 +84,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: Multiple devices subscribe to the same topic (for
     /// example both a logger and a real consumer wired up to the CPU
     /// memory-write topic). A single Publish must reach all of them.
@@ -123,7 +124,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: A device publishes to a topic before any subscriber
     /// has attached (very common during emulator boot when chips wake
     /// in different orders). Publish must never throw or allocate.
@@ -142,7 +143,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: A publish targets a topic whose only subscriber is
     /// for a DIFFERENT topic id. The handler must not be invoked - the
     /// per-topic isolation guarantee is required for chip wiring
@@ -169,7 +170,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: Unsubscribe is called for a (topic, handler) pair
     /// that was never subscribed (a defensive teardown sequence). The
     /// operation must be a safe no-op rather than throwing.
@@ -191,7 +192,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: Multiple subscriptions of the SAME handler delegate
     /// to the same topic. The slot-based implementation treats each
     /// Subscribe call as a distinct registration, so the handler is
@@ -216,7 +217,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: After all subscribers for a topic are removed, the
     /// internal dictionary entry for the topic should be cleaned up
     /// (the implementation removes the topic when the handler array
@@ -245,7 +246,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: Concurrent publishers fire while another thread
     /// subscribes and unsubscribes - the documented contract is that
     /// Publish is wait-free and Subscribe/Unsubscribe mutate subscriber
@@ -308,7 +309,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / LockFreePubSub).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / LockFreePubSub).
     /// Use case: Many distinct subscribers attach to a topic from
     /// many threads simultaneously - emulates a device-wiring storm
     /// during fast-boot. Slot assignment under contention must
@@ -350,7 +351,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / typed event path).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / typed event path).
     /// Use case: devices publish fixed-size unmanaged event structs
     /// instead of allocating message objects or boxing payloads.
     /// Acceptance: The typed handler receives the exact struct payload
@@ -378,7 +379,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / slot handles).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / slot handles).
     /// Use case: a caller removes one subscription through the opaque
     /// slot-generation handle returned by Subscribe.
     /// Acceptance: Unsubscribe(handle) removes only that subscription
@@ -411,7 +412,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / deterministic order).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / deterministic order).
     /// Use case: device wiring order must produce deterministic event
     /// delivery when multiple subscribers listen to the same topic.
     /// Acceptance: handlers run in registration order.
@@ -434,7 +435,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / zero allocation).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / zero allocation).
     /// Use case: the steady-state typed publish path runs inside the
     /// emulator frame loop and must not allocate managed heap objects.
     /// Acceptance: after warmup, 1,000 typed publishes allocate zero
@@ -466,7 +467,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / message pool).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / message pool).
     /// Use case: the fixed-capacity message pool provides explicit
     /// rent/return behavior and frame-boundary forced reclamation.
     /// Acceptance: ActiveCount, exhaustion, and Reset accounting are
@@ -502,7 +503,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / drop accounting).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / drop accounting).
     /// Use case: if all message slots are already leased, publish must
     /// fail without allocating or invoking subscribers.
     /// Acceptance: the message is dropped and a later publish succeeds
@@ -530,7 +531,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / payload arena).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / payload arena).
     /// Use case: raw payloads larger than the inline message slot are
     /// copied into frame-scoped arena storage and invalidated at the
     /// frame boundary.
@@ -559,7 +560,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / MessageKind union).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / MessageKind union).
     /// Use case: specialized device events can publish a discriminated
     /// fixed-size payload without boxing or allocating message objects.
     /// Acceptance: The packed payload is exactly 64 bytes and the
@@ -583,7 +584,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / route table).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / route table).
     /// Use case: hot-path topic routing uses an open-addressed fixed
     /// route table instead of a dictionary. Hash collisions must not
     /// cross-deliver events between topics.
@@ -608,7 +609,7 @@ public sealed class LockFreePubSubTests
     }
 
     /// <summary>
-    /// FR/TR: TR-PUBSUB-PERFORMANCE (PUBSUB / flat subscriber arrays).
+    /// FR/TR: TR-PUBSUB-PERF-001 (PUBSUB / flat subscriber arrays).
     /// Use case: route subscriber arrays are preallocated and grow only
     /// on cold-path setup when a route exceeds its initial capacity.
     /// Acceptance: growth preserves deterministic registration order.
@@ -630,5 +631,6 @@ public sealed class LockFreePubSubTests
         Assert.Equal(new[] { 1, 2, 3 }, order);
     }
 
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct IrqSignal(byte Source, byte Asserted, ulong Cycle);
 }

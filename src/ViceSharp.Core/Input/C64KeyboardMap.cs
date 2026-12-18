@@ -2,6 +2,7 @@ using ViceSharp.Abstractions;
 
 namespace ViceSharp.Core.Input;
 
+/// <remarks>Analyzer repair context (2026-12-12): FR-INP-006 ac-7. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class C64KeyboardMap : IKeyboardInputMap
 {
     private const byte LeftShift = 0x0F;
@@ -152,7 +153,15 @@ public sealed class C64KeyboardMap : IKeyboardInputMap
     public static C64KeyboardMap CreateDefaultFallback()
     {
         var builder = new Builder();
-
+        AddDefaultNavigationKeys(builder);
+        AddDefaultOperatorKeys(builder);
+        AddDefaultSymbolKeys(builder);
+        AddDefaultAlphanumericKeys(builder);
+        return builder.Build("C64 host fallback keyboard map");
+    }
+    /// <summary>2026-12-12: retain the original ordered fallback key additions in a bounded helper.</summary>
+    private static void AddDefaultNavigationKeys(Builder builder)
+    {
         builder.Add("Back", [0x00]);
         builder.Add("Backspace", [0x00]);
         builder.Add("Delete", [0x00]);
@@ -191,6 +200,11 @@ public sealed class C64KeyboardMap : IKeyboardInputMap
         builder.Add("Cbm", [0x3D]);
         builder.Add("LeftAlt", [0x3D]);
         builder.Add("RightAlt", [0x3D]);
+    }
+
+    /// <summary>2026-12-12: retain the original ordered fallback key additions in a bounded helper.</summary>
+    private static void AddDefaultOperatorKeys(Builder builder)
+    {
         builder.Add("+", [0x28]);
         builder.Add("Plus", [0x28]);
         builder.Add("Add", [0x28]);
@@ -215,6 +229,11 @@ public sealed class C64KeyboardMap : IKeyboardInputMap
         builder.Add("Semicolon", [0x32]);
         builder.Add("OemSemicolon", [0x32]);
         builder.Add("Oem1", [0x32]);
+    }
+
+    /// <summary>2026-12-12: retain the original ordered fallback key additions in a bounded helper.</summary>
+    private static void AddDefaultSymbolKeys(Builder builder)
+    {
         builder.Add("@", [0x2E]);
         builder.Add("At", [0x2E]);
         builder.Add("*", [0x31]);
@@ -237,7 +256,11 @@ public sealed class C64KeyboardMap : IKeyboardInputMap
         builder.Add("OemTilde", [0x39]);
         builder.Add("Oem3", [0x39]);
         builder.Add("UpArrow", [0x36]);
+    }
 
+    /// <summary>2026-12-12: retain the original ordered fallback key additions in a bounded helper.</summary>
+    private static void AddDefaultAlphanumericKeys(Builder builder)
+    {
         builder.Add("A", [0x0A]);
         builder.Add("B", [0x1C]);
         builder.Add("C", [0x14]);
@@ -274,9 +297,8 @@ public sealed class C64KeyboardMap : IKeyboardInputMap
         builder.Add("7", [0x18]);
         builder.Add("8", [0x1B]);
         builder.Add("9", [0x20]);
-
-        return builder.Build("C64 host fallback keyboard map");
     }
+
 
     private bool TryResolveCore(string key, out IReadOnlyList<byte> keyCodes)
     {
@@ -408,10 +430,3 @@ public sealed class C64KeyboardMap : IKeyboardInputMap
         }
     }
 }
-
-public sealed record C64KeyboardMapEntry(
-    string Key,
-    byte Row,
-    byte Column,
-    int ShiftFlags,
-    IReadOnlyList<byte> KeyCodes);

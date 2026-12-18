@@ -101,6 +101,7 @@ public sealed class XboxRestoreSeamTests
     /// clears it; <c>SetKeyStateAsync("*", true)</c> is applied to the runtime yet leaves
     /// <c>IsRestorePressed</c> false. Uses the repo-vendored VICE C64 ROMs (no skip).
     /// </summary>
+    /// <remarks>2026-12-12: FR-XKBD-001 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task InputServiceHost_SetRestoreState_FiresC64RestoreTrigger_WhileAsteriskDoesNot()
     {
@@ -129,7 +130,7 @@ public sealed class XboxRestoreSeamTests
         var star = await service.SetKeyStateAsync(
             new SetKeyStateRequest("c64-restore", "*", true), ct);
         Assert.Equal(RpcStatusCode.Ok, star.Status.Code);
-        Assert.Contains(star.InputState!.Keys, key => key.Key == "*" && key.IsPressed && key.AppliedToRuntime);
+        Assert.Contains(star.InputState!.Keys, key => string.Equals(key.Key, "*", StringComparison.Ordinal) && key.IsPressed && key.AppliedToRuntime);
         Assert.False(matrix.IsRestorePressed);
     }
 

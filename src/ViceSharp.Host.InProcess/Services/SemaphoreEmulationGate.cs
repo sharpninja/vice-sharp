@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using ViceSharp.Abstractions;
 using ViceSharp.Host.Runtime;
 using ViceSharp.Protocol;
 
@@ -35,7 +36,7 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
 
         _running = true;
         RaiseTimerResolution(true);
-        _timerThread = new Thread(TimerLoop)
+        _timerThread = new Thread(() => AppExceptionBoundary.Process.Run("pacing-worker", TimerLoop))
         {
             IsBackground = true,
             Name = "ViceSharp.Emulation.SemaphoreTimer",
@@ -62,6 +63,12 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
         _tick.Dispose();
     }
 
+    /// <summary>
+    /// 2026-11-26: TR-APP-EXCEPTION-002/isolate-before-resume. Pace each running
+    /// session and detach a session-local failure without stopping its siblings.
+    /// 2026-11-27: Keep the session locked until detachment finishes after a
+    /// fault. The high-resolution timer wait stays outside the session lock.
+    /// </summary>
     public bool Tick(EmulatorRuntimeRegistry registry, Func<EmulatorRuntimeSession, long, long> advance)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -69,70 +76,82 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
 
         var ranAny = false;
         var anyWarp = false;
+        var allLimitedBehind = true;
         var now = Stopwatch.GetTimestamp();
         var swFreq = Stopwatch.Frequency;
 
         foreach (var session in registry.Snapshot())
         {
-            if (session.RunState != EmulatorRunState.Running)
+            lock (session.SyncRoot)
             {
-                // FIX-XMENUWARP-001 (shared with XboxManagedFrameGate): a paused
-                // session accrues no real-time debt; drop the anchor so resume
-                // re-primes from "now" instead of sprinting the pause away.
-                if (_anchors.TryGetValue(session, out var idleAnchor))
-                    idleAnchor.Primed = false;
-                continue;
+                if (session.RunState != EmulatorRunState.Running || !registry.IsCurrent(session))
+                {
+                    // FIX-XMENUWARP-001 (shared with XboxManagedFrameGate): a paused
+                    // session accrues no real-time debt; re-prime when it resumes.
+                    if (_anchors.TryGetValue(session, out var idleAnchor))
+                        idleAnchor.Primed = false;
+                    continue;
+                }
+
+                try
+                {
+                    var anchor = _anchors.GetValue(session, static _ => new Anchor());
+                    if (!session.LimiterEnabled)
+                    {
+                        anchor.Primed = false; // re-prime from "now" when the limiter returns
+                        advance(session, PacingMath.WarpSliceCycles(session.Machine.Clock.FrequencyHz));
+                        ranAny = true;
+                        anyWarp = true;
+                        continue;
+                    }
+
+                    allLimitedBehind &= PaceLimited(session, anchor, advance, now, swFreq);
+                    ranAny = true;
+                }
+                catch (Exception fault)
+                {
+                    registry.DetachFaultedSession(session, fault);
+                }
             }
-
-            ranAny = true;
-            var anchor = _anchors.GetValue(session, static _ => new Anchor());
-
-            if (!session.LimiterEnabled)
-            {
-                anyWarp = true;
-                anchor.Primed = false; // re-prime from "now" when the limiter returns
-                advance(session, WarpSliceCycles(session));
-                continue;
-            }
-
-            PaceLimited(session, anchor, advance, now, swFreq);
         }
 
         if (!ranAny)
             return false;
 
-        // Limiter on: block (yield) until the next high-resolution tick - never spins.
-        // Warp: pass through without blocking (Wait 0) so it always runs flat out.
-        _tick.Wait(anyWarp ? 0 : (int)WaitTimeoutInterval);
+        // Pinned VICE vsync.c:577–596 only sleeps when emulation time is
+        // ahead. Keep existing back-pressure when any limited guest caught up.
+        _tick.Wait(anyWarp || allLimitedBehind ? 0 : (int)WaitTimeoutInterval);
         return true;
     }
 
-    private static void PaceLimited(
+    /// <summary>
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume computes and
+    /// advances a paced slice while its caller holds the session lock.
+    /// </summary>
+    private static bool PaceLimited(
         EmulatorRuntimeSession session,
         Anchor anchor,
         Func<EmulatorRuntimeSession, long, long> advance,
         long now,
         long swFreq)
     {
-        long frequencyHz;
-        long totalCycles;
-        lock (session.SyncRoot)
-        {
-            var clock = session.Machine.Clock;
-            frequencyHz = clock.FrequencyHz;
-            totalCycles = clock.TotalCycles;
-        }
+        var clock = session.Machine.Clock;
+        var frequencyHz = clock.FrequencyHz;
+        var totalCycles = clock.TotalCycles;
 
-        if (!anchor.Primed)
+        var generation = session.SnapshotMutationGeneration;
+        if (!anchor.Primed || anchor.SnapshotGeneration != generation)
         {
             anchor.AnchorWall = now;
             anchor.AnchorCycle = totalCycles;
+            anchor.SnapshotGeneration = generation;
             anchor.Primed = true;
         }
 
+        var rate = session.LimiterRatePercent;
         var cyclesToAdvance = ComputeLimitedAdvanceCycles(
             frequencyHz,
-            session.LimiterRatePercent,
+            rate,
             swFreq,
             anchor.AnchorWall,
             anchor.AnchorCycle,
@@ -153,9 +172,22 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
             anchor.AnchorCycle = totalCycles;
         }
 
-        if (cyclesToAdvance > 0)
-            advance(session, cyclesToAdvance);
+        if (cyclesToAdvance <= 0)
+            return false;
+
+        var advanced = advance(session, cyclesToAdvance);
+        return advanced > 0 && !ShouldWaitAtLatestCycle(
+            frequencyHz, rate, swFreq, anchor.AnchorWall, anchor.AnchorCycle,
+            Stopwatch.GetTimestamp(), clock.TotalCycles);
     }
+
+    /// <summary>
+    /// TR-PACESEL-STRAT-001 ac-semaphore-no-wait-while-behind. Use the
+    /// post-advance CPU clock to decide whether throttling is still due.
+    /// </summary>
+    internal static bool ShouldWaitAtLatestCycle(
+        long frequencyHz, double rate, long swFreq, long anchorWall, long anchorCycle, long now, long totalCycles)
+        => ComputeRealtimeDeficit(frequencyHz, rate, swFreq, anchorWall, anchorCycle, now, totalCycles, out _) == 0;
 
     // Pacing math is shared with XboxManagedFrameGate via PacingMath (PLAN-XBOXUWP S2).
     // These thin delegates preserve the internal test surface (SemaphoreEmulationGatePacingTests)
@@ -183,12 +215,6 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
         out bool resync)
         => PacingMath.ComputeRealtimeDeficit(
             frequencyHz, limiterRatePercent, swFreq, anchorWall, anchorCycle, now, totalCycles, out resync);
-
-    private static long WarpSliceCycles(EmulatorRuntimeSession session)
-    {
-        lock (session.SyncRoot)
-            return PacingMath.WarpSliceCycles(session.Machine.Clock.FrequencyHz);
-    }
 
     private void TimerLoop()
     {
@@ -297,6 +323,7 @@ public sealed partial class SemaphoreEmulationGate : IEmulationGate
         public bool Primed;
         public long AnchorWall;
         public long AnchorCycle;
+        public ulong SnapshotGeneration;
     }
 
     [SupportedOSPlatform("windows")]

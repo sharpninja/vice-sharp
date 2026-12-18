@@ -6,6 +6,7 @@ using Xunit;
 /// <summary>
 /// Linux integration coverage for FR-CFG-002 using the process XDG environment.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Integration")]
 [Trait("Host", "Linux")]
 public sealed class ViceDataPathResolverIntegrationTests
@@ -17,7 +18,7 @@ public sealed class ViceDataPathResolverIntegrationTests
     [Fact]
     public void DefaultDownloadDirectory_LinuxMissingDataHome_IsAbsolute()
     {
-        var dataHome = Path.Combine(Path.GetTempPath(), "ViceSharpDataResolverTests", Guid.NewGuid().ToString("N"));
+        var dataHome = Path.Combine(Path.GetTempPath(), "ViceSharpDataResolverTests", Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture));
         var previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         try
         {
@@ -63,7 +64,7 @@ public sealed class ViceDataPathResolverIntegrationTests
 
     private static string CreateViceDataRoot()
     {
-        var dataRoot = Path.Combine(Path.GetTempPath(), "ViceSharpDataResolverTests", Guid.NewGuid().ToString("N"));
+        var dataRoot = Path.Combine(Path.GetTempPath(), "ViceSharpDataResolverTests", Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture));
         Directory.CreateDirectory(Path.Combine(dataRoot, "C64"));
         Directory.CreateDirectory(Path.Combine(dataRoot, "DRIVES"));
         return dataRoot;

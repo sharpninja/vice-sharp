@@ -39,8 +39,16 @@ public sealed class WinMmAvailabilityTests
         Assert.False(backend.IsAvailable);
     }
 
-    // Seed only existing managed state so this test executes on Linux and Windows without
-    // opening waveOut. Zero native handles make the real Dispose path native-free too.
+    /// <summary>
+    /// Seeds only controlled managed lifecycle state without opening waveOut.
+    /// Zero native handles keep the real Dispose path free of Windows calls.
+    /// </summary>
+    /// <param name="disabled">The existing initialization-failure fixture state.</param>
+    /// <param name="disposed">The existing disposal fixture state.</param>
+    /// <param name="paused">The existing pause fixture state.</param>
+    /// <returns>The native-free backend carrying the requested controlled state.</returns>
+    /// <remarks>2026-12-13, FR-SID-013/ac-3, TR-PLAT-001 and TEST-SID-001: construct the exact Lock type through its public constructor with Activator for the object-typed reflection setter. This avoids the compiler warning for a statically typed Lock-to-object conversion while the backend continues locking its actual typed field; no monitor locking or native handle is introduced.</remarks>
+    /// <remarks>2026-12-13, FR-SID-013/ac-2, TR-PLAT-001 and TEST-SID-001: retain the existing lifecycle context and all availability/disposal assertions. Match the controlled lock value to the backend's typed Lock field so the cases reach their original assertions; no product behavior, native handle or environment dependency is added.</remarks>
     private static IAudioBackend CreateNativeFreeBackend(bool disabled, bool disposed, bool paused)
     {
 #pragma warning disable CA1416 // Native constructor and APIs are deliberately bypassed.
@@ -48,7 +56,7 @@ public sealed class WinMmAvailabilityTests
 #pragma warning restore CA1416
         var backend = RuntimeHelpers.GetUninitializedObject(type);
         const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-        type.GetField("_lock", fields)!.SetValue(backend, new object());
+        type.GetField("_lock", fields)!.SetValue(backend, Activator.CreateInstance(typeof(System.Threading.Lock)));
         type.GetField("_disabled", fields)!.SetValue(backend, disabled);
         type.GetField("_disposed", fields)!.SetValue(backend, disposed);
         type.GetField("_paused", fields)!.SetValue(backend, paused);

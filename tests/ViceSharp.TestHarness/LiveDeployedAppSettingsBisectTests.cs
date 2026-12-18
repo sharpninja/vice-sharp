@@ -17,16 +17,17 @@ using Xunit;
 public sealed class LiveDeployedAppSettingsBisectTests
 {
     /// <summary>
-    /// FR: FR-C64-Boot, TR: TR-AUDIO-PACE-001, TEST: TEST-AUDIO-PACE-08.
+    /// Diagnostic probe TEST-AUDIO-PACE-08.
     /// Use case: identify the app-side pacing brake by live A/B of settings.
     /// Acceptance: (diagnostic) always reports the per-phase clock percents in
     /// the failure message; the assert requires the baseline to reach 90.
     /// </summary>
+    /// <remarks>2026-12-12: FR-WARP-001 (existing criteria: ac-status-warp, ac-clock-above-100). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task DeployedApp_SettingsBisect_ReportsPhaseSpeeds()
     {
         Assert.SkipUnless(
-            Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE") == "1",
+            string.Equals(Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE"), "1", StringComparison.Ordinal),
             "Live-app bisect (mutates the running deployed app's settings and always fails with its report); opt in with VICESHARP_LIVE_PROBE=1.");
         var attachPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -50,34 +51,14 @@ public sealed class LiveDeployedAppSettingsBisectTests
             if (limiter is not null || audio is not null)
             {
                 var update = await client.UpdateSettingsAsync(
-                    new UpdateSettingsRequest(sessionId, limiter, Audio: audio), ct);
+                    new UpdateSettingsRequest(sessionId, limiter, Audio: audio), ct).ConfigureAwait(true);
                 if (!update.Status.IsSuccess)
                 {
                     report.Append($"[{label}: update FAILED {update.Status.Message}] ");
                     return;
                 }
             }
-
-            await Task.Delay(1500, ct); // let the new pacing settle
-            double clockSum = 0;
-            double fpsSum = 0;
-            var taken = 0;
-            for (var i = 0; i < 6; i++)
-            {
-                var response = await client.GetStatusAsync(ct);
-                if (response.Status.IsSuccess && response.EmulatorStatus is { } status)
-                {
-                    clockSum += status.EffectiveClockPercent;
-                    fpsSum += status.MeasuredFramesPerSecond;
-                    taken++;
-                }
-
-                await Task.Delay(500, ct);
-            }
-
-            var clock = taken == 0 ? 0 : clockSum / taken;
-            var fps = taken == 0 ? 0 : fpsSum / taken;
-            report.Append($"[{label}: clock {clock:F1}% fps {fps:F1}] ");
+            await SampleOriginalPhaseSpeedsAsync(client, ct, label, report).ConfigureAwait(true);
         }
 
         await PhaseAsync("baseline(persisted)", null, null);
@@ -90,4 +71,36 @@ public sealed class LiveDeployedAppSettingsBisectTests
 
         Assert.Fail($"DIAG live bisect: {report}");
     }
+
+    /// <summary>Samples the same six delayed status responses after the unchanged settings update, retaining every true await capture.</summary>
+    /// <remarks>2026-12-12: FR-WARP-001/ac-clock-above-100. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="client">Original client value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="ct">Original ct value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="label">Original label value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="report">Original report value, reference or alias supplied at the unchanged execution point.</param>
+    /// <returns>Completion of the original ordered asynchronous statements, retaining captured context.</returns>
+    private static async Task SampleOriginalPhaseSpeedsAsync(GrpcHostProtocolClient client, CancellationToken ct, string label, StringBuilder report)
+{
+
+        await Task.Delay(1500, ct).ConfigureAwait(true); // let the new pacing settle
+        double clockSum = 0;
+        double fpsSum = 0;
+        var taken = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            var response = await client.GetStatusAsync(ct).ConfigureAwait(true);
+            if (response.Status.IsSuccess && response.EmulatorStatus is { } status)
+            {
+                clockSum += status.EffectiveClockPercent;
+                fpsSum += status.MeasuredFramesPerSecond;
+                taken++;
+            }
+
+            await Task.Delay(500, ct).ConfigureAwait(true);
+        }
+
+        var clock = taken == 0 ? 0 : clockSum / taken;
+        var fps = taken == 0 ? 0 : fpsSum / taken;
+        report.Append(System.Globalization.CultureInfo.CurrentCulture, $"[{label}: clock {clock:F1}% fps {fps:F1}] ");
+}
 }

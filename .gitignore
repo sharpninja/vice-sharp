@@ -110,19 +110,8 @@ tools/aiunit-grok-claude-shim/publish/
 /cache/
 cache/
 
-# Retain this original HV stream locally; it contains a disclosed credential exposure.
-# Only the separately verified response.redacted.jsonl is suitable for version control.
-/docs/receipts/hv/20261009T141130-0500-approved-tape-ac-opus/response.jsonl
-
-# Keep complete raw reviewer streams local. Publish verified redacted copies only.
-/docs/receipts/hv/**/request*
-/docs/receipts/hv/**/*[._-]request[._-]*
-/docs/receipts/hv/**/response*
-/docs/receipts/hv/**/*[._-]response[._-]*
-/docs/receipts/hv/**/stderr*
-/docs/receipts/hv/**/*[._-]stderr[._-]*
-/docs/receipts/hv/**/*.clixml
-!/docs/receipts/hv/**/*.redacted.*
+# Keep receipts local.
+/docs/receipts/
 
 # Historical credential-bearing transcripts: originals retained, not published.
 /docs/grok/2026-08-11-vic20-exact-session/session/compaction_requests/04172430-e88a-468e-901b-1b91661a704a.json

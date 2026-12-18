@@ -13,6 +13,7 @@ namespace ViceSharp.Core;
 /// sink is null, <see cref="Record"/> returns after one static read, and no allocation happens. An unwritable file
 /// fails the attempt loudly. The per-cycle step paths never call this type.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 internal static class NativeLoadAudit
 {
     /// <summary>Environment variable naming the audit log file.</summary>
@@ -34,7 +35,7 @@ internal static class NativeLoadAudit
     internal sealed class FileSink : ISink
     {
         private readonly string _path;
-        private readonly object _gate = new();
+        private readonly System.Threading.Lock _gate = new();
 
         public FileSink(string path)
         {

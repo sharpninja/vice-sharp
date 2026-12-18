@@ -1,8 +1,12 @@
+using System.Runtime.CompilerServices;
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Cia;
 using ViceSharp.Chips.Cpu;
+using ViceSharp.Chips.IEC;
 
 namespace ViceSharp.Core;
 
+/// <remarks>Analyzer repair context (2026-12-12): TR-CYCLE-001 ac-04. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed partial class SystemClock : IClock
 {
     // PERF-CLOCK-001: pre-sorted dispatch arrays eliminate per-cycle Phase/ClockDivisor
@@ -21,6 +25,8 @@ public sealed partial class SystemClock : IClock
     private IClockedDevice[] _phi2FastDevices = [];
     private SlowDeviceEntry[] _phi1SlowDevices = [];
     private SlowDeviceEntry[] _phi2SlowDevices = [];
+    private Via6522[] _viaAfterPhi2 = [];
+    private Mos6526[] _ciaTodAfterPhi2 = [];
 
     private readonly Mos6502? _cpu;
     private readonly IInterruptLine? _irqLine;
@@ -81,6 +87,38 @@ public sealed partial class SystemClock : IClock
 
     public long TotalCycles => _cycle;
 
+    /// <summary>FR-SNP-003 ac-c64-replay-reset-epoch. First usable source clock after board reset.</summary>
+    internal int BoardResetCycle { get; private set; }
+
+    private bool _executingPhi2;
+    private (ICpuCycleStealer Device, Func<bool> ReadBa, Func<bool>? TryDma, Action<long>? DispatchAlarms)? _sourceOrderedBus;
+
+    /// <summary>
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Whether PHI2 devices tick before the PHI1 video draw boundary.
+    /// </summary>
+    internal bool UsesSourceOrderedBus => _sourceOrderedBus is not null;
+
+    /// <summary>
+    /// Bind a board whose CPU transfer precedes the next PHI1 fetch and
+    /// samples the BA published by the preceding VIC cycle.
+    /// 2026-11-26, TR-CYCLE-001 ac-02/ac-04. Other bus devices retain their own arbitration.
+    /// TR-REU1764-C64-001 ac-clock-ownership. A configured DMA master can
+    /// take the source clock before CPU admission and close it with the VIC fetch.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-glue-bank-alarm. Dispatch
+    /// board alarms at the instruction boundary and before the next VIC cycle.
+    /// </summary>
+    internal void ConfigureSourceOrderedBus(ICpuCycleStealer device, Func<bool> readBa, Func<bool>? tryDma = null,
+        Action<long>? dispatchAlarms = null) =>
+        _sourceOrderedBus = (device, readBa, tryDma, dispatchAlarms);
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-PORT-001 ac-06 and TR-CYCLE-001 ac-04.
+    /// Guest PHI2 transfers occur at the source clock before this gate closes.
+    /// Direct board accesses between ticks use the current elapsed clock.
+    /// </summary>
+    internal ulong CpuBusSourceClock => (ulong)(_cycle - (_executingPhi2 ? 1 : 0));
+
     /// <summary>
     /// Sets the elapsed cycle counter without ticking devices.
     /// Replay uses this when the restored image already contains those cycles.
@@ -96,6 +134,7 @@ public sealed partial class SystemClock : IClock
     /// <summary>
     /// VICE interrupt snapshot: <c>irq_clk</c>, <c>irq_delay_cycles</c>, and
     /// the NMI edge latch. Not part of the serialized machine image.
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06. Also retain the staged source stamps.
     /// </summary>
     internal readonly struct InterruptReplayState
     {
@@ -103,6 +142,10 @@ public sealed partial class SystemClock : IClock
         public int IrqDelayCycles { get; init; }
         public bool NmiWasAsserted { get; init; }
         public bool NmiPending { get; init; }
+        public StagedInterruptClocks StagedClocks { get; init; }
+        public StagedClockReplay? StagedSchedule { get; init; }
+        public ReleasedVicIrq? RestoredVicIrq { get; init; }
+        public ulong? RestoredVicNmiClock { get; init; }
     }
 
     /// <summary>Copies the interrupt timing <see cref="InjectInterruptTiming"/> writes back.</summary>
@@ -111,13 +154,18 @@ public sealed partial class SystemClock : IClock
         IrqAssertCycle = _irqAssertCycle,
         IrqDelayCycles = _irqDelayCycles,
         NmiWasAsserted = _nmiWasAsserted,
-        NmiPending = _nmiPending
+        NmiPending = _nmiPending,
+        RestoredVicIrq = _restoredVicIrq,
+        RestoredVicNmiClock = _restoredVicNmiClock,
+        StagedClocks = _stagedInterruptClocks,
+        StagedSchedule = _cycleExecution is not null ? CaptureStagedSchedule() : null
     };
 
     /// <summary>
     /// Puts a captured IRQ latch back. Restoring a CIA that is already
     /// asserting IRQ raises a new 0-to-1 edge. That edge is the old one,
     /// so it must not replace <c>irq_clk</c>.
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06. Restore the staged stamps alongside it.
     /// </summary>
     internal void InjectInterruptTiming(InterruptReplayState state)
     {
@@ -125,11 +173,39 @@ public sealed partial class SystemClock : IClock
         _irqDelayCycles = state.IrqDelayCycles;
         _nmiWasAsserted = state.NmiWasAsserted;
         _nmiPending = state.NmiPending;
+        _restoredVicIrq = state.RestoredVicIrq;
+        _restoredVicNmiClock = state.RestoredVicNmiClock;
+        _stagedInterruptClocks = state.StagedClocks;
+        if (state.StagedSchedule is { } schedule)
+        {
+            RestoreStagedSchedule(schedule);
+            return;
+        }
         if (_irqLine is InterruptLine irq)
+        {
             irq.AcknowledgeRisingEdge();
+            irq.ConsumeFallingEdge(out _);
+        }
         if (_nmiLine is InterruptLine nmi)
             nmi.AcknowledgeRisingEdge();
     }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-pending-irq.
+    /// Resume an active instruction-core IRQ at its saved assertion clock.
+    /// </summary>
+    /// <param name="assertionClock">The previously validated source timestamp.</param>
+    internal void AdoptInstructionCoreIrqClock(long assertionClock)
+    {
+        // The instruction core needs at most one extra clock for a taken branch.
+        int age = (int)Math.Min(_cycle - assertionClock, InterruptDelayCycles + 1);
+        InjectInterruptTiming(CaptureInterruptTiming() with
+        {
+            IrqAssertCycle = assertionClock,
+            IrqDelayCycles = age
+        });
+    }
+
     public long FrequencyHz { get; }
 
     /// <summary>
@@ -172,20 +248,91 @@ public sealed partial class SystemClock : IClock
         cpu.TrySampleInterruptBeforeFetch = TryDispatchInterrupts;
     }
 
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-01/ac-02/ac-06.
+    /// Sample live source clocks for the staged CPU after the device phases.
+    /// </summary>
+    /// <summary>
+    /// Advance one device cycle, or apply a pending zero-clock JAM reset.
+    /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-host-action.
+    /// Resolve that host action before ticking the next C64 clock.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
+    /// Finish the drive's trailing-edge action before sampling the instruction boundary.
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-native-c64-host-interrupt-resume.
+    /// A saved C64 reset rebases the clock before the first opcode transfer.
+    /// </summary>
     public void Step()
     {
+        if (!ApplyRestoredC64Reset() && ApplyJamHostReset())
+            return;
+
         _cycle++;
 
-        TickPhase(ClockPhase.Phi1, skipCpu: false);
-        // PERF-CLOCK-002: read IsCpuCycleStolen and IsCpuCycleStealMandatory into locals
-        // once to eliminate double property reads from the hot path.
-        var cpuCycleStolen = IsCpuCycleStolen(out var cpuCycleStealConditional, out var cpuCycleStealMandatory);
-        var cpuSkipped = TickPhase(
-            ClockPhase.Phi2,
-            skipCpu: cpuCycleStolen,
-            conditionalCpuSkip: cpuCycleStealConditional,
-            mandatoryCpuSkip: cpuCycleStealMandatory);
+        if (_sourceOrderedBus is null)
+            TickPhase(ClockPhase.Phi1, skipCpu: false);
+        // 2026-11-27, ac-c64-native-glue-bank-alarm. The stock main loop
+        // dispatches due alarms at the source clock before a new opcode.
+        var dispatchAlarms = _sourceOrderedBus?.DispatchAlarms;
+        if (dispatchAlarms is not null && _cycleExecution?.IsInstructionBoundary == true)
+            dispatchAlarms(_cycle - 1);
+        var (cpuSkipped, sourceOrderedVideoHold) = TickExecutingPhi2();
 
+        // 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-rmw-alu-so.
+        // VICE drive stores run after incrementing the clock used by the addressed device.
+        _cpu?.CompleteDriveBusAccess();
+
+        // 2026-11-27, FR-VIA-001 ac-t2-native-cascaded-underflow. Dispatch
+        // the native Timer 2 and shift alarms after the source-clock bus access.
+        foreach (var via in _viaAfterPhi2)
+            via.CompleteRestoredBusCycle();
+
+        if (_sourceOrderedBus is not null)
+        {
+            // c64cpusc.c CLK_INC dispatches at the old clock before advancing VIC-II.
+            if (!(sourceOrderedVideoHold && cpuSkipped))
+                CompleteSourceOrderedTodAlarms();
+            dispatchAlarms?.Invoke(_cycle - 1);
+            TickPhase(ClockPhase.Phi1, skipCpu: false);
+        }
+
+        if (_cycleExecution is not null)
+        {
+            CloseStagedInterruptClock(cpuSkipped);
+            return;
+        }
+
+        CompleteInstructionInterruptClock(cpuSkipped);
+    }
+
+    /// <summary>2026-12-12, TR-REU1764-C64-001: factor PHI2 without resampling stealers or changing bus ownership order.</summary>
+    private (bool CpuSkipped, bool SourceOrderedVideoHold) TickExecutingPhi2()
+    {
+        _executingPhi2 = true;
+        try
+        {
+            // 2026-11-26, TR-REU1764-C64-001 ac-clock-ownership. DMA
+            // can occupy the same source clock the CPU was about to use.
+            var dmaOwnsBus = _sourceOrderedBus?.TryDma?.Invoke() == true;
+            // PERF-CLOCK-002: sample each stealer property once per clock.
+            var cpuCycleStolen = IsCpuCycleStolen(out var cpuCycleStealConditional, out var cpuCycleStealMandatory,
+                out var sourceOrderedVideoHold);
+            var cpuSkipped = TickPhase(
+                ClockPhase.Phi2,
+                skipCpu: cpuCycleStolen || dmaOwnsBus,
+                conditionalCpuSkip: cpuCycleStealConditional,
+                mandatoryCpuSkip: cpuCycleStealMandatory || dmaOwnsBus,
+                deferCiaIdleAlarm: sourceOrderedVideoHold && _cycleExecution?.CanStealCurrentCycle == true);
+            return (cpuSkipped, sourceOrderedVideoHold);
+        }
+        finally
+        {
+            _executingPhi2 = false;
+        }
+    }
+
+    /// <summary>2026-12-12, FR-MOS6510-INTERRUPT-001: retain instruction-engine interrupt sampling after device completion.</summary>
+    private void CompleteInstructionInterruptClock(bool cpuSkipped)
+    {
         UpdateNmiEdgeLatch();
         UpdateIrqAssertClock();
 
@@ -242,12 +389,15 @@ public sealed partial class SystemClock : IClock
 
         // VICE interrupt_check_irq_delay: fire when cpu_clk >= irq_clk +
         // INTERRUPT_DELAY (2), plus one when last opcode DELAYS_INTERRUPT.
-        if (_nmiPending && _cpu.IsInstructionBoundary)
+        if (_restoredVicNmiClock is null && _nmiPending && _cpu.IsInstructionBoundary)
         {
             _nmiPending = false;
             _cpu.Nmi();
             return;
         }
+
+        if (TryAdmitRestoredVicInterrupt(_cpu))
+            return;
 
         if (_irqLine != null
             && _irqLine.IsAsserted
@@ -294,9 +444,11 @@ public sealed partial class SystemClock : IClock
         // VICE interrupt_set_irq: irq_clk latches only on nirq 0 to 1.
         // Polling IsAsserted misses a same-cycle Release then Assert
         // (Wolf64 2208208 nIrqClk=2208210 vs stale elapsed pre-FETCH IRQ).
-        if (_irqLine is InterruptLine line && line.ConsumeRisingEdge())
+        if (_irqLine is InterruptLine line && line.ConsumeRisingEdge(out long? sourceClock))
         {
-            _irqAssertCycle = _cycle;
+            // 2026-11-27, FR-VIA-001 ac-t2-native-cascaded-underflow. An
+            // alarm may publish at the bus clock before this closing sample.
+            _irqAssertCycle = sourceClock ?? _cycle;
             _irqDelayCycles = 0;
             return true;
         }
@@ -334,29 +486,41 @@ public sealed partial class SystemClock : IClock
 
     // PERF-CLOCK-001: iterate pre-sorted phase arrays directly instead of the
     // full _devices list with per-entry Phase/ClockDivisor checks.
+    /// <summary>
+    /// 2026-11-28, FR-CIA-007/ac-c64-cia-idle-ack-after-vicii-steal.
+    /// Clock the C64 CIA counters during a held read and service the idle callback on release.
+    /// </summary>
+    /// <remarks>2026-12-15, TR-CYCLE-001 ac-02/ac-04 and TR-AUDIO-WARP-001. Allow the JIT to specialize the existing dispatch for its constant PHI1 and PHI2 callers.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TickPhase(
         ClockPhase phase,
         bool skipCpu,
         bool conditionalCpuSkip = false,
-        bool mandatoryCpuSkip = false)
+        bool mandatoryCpuSkip = false,
+        bool deferCiaIdleAlarm = false)
     {
         var cpuSkipped = false;
         var fastDevices = phase == ClockPhase.Phi1 ? _phi1FastDevices : _phi2FastDevices;
         var slowDevices = phase == ClockPhase.Phi1 ? _phi1SlowDevices : _phi2SlowDevices;
+        bool sourceOrderedPhi2 = phase == ClockPhase.Phi2 && _sourceOrderedBus is not null;
 
         foreach (var device in fastDevices)
         {
             if (skipCpu && CanSkipCpu(device, conditionalCpuSkip, mandatoryCpuSkip))
             {
-                if (device is ICpu)
-                    cpuSkipped = true;
+                cpuSkipped = true;
                 if (device is ICpuCycleStealTarget stealTarget
                     && (stealTarget.NotifyOnStolenCycle
                         || (mandatoryCpuSkip && stealTarget.CanForceStealCurrentCycle)))
                     stealTarget.OnStolenCycle();
                 continue;
             }
-            device.Tick();
+            if (_cycleExecution is not null && ReferenceEquals(device, _cycleExecution))
+                ResumeStagedRead();
+            if (sourceOrderedPhi2 && device is Mos6526 cia)
+                cia.TickOnSourceOrderedBoard(deferCiaIdleAlarm);
+            else
+                device.Tick();
         }
 
         for (int i = 0; i < slowDevices.Length; i++)
@@ -369,8 +533,7 @@ public sealed partial class SystemClock : IClock
 
             if (skipCpu && CanSkipCpu(entry.Device, conditionalCpuSkip, mandatoryCpuSkip))
             {
-                if (entry.Device is ICpu)
-                    cpuSkipped = true;
+                cpuSkipped = true;
                 if (entry.Device is ICpuCycleStealTarget stealTarget
                     && (stealTarget.NotifyOnStolenCycle
                         || (mandatoryCpuSkip && stealTarget.CanForceStealCurrentCycle)))
@@ -383,23 +546,64 @@ public sealed partial class SystemClock : IClock
         return cpuSkipped;
     }
 
-    private static bool CanSkipCpu(IClockedDevice device, bool conditionalCpuSkip, bool mandatoryCpuSkip)
+    /// <summary>
+    /// 2026-11-28, FR-CIA-002/ac-c64-tod-alarm-source-slot.
+    /// Dispatch due TOD alarms at the C64 source clock after the CPU bus.
+    /// The earliest pending alarm consumes the shared PCG draw first.
+    /// </summary>
+    private void CompleteSourceOrderedTodAlarms()
     {
-        return device is ICpu &&
-            (device is ICpuCycleStealTarget target
-                ? (conditionalCpuSkip && target.CanStealCurrentCycle) ||
-                    (mandatoryCpuSkip && target.CanForceStealCurrentCycle)
-                : conditionalCpuSkip || mandatoryCpuSkip);
+        while (true)
+        {
+            Mos6526? next = null;
+            long deadline = long.MaxValue;
+            foreach (var cia in _ciaTodAfterPhi2)
+            {
+                long sample = cia.PendingSourceOrderedTodClock;
+                if (sample < deadline)
+                {
+                    deadline = sample;
+                    next = cia;
+                }
+            }
+            if (next is null)
+                return;
+            next.CompleteSourceOrderedTod(deadline);
+        }
     }
 
-    // PERF-CLOCK-002: read each property once into locals before the compound
-    // assignments to eliminate the double property reads in the original path.
-    private bool IsCpuCycleStolen(out bool conditional, out bool mandatory)
+    /// <summary>
+    /// 2026-11-26, TR-CYCLE-001 ac-02/ac-04. Honor an explicit
+    /// current-cycle hold target even when its clock adapter exposes
+    /// only the clock interface. Other CPUs keep their existing default.
+    /// </summary>
+    private static bool CanSkipCpu(IClockedDevice device, bool conditionalCpuSkip, bool mandatoryCpuSkip)
+    {
+        return device is ICpuCycleStealTarget target
+            ? (conditionalCpuSkip && target.CanStealCurrentCycle) ||
+                (mandatoryCpuSkip && target.CanForceStealCurrentCycle)
+            : device is ICpu && (conditionalCpuSkip || mandatoryCpuSkip);
+    }
+
+    /// <summary>
+    /// PERF-CLOCK-002. Sample each bus master once.
+    /// 2026-11-28, FR-CIA-007/ac-c64-cia-idle-ack-after-vicii-steal.
+    /// Preserve the VIC-II request separately from other bus masters.
+    /// </summary>
+    private bool IsCpuCycleStolen(out bool conditional, out bool mandatory, out bool sourceOrderedVideoHold)
     {
         conditional = false;
         mandatory = false;
+        sourceOrderedVideoHold = false;
         foreach (var stealer in _cycleStealers)
         {
+            if (_sourceOrderedBus is { } bus && ReferenceEquals(stealer, bus.Device))
+            {
+                sourceOrderedVideoHold = bus.ReadBa();
+                conditional |= sourceOrderedVideoHold;
+                continue;
+            }
+
             bool stolen = stealer.IsCpuCycleStolen;
             bool mand = stealer.IsCpuCycleStealMandatory;
             if (stolen || mand)
@@ -410,7 +614,9 @@ public sealed partial class SystemClock : IClock
             }
         }
 
-        return false;
+        // 2026-11-26, TR-CYCLE-001 ac-02. The configured BA sample
+        // can be the only stealer that requested this clock.
+        return conditional || mandatory;
     }
 
     public void Step(long cycles)
@@ -422,24 +628,57 @@ public sealed partial class SystemClock : IClock
     public void Register(IClockedDevice device)
     {
         _devices.Add(device);
+        if (device is Via6522 via)
+            via.CloseRestoredViaAfterBus = true;
         if (device is ICpuCycleStealer cycleStealer)
             _cycleStealers.Add(cycleStealer);
         RebuildDispatchArrays();
     }
 
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06.
+    /// Remove the device and detach the staged CPU's live interrupt callbacks if selected.
+    /// </summary>
     public void Unregister(IClockedDevice device)
     {
+        if (_cycleExecution is not null && ReferenceEquals(_cycleExecution, device))
+        {
+            _cycleExecution.ReadNmiTiming = null;
+            _cycleExecution.AcknowledgeNmi = null;
+            _cycleExecution.SelectHardwareInterrupt = null;
+            _cycleExecution.DetachFromCpu();
+            _cycleExecution = null;
+            _stagedInterruptClocks = default;
+        }
         _devices.Remove(device);
+        if (device is Via6522 via)
+            via.CloseRestoredViaAfterBus = false;
         if (device is ICpuCycleStealer cycleStealer)
             _cycleStealers.Remove(cycleStealer);
         RebuildDispatchArrays();
     }
 
-    public void Reset()
+    /// <inheritdoc />
+    public void Reset() => Reset(deferredDevice: null);
+
+    /// <summary>
+    /// 2026-11-24, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Reset the clock and its devices, leaving the specified device for
+    /// the machine to reset after memory and mapping are initialized.
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06. Clear the staged source latches.
+    /// </summary>
+    /// <param name="deferredDevice">CPU adapter whose reset is handled by the machine.</param>
+    /// <param name="initialCycle">Clock at which device reset occurs, zero on ordinary managed reset.</param>
+    internal void Reset(IClockedDevice? deferredDevice, long initialCycle = 0)
     {
-        _cycle = 0;
+        if (deferredDevice is not null)
+            BoardResetCycle = checked((int)initialCycle);
+        _cycle = initialCycle;
         foreach (var device in _devices)
-            device.Reset();
+        {
+            if (!ReferenceEquals(device, deferredDevice))
+                device.Reset();
+        }
 
         // Reset slow-device counters so divisor counting restarts from zero,
         // matching original behavior where _cycle % divisor used _cycle=0.
@@ -454,8 +693,11 @@ public sealed partial class SystemClock : IClock
             nmi.Clear();
         _nmiWasAsserted = false;
         _nmiPending = false;
+        _restoredVicIrq = null;
+        _restoredVicNmiClock = null;
         _irqAssertCycle = long.MaxValue;
         _irqDelayCycles = 0;
+        _stagedInterruptClocks = default;
     }
 
     // PERF-CLOCK-001: rebuild dispatch arrays whenever the device set changes.
@@ -483,6 +725,8 @@ public sealed partial class SystemClock : IClock
 
         _phi1FastDevices = phi1Fast.ToArray();
         _phi2FastDevices = phi2Fast.ToArray();
+        _viaAfterPhi2 = phi2Fast.OfType<Via6522>().ToArray();
+        _ciaTodAfterPhi2 = phi2Fast.OfType<Mos6526>().ToArray();
         _phi1SlowDevices = phi1Slow.ToArray();
         _phi2SlowDevices = phi2Slow.ToArray();
     }

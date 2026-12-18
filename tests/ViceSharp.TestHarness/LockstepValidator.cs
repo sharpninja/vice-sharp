@@ -8,6 +8,7 @@ using ViceSharp.Chips.IEC;
 using ViceSharp.Chips.VicIi;
 using ViceSharp.Core;
 using ViceSharp.Core.Media;
+using ViceSharp.Core.Snapshots;
 using ViceSharp.Core.Wiring;
 
 namespace ViceSharp.TestHarness;
@@ -16,10 +17,12 @@ namespace ViceSharp.TestHarness;
 /// Lockstep validator bound to the retired VICE shim: drives the managed C64 and an <see cref="IViceNative"/> process
 /// in step and compares CPU registers and CIA state sample by sample. The shim binary no longer exists, so the suites
 /// built on this class carry the ShimLegacy category (PLAN-NATIVERESTORE-001 R6) and are not executed until Phase E
-/// item 1 rebinds them to the observer-field, half-cycle comparator. The state-level piece of that comparator,
-/// <c>CompareHalfCycleStates</c> in LockstepValidator.HalfCycle.cs (D2), is the only part implemented today; the
-/// comparator itself is not implemented by this class.
+/// item 1 rebinds them to real observation streams. <c>CompareHalfCycleStates</c> is the state-level half-cycle
+/// comparator for the separate VIC-20 fixture. 2026-11-24, Phase E Step 1 and TEST-VICE-001 ac-04:
+/// <c>CompareC64ObserverRecords</c> compares the x64sc observer fields in a supplied window.
+/// Driving the managed machine and the immutable observer together still requires the Phase E binding.
 /// </summary>
+/// <remarks>2026-12-12, FR-MED-004 ac-04. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed partial class LockstepValidator : IDisposable
 {
     private const ushort KernalCloseVector = 0xFFC3;
@@ -402,34 +405,14 @@ public sealed partial class LockstepValidator : IDisposable
         string? videoOutPath = null,
         Func<IMachine, bool>? stopWhen = null)
     {
-        _native.Reset();
-        var rc = _native.ReadSnapshot(snapshotPath);
-        if (rc != 0)
-        {
-            throw new InvalidOperationException(
-                $"Native VICE could not resume snapshot '{snapshotPath}': rc={rc}, " +
-                $"snapshot_last_error={ViceNative.SnapshotLastError()}.");
-        }
-
-        ResetManaged();
-        StageManagedFromNative(_machine, _native);
-        _recentTrace.Clear();
-        _hasPendingKernalCloseCall = false;
-        _scheduledPressed.Clear();
-        _cycleCount = 0;
-        LastCia1InterruptStateMismatch = null;
-        if (_recordRecentTrace)
-            RecordTrace(0);
-
+        InitializeSnapshotComparison(snapshotPath);
         if (CompareCia1InterruptStateFromCycle == 0
             && TryDescribeCia1InterruptStateMismatch(out var initialCiaMismatch))
         {
             LastCia1InterruptStateMismatch = initialCiaMismatch;
             return ValidationReport.Fail(0, 0, GetStateDiff());
         }
-
         using var capture = videoOutPath is null ? null : ManagedAvCapture.Start(_machine, videoOutPath);
-
         ValidationReport? firstMismatch = null;
         if (!ValidateState())
         {
@@ -437,7 +420,6 @@ public sealed partial class LockstepValidator : IDisposable
             if (capture is null)
                 return firstMismatch;
         }
-
         long prevNativeCycle = 0;
         for (_cycleCount = 0; _cycleCount < maxCycles; _cycleCount++)
         {
@@ -446,13 +428,11 @@ public sealed partial class LockstepValidator : IDisposable
             long nativeDelta = nativeCycle - prevNativeCycle;
             prevNativeCycle = nativeCycle;
             _lastNativeDelta = nativeDelta;
-
             for (long j = 0; j < nativeDelta; j++)
             {
                 StepManaged();
                 capture?.OnManagedCycle();
             }
-
             var managedCycle = _machine.GetState().Cycle;
             ApplyScheduledKeys(managedCycle);
 
@@ -503,65 +483,8 @@ public sealed partial class LockstepValidator : IDisposable
     /// viciisc/vicii-cycle.c BA logic) only reproduces VICE's stall cycles under that
     /// phase; the former (+1) seed made the staged VIC steal one cycle early.
     /// </summary>
-    internal static void StageManagedFromNative(IMachine machine, IViceNative native)
-    {
-        machine.Reset();
-
-        if (machine.Devices.GetByRole(DeviceRole.SystemRam) is not IMemory ram)
-            throw new InvalidOperationException("Managed machine does not expose system RAM as IMemory.");
-        var span = ram.Span;
-        for (var address = 0; address < 0x10000; address++)
-            span[address] = native.PeekRam((ushort)address);
-
-        var pipeline = native.GetCpuPipelineState();
-        machine.Bus.Write(0x0000, pipeline.PportDir);
-        machine.Bus.Write(0x0001, pipeline.PportData);
-
-        if (machine.Devices.GetByRole(DeviceRole.Cpu) is not Mos6502 cpu)
-            throw new InvalidOperationException("Managed machine does not expose an Mos6502 CPU.");
-        var cpu0 = native.GetState();
-        cpu.InjectSnapshotResumeState(cpu0.A, cpu0.X, cpu0.Y, cpu0.S, cpu0.P, cpu0.PC);
-
-        if (machine.Devices.GetByRole(DeviceRole.VideoChip) is not Mos6569 vic)
-            throw new InvalidOperationException("Managed machine does not expose Mos6569.");
-        var vic0 = native.GetVicState();
-        var registers = vic0.Registers
-            ?? throw new InvalidOperationException("Native VIC registers are unavailable for snapshot staging.");
-        vic.InjectSnapshotState(
-            registers,
-            vic0.RasterLine,
-            vic0.RasterCycle,
-            allowBadLines: vic0.AllowBadLines != 0,
-            idleState: vic0.IdleState != 0);
-
-        // TR-LOCKSTEP-VSF-001: the .vsf CIA modules carry live timers (counters +
-        // reload latches), control registers and the ICR enable mask; without
-        // them the managed CIAs sit in reset state and every $DC04/$DD04-style
-        // timer read (and timer IRQ) diverges from the resumed native machine.
-        StageCia(machine, native, DeviceRole.Cia1, 0);
-        StageCia(machine, native, DeviceRole.Cia2, 1);
-    }
-
-    private static void StageCia(IMachine machine, IViceNative native, DeviceRole role, int nativeIndex)
-    {
-        if (machine.Devices.GetByRole(role) is not Mos6526 cia)
-            return;
-
-        var state = native.GetCiaState(nativeIndex);
-        cia.InjectSnapshotState(
-            state.PortA,
-            state.PortB,
-            state.DdrA,
-            state.DdrB,
-            state.TimerA,
-            state.TimerALatch,
-            state.TimerB,
-            state.TimerBLatch,
-            state.Cra,
-            state.Crb,
-            state.InterruptFlags,
-            state.IrqMask);
-    }
+    internal static void StageManagedFromNative(IMachine machine, IViceNative native) =>
+        C64ViceSnapshotStateBridge.StageManagedFromNative(machine, native);
 
     /// <summary>
     /// Captures a per-cycle CPU run log (cycle, PC, A, X, Y, S, P) from NATIVE VICE
@@ -858,95 +781,10 @@ public sealed partial class LockstepValidator : IDisposable
                 RecordTrace(_cycleCount + 1);
 
             if (TryObserveNativeCompletedLoad(out var nativeAnchor, out var nativeStableCycle))
-            {
-                var searchStartManagedCycle = _machine.GetState().Cycle;
-                for (long searchSteps = 0; searchSteps <= nativeSearchLimit; searchSteps++)
-                {
-                    if (CreateManagedAnchor().Equals(nativeAnchor))
-                    {
-                        var managedCyclesAdvanced = _machine.GetState().Cycle - searchStartManagedCycle;
-                        return KernalCloseIsolationReport.Matched(
-                            _machine.GetState().Cycle,
-                            nativeStableCycle,
-                            managedCyclesAdvanced,
-                            default,
-                            KernalCloseVector,
-                            _kernalCloseTarget,
-                            nativeAnchor.ToString(),
-                            "native-first-forward-managed",
-                            FormatRunDiagnostics());
-                    }
-
-                    if (searchSteps == nativeSearchLimit)
-                        break;
-
-                    StepManaged();
-                }
-
-                return KernalCloseIsolationReport.ManagedDidNotMatchNative(
-                    nativeStableCycle,
-                    nativeSearchLimit,
-                    KernalCloseVector,
-                    _kernalCloseTarget,
-                    nativeAnchor.ToString(),
-                    FormatRunDiagnostics());
-            }
+            { return SearchManagedForNativeClose(nativeAnchor, nativeStableCycle, nativeSearchLimit); }
 
             if (_hasPendingKernalCloseCall && _machine.GetState().PC == _pendingKernalCloseCall.ReturnPc)
-            {
-                var managedAnchor = CreateManagedAnchor();
-                var managedCycle = _machine.GetState().Cycle;
-
-                foreach (var sample in recentNativeAnchors)
-                {
-                    if (sample.Anchor.Equals(managedAnchor))
-                    {
-                        return KernalCloseIsolationReport.Matched(
-                            managedCycle,
-                            sample.NativeCycle,
-                            0,
-                            _pendingKernalCloseCall,
-                            KernalCloseVector,
-                            _kernalCloseTarget,
-                            managedAnchor.ToString(),
-                            "recent-native",
-                            FormatRunDiagnostics());
-                    }
-                }
-
-                var searchStartNativeCycle = _native.GetState().Cycle;
-                for (long searchSteps = 0; searchSteps <= nativeSearchLimit; searchSteps++)
-                {
-                    if (CreateNativeAnchor().Equals(managedAnchor))
-                    {
-                        var nativeCyclesAdvanced = _native.GetState().Cycle - searchStartNativeCycle;
-                        return KernalCloseIsolationReport.Matched(
-                            managedCycle,
-                            _native.GetState().Cycle,
-                            nativeCyclesAdvanced,
-                            _pendingKernalCloseCall,
-                            KernalCloseVector,
-                            _kernalCloseTarget,
-                            managedAnchor.ToString(),
-                            "forward-native",
-                            FormatRunDiagnostics());
-                    }
-
-                    if (searchSteps == nativeSearchLimit)
-                        break;
-
-                    _native.Step();
-                }
-
-                return KernalCloseIsolationReport.NativeDidNotMatch(
-                    managedCycle,
-                    nativeSearchLimit,
-                    _pendingKernalCloseCall,
-                    KernalCloseVector,
-                    _kernalCloseTarget,
-                    managedAnchor.ToString(),
-                    FormatRunDiagnostics());
-            }
+            { return SearchNativeForManagedClose(recentNativeAnchors, nativeSearchLimit); }
         }
 
         return KernalCloseIsolationReport.ManagedCloseNotObserved(maxCycles, KernalCloseVector, _kernalCloseTarget, FormatRunDiagnostics());
@@ -1460,6 +1298,7 @@ public sealed partial class LockstepValidator : IDisposable
         };
     }
 
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct ResyncAnchor(
         byte A,
         byte X,
@@ -1480,6 +1319,7 @@ public sealed partial class LockstepValidator : IDisposable
         }
     }
 
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct AnchorSample(long NativeCycle, ResyncAnchor Anchor);
 
     private sealed class NativeOnlyBasicAutomation
@@ -1720,39 +1560,7 @@ public sealed partial class LockstepValidator : IDisposable
             }
 
             if (_phase == AutomationPhase.Pressing)
-            {
-                if (_keyIndex >= _keySequence.Count)
-                {
-                    _phase = AutomationPhase.Complete;
-                    return;
-                }
-
-                var key = _keySequence[_keyIndex];
-                if (!_keyboardMap.TryResolve(key, out var nativeKeyCodes))
-                {
-                    Fail($"The selected keyboard map could not resolve '{key}'.");
-                    return;
-                }
-
-                var keyCodes = nativeKeyCodes.ToArray();
-                foreach (var keyCode in keyCodes)
-                    SetNativeKey(keyCode, pressed: true);
-
-                if (!_keyboardInput.SetKeyState(key, pressed: true))
-                {
-                    foreach (var keyCode in keyCodes)
-                        SetNativeKey(keyCode, pressed: false);
-
-                    Fail($"The managed keyboard input could not apply '{key}'.");
-                    return;
-                }
-
-                _pressedKey = key;
-                _pressedNativeKeyCodes = keyCodes;
-                _phase = AutomationPhase.Releasing;
-                _frameDelay = KeyPressFrames;
-                return;
-            }
+            { PressNextAutomationKey(); return; }
 
             if (_phase == AutomationPhase.Releasing)
             {
@@ -1810,246 +1618,158 @@ public sealed partial class LockstepValidator : IDisposable
             Complete,
             Faulted
         }
-    }
+
+    /// <summary>2026-12-12, FR-MED-004 ac-04. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private void PressNextAutomationKey()
+    {
+                if (_keyIndex >= _keySequence.Count)
+                {
+                    _phase = AutomationPhase.Complete;
+                    return;
+                }
+
+                var key = _keySequence[_keyIndex];
+                if (!_keyboardMap.TryResolve(key, out var nativeKeyCodes))
+                {
+                    Fail($"The selected keyboard map could not resolve '{key}'.");
+                    return;
+                }
+
+                var keyCodes = nativeKeyCodes.ToArray();
+                foreach (var keyCode in keyCodes)
+                    SetNativeKey(keyCode, pressed: true);
+
+                if (!_keyboardInput.SetKeyState(key, pressed: true))
+                {
+                    foreach (var keyCode in keyCodes)
+                        SetNativeKey(keyCode, pressed: false);
+
+                    Fail($"The managed keyboard input could not apply '{key}'.");
+                    return;
+                }
+
+                _pressedKey = key;
+                _pressedNativeKeyCodes = keyCodes;
+                _phase = AutomationPhase.Releasing;
+                _frameDelay = KeyPressFrames;
+                return;
+            }
 }
 
-public sealed class LoadWindowIsolationReport
-{
-    private LoadWindowIsolationReport()
+    /// <summary>2026-12-12, FR-MED-004 ac-04. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private void InitializeSnapshotComparison(string snapshotPath)
     {
-    }
-
-    public bool StrictSuccess { get; private init; }
-    public bool DidResynchronize { get; private init; }
-    public long TotalCyclesExecuted { get; private init; }
-    public long FirstMismatchCycle { get; private init; }
-    public string LeadingSide { get; private init; } = "";
-    public long ManagedCyclesAdvanced { get; private init; }
-    public long NativeCyclesAdvanced { get; private init; }
-    public long CatchUpLimit { get; private init; }
-    public StateDiff? Mismatch { get; private init; }
-    public string TargetAnchor { get; private init; } = "";
-    public string MatchedAnchor { get; private init; } = "";
-    public string InitialTrace { get; private init; } = "";
-    public string FinalTrace { get; private init; } = "";
-    public bool Success => StrictSuccess || DidResynchronize;
-
-    public static LoadWindowIsolationReport StrictPass(long cycles, string trace)
-    {
-        return new LoadWindowIsolationReport
+        _native.Reset();
+        var rc = _native.ReadSnapshot(snapshotPath);
+        if (rc != 0)
         {
-            StrictSuccess = true,
-            TotalCyclesExecuted = cycles,
-            FirstMismatchCycle = -1,
-            InitialTrace = trace,
-            FinalTrace = trace
-        };
-    }
-
-    public static LoadWindowIsolationReport CreateResynchronized(
-        long mismatchCycle,
-        string leadingSide,
-        long managedCyclesAdvanced,
-        long nativeCyclesAdvanced,
-        StateDiff mismatch,
-        string targetAnchor,
-        string matchedAnchor,
-        string initialTrace,
-        string finalTrace)
-    {
-        return new LoadWindowIsolationReport
-        {
-            DidResynchronize = true,
-            FirstMismatchCycle = mismatchCycle,
-            LeadingSide = leadingSide,
-            ManagedCyclesAdvanced = managedCyclesAdvanced,
-            NativeCyclesAdvanced = nativeCyclesAdvanced,
-            Mismatch = mismatch,
-            TargetAnchor = targetAnchor,
-            MatchedAnchor = matchedAnchor,
-            InitialTrace = initialTrace,
-            FinalTrace = finalTrace
-        };
-    }
-
-    public static LoadWindowIsolationReport FailedToResynchronize(
-        long mismatchCycle,
-        long catchUpLimit,
-        StateDiff mismatch,
-        string initialTrace,
-        string finalTrace)
-    {
-        return new LoadWindowIsolationReport
-        {
-            FirstMismatchCycle = mismatchCycle,
-            CatchUpLimit = catchUpLimit,
-            Mismatch = mismatch,
-            InitialTrace = initialTrace,
-            FinalTrace = finalTrace
-        };
-    }
-
-    public override string ToString()
-    {
-        if (StrictSuccess)
-            return "Strict comparison completed without an isolated load window.";
-
-        if (DidResynchronize)
-        {
-            var laggingSide = LeadingSide == "native" ? "managed" : "native";
-            var advanced = LeadingSide == "native" ? ManagedCyclesAdvanced : NativeCyclesAdvanced;
-            return
-                $"Isolated load window at cycle {FirstMismatchCycle}: {LeadingSide} reached the post-window anchor first; " +
-                $"{laggingSide} matched after {advanced} cycle(s). Target [{TargetAnchor}], matched [{MatchedAnchor}].";
+            throw new InvalidOperationException(
+                $"Native VICE could not resume snapshot '{snapshotPath}': rc={rc}, " +
+                $"snapshot_last_error={ViceNative.SnapshotLastError()}.");
         }
 
-        return
-            $"Load-window isolation failed at cycle {FirstMismatchCycle}: neither side matched the other within {CatchUpLimit} cycle(s).";
-    }
-}
+        ResetManaged();
+        StageManagedFromNative(_machine, _native);
+        _recentTrace.Clear();
+        _hasPendingKernalCloseCall = false;
+        _scheduledPressed.Clear();
+        _cycleCount = 0;
+        LastCia1InterruptStateMismatch = null;
+        if (_recordRecentTrace)
+            RecordTrace(0);
 
-public sealed class KernalCloseIsolationReport
-{
-    private KernalCloseIsolationReport()
-    {
-    }
-
-    public bool Success { get; private init; }
-    public long ManagedStableCycle { get; private init; }
-    public long NativeMatchedCycle { get; private init; }
-    public long NativeCyclesAdvanced { get; private init; }
-    public long SearchLimit { get; private init; }
-    public CpuControlTransferEvent CloseCall { get; private init; }
-    public ushort CloseVector { get; private init; }
-    public ushort CloseTarget { get; private init; }
-    public string Anchor { get; private init; } = "";
-    public string MatchSource { get; private init; } = "";
-    public string Trace { get; private init; } = "";
-    public string FailureReason { get; private init; } = "";
-
-    public static KernalCloseIsolationReport Matched(
-        long managedStableCycle,
-        long nativeMatchedCycle,
-        long nativeCyclesAdvanced,
-        CpuControlTransferEvent closeCall,
-        ushort closeVector,
-        ushort closeTarget,
-        string anchor,
-        string matchSource,
-        string trace)
-    {
-        return new KernalCloseIsolationReport
-        {
-            Success = true,
-            ManagedStableCycle = managedStableCycle,
-            NativeMatchedCycle = nativeMatchedCycle,
-            NativeCyclesAdvanced = nativeCyclesAdvanced,
-            CloseCall = closeCall,
-            CloseVector = closeVector,
-            CloseTarget = closeTarget,
-            Anchor = anchor,
-            MatchSource = matchSource,
-            Trace = trace
-        };
     }
 
-    public static KernalCloseIsolationReport NativeDidNotMatch(
-        long managedStableCycle,
-        long searchLimit,
-        CpuControlTransferEvent closeCall,
-        ushort closeVector,
-        ushort closeTarget,
-        string anchor,
-        string trace)
+    /// <summary>2026-12-12, FR-MED-004 ac-04. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private KernalCloseIsolationReport SearchManagedForNativeClose(ResyncAnchor nativeAnchor, long nativeStableCycle, long nativeSearchLimit)
     {
-        return new KernalCloseIsolationReport
-        {
-            ManagedStableCycle = managedStableCycle,
-            SearchLimit = searchLimit,
-            CloseCall = closeCall,
-            CloseVector = closeVector,
-            CloseTarget = closeTarget,
-            Anchor = anchor,
-            Trace = trace,
-            FailureReason = "Native did not reach the managed post-CLOSE anchor within the search limit."
-        };
-    }
+                var searchStartManagedCycle = _machine.GetState().Cycle;
+                for (long searchSteps = 0; searchSteps <= nativeSearchLimit; searchSteps++)
+                {
+                    if (CreateManagedAnchor().Equals(nativeAnchor))
+                    {
+                        var managedCyclesAdvanced = _machine.GetState().Cycle - searchStartManagedCycle;
+                        return KernalCloseIsolationReport.Matched(
+                            _machine.GetState().Cycle,
+                            nativeStableCycle,
+                            managedCyclesAdvanced,
+                            default,
+                            KernalCloseVector,
+                            _kernalCloseTarget,
+                            nativeAnchor.ToString(),
+                            "native-first-forward-managed",
+                            FormatRunDiagnostics());
+                    }
 
-    public static KernalCloseIsolationReport ManagedCloseNotObserved(
-        long maxCycles,
-        ushort closeVector,
-        ushort closeTarget,
-        string trace)
-    {
-        return new KernalCloseIsolationReport
-        {
-            SearchLimit = maxCycles,
-            CloseVector = closeVector,
-            CloseTarget = closeTarget,
-            Trace = trace,
-            FailureReason = "Managed CPU did not call the KERNAL CLOSE routine within the run limit."
-        };
-    }
+                    if (searchSteps == nativeSearchLimit)
+                        break;
 
-    public static KernalCloseIsolationReport ManagedDidNotMatchNative(
-        long nativeStableCycle,
-        long searchLimit,
-        ushort closeVector,
-        ushort closeTarget,
-        string anchor,
-        string trace)
-    {
-        return new KernalCloseIsolationReport
-        {
-            NativeMatchedCycle = nativeStableCycle,
-            SearchLimit = searchLimit,
-            CloseVector = closeVector,
-            CloseTarget = closeTarget,
-            Anchor = anchor,
-            Trace = trace,
-            FailureReason =
-                "Native completed the D64 load and returned to READY before managed called KERNAL CLOSE; " +
-                "managed did not reach the native post-load anchor within the search limit."
-        };
-    }
+                    StepManaged();
+                }
 
-    public static KernalCloseIsolationReport InputAutomationFailed(
-        string message,
-        long maxCycles,
-        ushort closeVector,
-        ushort closeTarget,
-        string trace)
-    {
-        return new KernalCloseIsolationReport
-        {
-            SearchLimit = maxCycles,
-            CloseVector = closeVector,
-            CloseTarget = closeTarget,
-            Trace = trace,
-            FailureReason = $"Input automation failed: {message}"
-        };
-    }
-
-    public override string ToString()
-    {
-        if (Success)
-        {
-            if (CloseCall.Opcode == 0)
-            {
-                return
-                    $"KERNAL CLOSE vector=${CloseVector:X4} target=${CloseTarget:X4}; native reached the post-load anchor first, " +
-                    $"managed matched cycle={ManagedStableCycle}, native stable cycle={NativeMatchedCycle}, " +
-                    $"managed advanced={NativeCyclesAdvanced} ({MatchSource}); anchor [{Anchor}].";
+                return KernalCloseIsolationReport.ManagedDidNotMatchNative(
+                    nativeStableCycle,
+                    nativeSearchLimit,
+                    KernalCloseVector,
+                    _kernalCloseTarget,
+                    nativeAnchor.ToString(),
+                    FormatRunDiagnostics());
             }
 
-            return
-                $"KERNAL CLOSE vector=${CloseVector:X4} target=${CloseTarget:X4}, call source=${CloseCall.Source:X4}, " +
-                $"return=${CloseCall.ReturnPc:X4}; managed stable cycle={ManagedStableCycle}, native matched cycle={NativeMatchedCycle}, " +
-                $"native advanced={NativeCyclesAdvanced} ({MatchSource}); anchor [{Anchor}].";
-        }
+    /// <summary>2026-12-12, FR-MED-004 ac-04. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private KernalCloseIsolationReport SearchNativeForManagedClose(Queue<AnchorSample> recentNativeAnchors, long nativeSearchLimit)
+    {
+                var managedAnchor = CreateManagedAnchor();
+                var managedCycle = _machine.GetState().Cycle;
 
-        return
-            $"{FailureReason} KERNAL CLOSE vector=${CloseVector:X4} target=${CloseTarget:X4}, " +
-            $"managed stable cycle={ManagedStableCycle}, search limit={SearchLimit}, anchor [{Anchor}].";
-    }
+                foreach (var sample in recentNativeAnchors)
+                {
+                    if (sample.Anchor.Equals(managedAnchor))
+                    {
+                        return KernalCloseIsolationReport.Matched(
+                            managedCycle,
+                            sample.NativeCycle,
+                            0,
+                            _pendingKernalCloseCall,
+                            KernalCloseVector,
+                            _kernalCloseTarget,
+                            managedAnchor.ToString(),
+                            "recent-native",
+                            FormatRunDiagnostics());
+                    }
+                }
+
+                var searchStartNativeCycle = _native.GetState().Cycle;
+                for (long searchSteps = 0; searchSteps <= nativeSearchLimit; searchSteps++)
+                {
+                    if (CreateNativeAnchor().Equals(managedAnchor))
+                    {
+                        var nativeCyclesAdvanced = _native.GetState().Cycle - searchStartNativeCycle;
+                        return KernalCloseIsolationReport.Matched(
+                            managedCycle,
+                            _native.GetState().Cycle,
+                            nativeCyclesAdvanced,
+                            _pendingKernalCloseCall,
+                            KernalCloseVector,
+                            _kernalCloseTarget,
+                            managedAnchor.ToString(),
+                            "forward-native",
+                            FormatRunDiagnostics());
+                    }
+
+                    if (searchSteps == nativeSearchLimit)
+                        break;
+
+                    _native.Step();
+                }
+
+                return KernalCloseIsolationReport.NativeDidNotMatch(
+                    managedCycle,
+                    nativeSearchLimit,
+                    _pendingKernalCloseCall,
+                    KernalCloseVector,
+                    _kernalCloseTarget,
+                    managedAnchor.ToString(),
+                    FormatRunDiagnostics());
+            }
 }

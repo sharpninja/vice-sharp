@@ -20,7 +20,7 @@ This document serves as the master index for all ViceSharp Functional Requiremen
 | Document | Subsystem | FR Range |
 |----------|-----------|----------|
 | FR-Audio-SID.md | Audio (SID) | FR-SID-001 .. FR-SID-014 |
-| FR-CPU-Emulation.md | CPU | FR-CPU-001 .. FR-CPU-005 |
+| FR-CPU-Emulation.md | CPU | FR-MOS6510-ISA-001, FR-MOS6510-TIMING-001, FR-MOS6510-INTERRUPT-001, FR-MOS6510-PORT-001, FR-CPU-005 |
 | FR-Cartridges.md | Cartridges | FR-CRT-001 .. FR-CRT-005 |
 | FR-Configuration-Resources.md | Configuration / Resources | FR-CFG-001 .. FR-CFG-008 |
 | FR-Host-UI-Boundary.md | Host / UI Boundary | FR-HOST-001 .. FR-UI-004 |
@@ -58,10 +58,10 @@ This document serves as the master index for all ViceSharp Functional Requiremen
 | FR-CIA-005 | CIA Serial Port Shift Register | `ICia`, `ISerialPort` | 2 |
 | FR-CIA-006 | NMI Generation from CIA2 | `ICia`, `IInterruptController` | 1 |
 | FR-CIA-007 | IRQ Generation from CIA1 | `ICia`, `IInterruptController` | 1 |
-| FR-CPU-001 | Full 6502/6510 Instruction Set Including Undocumented Opcodes | `ICpu`, `IInstructionDecoder` | 0 |
-| FR-CPU-002 | Cycle-Accurate Execution Timing | `ICpu`, `IClockedDevice` | 0 |
-| FR-CPU-003 | Interrupt Handling with Correct Timing | `ICpu`, `IInterruptController` | 0 |
-| FR-CPU-004 | 6510 I/O Port at Addresses $0000/$0001 | `ICpu`, `IMemoryMappedDevice` | 0 |
+| FR-MOS6510-ISA-001 | Full 6502/6510 Instruction Set Including Undocumented Opcodes | `ICpu`, `IInstructionDecoder` | 0 |
+| FR-MOS6510-TIMING-001 | Cycle-Accurate Execution Timing | `ICpu`, `IClockedDevice` | 0 |
+| FR-MOS6510-INTERRUPT-001 | Interrupt Handling with Correct Timing | `ICpu`, `IInterruptController` | 0 |
+| FR-MOS6510-PORT-001 | 6510 I/O Port at Addresses $0000/$0001 | `ICpu`, `IMemoryMappedDevice` | 0 |
 | FR-CPU-005 | 8502 2MHz Mode Support for C128 | `ICpu`, `IClockController` | 3 |
 | FR-CRT-001 | Standard 8K and 16K Cartridge Support | `ICartridgePort`, `IAddressSpace` | 2 |
 | FR-CRT-002 | Ocean Type 1 Bank-Switching Cartridge | `ICartridgePort` | 2 |

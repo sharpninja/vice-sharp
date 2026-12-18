@@ -18,11 +18,16 @@
     <ProjectReference Include="..\ViceSharp.Monitor\ViceSharp.Monitor.csproj" />
     <ProjectReference Include="..\ViceSharp.Protocol\ViceSharp.Protocol.csproj" />
     <ProjectReference Include="..\ViceSharp.RomFetch\ViceSharp.RomFetch.csproj" />
+    <!-- 2026-11-26, TR-VSFLOCKSTEP-RESUME-001 ac-01. Reuse the audited legacy MAINCPU normalization. -->
+    <ProjectReference Include="../ViceSharp.ViceCompatibility/ViceSharp.ViceCompatibility.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="ViceSharp.Host" />
+    <InternalsVisibleTo Include="ViceSharp.Heads.Tests" />
     <InternalsVisibleTo Include="ViceSharp.TestHarness" />
+    <!-- 2026-12-12, TR-LOCKSTEP-VSF-001: keep native snapshot resource integration checks out of the unit harness. -->
+    <InternalsVisibleTo Include="ViceSharp.Host.IntegrationTests" />
   </ItemGroup>
 
 </Project>

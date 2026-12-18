@@ -37,13 +37,13 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
 
     // Waveform types
     public enum Waveform { Triangle = 0x04, Sawtooth = 0x08, Pulse = 0x40, Noise = 0x80, None = 0x00 }
-    
+
     // Voice modulation modes
     public enum VoiceModulation { None, Sync, Ring }
-    
+
     // Filter types
     public enum FilterType { None, LowPass, BandPass, HighPass, Notch }
-    
+
     // ADSR envelope states
     public enum EnvelopeState { Idle, Attack, Decay, Sustain, Release }
 
@@ -119,23 +119,28 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
     /// <summary>
     /// Per-cycle waveform-output pass (reSID sid.h:220-223, sid.cc:822-825):
     /// first runs each voice's reSID set_waveform_output equivalent (the
-    /// 12-bit selected-waveform pass that latches the osc3 readback state
-    /// and pushes the pulse level pipeline, FR-SID-OSC3ENV3
-    /// [PLAN-VICEPARITY-001 S2]), then computes each voice's selected 8-bit
-    /// waveform sample from the post-synchronize oscillator state, applies
-    /// the envelope DAC, and commits the three voice outputs that feed the
-    /// filter stage this cycle. (Routing the audio path through the same
-    /// 12-bit output is the FR-SID-WAVE-SAWTRI / FR-SID-WAVE-DACRES
-    /// remediation, not this slice.)
+    /// 12-bit selected-waveform pass that latches waveform and OSC3 state
+    /// and pushes the pulse level pipeline), then applies the waveform and
+    /// envelope DACs to the three filter inputs for this cycle.
     /// </summary>
+    /// <remarks>2026-12-16, FR-SID-014/ac-01 and ac-02. Resolve the selected
+    /// model's DACs and zero level once per cycle while retaining all three
+    /// voice latches and their source order.</remarks>
     private void ComputeWaveformOutputs()
     {
-        SetWaveformOutput(0);
-        SetWaveformOutput(1);
-        SetWaveformOutput(2);
-        _cycleVoiceOutput0 = ComputeVoiceOutput(0);
-        _cycleVoiceOutput1 = ComputeVoiceOutput(1);
-        _cycleVoiceOutput2 = ComputeVoiceOutput(2);
+        ref var first = ref _voices[0];
+        ref var second = ref _voices[1];
+        ref var third = ref _voices[2];
+        SetWaveformOutput(0, ref first);
+        SetWaveformOutput(1, ref second);
+        SetWaveformOutput(2, ref third);
+
+        var waveDac = WaveDacTable;
+        var waveZero = WaveZeroLevel;
+        var envelopeDac = EnvelopeDacTable;
+        _cycleVoiceOutput0 = ComputeVoiceOutput(in first, waveDac, waveZero, envelopeDac);
+        _cycleVoiceOutput1 = ComputeVoiceOutput(in second, waveDac, waveZero, envelopeDac);
+        _cycleVoiceOutput2 = ComputeVoiceOutput(in third, waveDac, waveZero, envelopeDac);
     }
 
     /// <summary>
@@ -155,19 +160,16 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
     /// the die-specific noise+pulse transform (wave.h:469-473), and latches
     /// osc3: directly on the 6581 (wave.h:485), through the one-cycle
     /// tri_saw_pipeline on the 8580 (wave.h:475-482). The waveform-0
-    /// floating-DAC fade (wave.h:499-504) is FR-SID-OSC3ENV3 AC-07, stopped
-    /// this slice (TEST-SID-CLOCK-11 locks the legacy phase readback), so
-    /// waveform 0 leaves the latch untouched. The tail always pushes the
-    /// next pulse level into the pipeline (one-cycle compare delay,
-    /// wave.h:506-518). The 6581 combined-saw accumulator writeback and the
-    /// combined-waveform shift-register writeback (wave.h:488-497) belong to
-    /// FR-SID-WAVE-COMBINED / FR-SID-WAVE-NOISE and are intentionally
-    /// absent. Called once per voice per cycle from the chain and at
-    /// control-write time (wave.cc:261-264). Allocation-free.
+    /// floating-DAC fade (wave.h:499-504) ages the previous waveform output.
+    /// Called once per voice per cycle and at control-write time (wave.cc:261-264).
     /// </summary>
-    private void SetWaveformOutput(int i)
+    /// <param name="i">Voice index.</param>
+    /// <param name="voice">Voice whose waveform and pulse latches advance.</param>
+    /// <remarks>2026-12-16, FR-SID-003/ac-combined-saw-pulse-writeback and FR-SID-002/ac-03.
+    /// Latch the next pulse level after combined-saw accumulator writeback, as reSID does at wave.h:488-518.
+    /// FR-SID-014/ac-01 and ac-02. Reuse the caller's voice reference in the waveform and DAC passes.</remarks>
+    private void SetWaveformOutput(int i, ref Voice voice)
     {
-        ref Voice voice = ref _voices[i];
         int waveform = (voice.Control >> 4) & 0x0F;
         // Bits 24-31 of the stored accumulator are masked off defensively:
         // reSID keeps the register 24-bit (wave.h:155); the managed stored
@@ -176,66 +178,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
 
         if (waveform != 0)
         {
-            // wave.h:465 with wave.cc:214: the ring-mod MSB substitution mask
-            // is armed only when ring mod is on and sawtooth is off.
-            uint syncSourceAccumulator = _voices[(i + 2) % 3].WaveformAccumulator & 0x00FFFFFFu;
-            uint ringMsbMask = (voice.Control & 0x24) == 0x04 ? 0x00800000u : 0u;
-            int ix = (int)((accumulator ^ (~syncSourceAccumulator & ringMsbMask)) >> 12);
-
-            int wave12 = WaveTable12(waveform, ix);
-            int noPulse = (waveform & 0x4) != 0 ? 0x000 : 0xFFF;                       // wave.cc:221
-            int noNoiseOrNoiseOutput = (waveform & 0x8) != 0                            // wave.cc:219-220
-                ? NoiseOutput12(voice.ShiftRegister)                                    // AC-08 [PLAN-VICEPARITY-001 S6]
-                : 0xFFF;
-
-            int waveformOutput = wave12 & (noPulse | voice.PulseLevel) & noNoiseOrNoiseOutput;
-
-            if ((waveform & 0xC) == 0xC)
-            {
-                waveformOutput = IsMos8580Wave
-                    ? NoisePulse8580(waveformOutput)
-                    : NoisePulse6581(waveformOutput);
-            }
-
-            // wave.h:494-497: combined waveforms write back into shift register.
-            // Condition: noise is combined with another waveform (waveform > 0x8),
-            // test bit is not held, and shift_pipeline is not in step 1.
-            // AC-11/AC-16/AC-17/AC-18 [PLAN-VICEPARITY-001 S6].
-            if (waveform > 0x8 && (voice.Control & 0x08) == 0 && voice.ShiftPipeline != 1)
-            {
-                WriteShiftRegister(ref voice, waveformOutput);
-            }
-
-            // wave.h:488-492 (6581 only): when the sawtooth is combined with
-            // another waveform the accumulator MSB (bit 23) may be driven low
-            // when waveform_output bit 11 is 0. The (waveform & 0xd) guard
-            // restricts this to sawtooth-in-combination (triangle/pulse/noise
-            // also selected); for pure sawtooth reSID skips it because it is a
-            // mathematical identity. For combined waveforms with a ROM output
-            // below 0x800 it resets bit 23 (FR-SID-WAVE-COMBINED AC-15 /
-            // PLAN-VICEPARITY-001 S7).
-            if (!IsMos8580Wave && (waveform & 0x2) != 0 && (waveform & 0xd) != 0)
-            {
-                voice.WaveformAccumulator &= (uint)(waveformOutput << 12) | 0x7FFFFFu;
-            }
-
-            // wave.h:588-592: the value fed to Voice::output() (and thus the
-            // filter) is ALWAYS the current waveform_output, DAC-mapped. Osc3 is
-            // a separate readback latch that on the 8580 tri/saw path lags one
-            // cycle (readOSC, wave.cc:293-295). PLAN-VICEPARITY-001 S11.
-            voice.WaveformOutput = (ushort)waveformOutput;
-
-            if ((waveform & 0x3) != 0 && IsMos8580Wave)
-            {
-                // wave.h:475-482: 8580 tri/saw OSC3 readback is delayed half a
-                // cycle, appearing as a one-cycle OSC3 delay through the pipeline.
-                voice.Osc3 = (ushort)(voice.TriSawPipeline & (noPulse | voice.PulseLevel) & noNoiseOrNoiseOutput);
-                voice.TriSawPipeline = (ushort)wave12;
-            }
-            else
-            {
-                voice.Osc3 = (ushort)waveformOutput;                                    // wave.h:485
-            }
+            UpdateSelectedWaveformOutput(ref voice, i, waveform, accumulator);
         }
         else
         {
@@ -250,9 +193,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
             }
         }
 
-        // wave.h:506-518: the pulse compare result is delayed one cycle; push
-        // the next level from this cycle's post-clock 24-bit phase.
-        voice.PulseLevel = (accumulator >> 12) >= voice.PulseWidth ? (ushort)0xFFF : (ushort)0x000;
+        PushPulseLevel(ref voice);
     }
 
     /// <summary>
@@ -320,15 +261,15 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
               ((lfsr & 0x000001) << 4));
 
     /// <summary>
-    /// Immediate pulse-level push performed by the PW register writes (reSID
-    /// writePW_LO / writePW_HI, wave.cc:158-170): the new 12-bit compare
-    /// result enters the pulse level pipeline without waiting for the next
-    /// cycle's waveform-output pass. FR-SID-OSC3ENV3 AC-03
-    /// [PLAN-VICEPARITY-001 S2].
+    /// Latch the pulse comparison for the next waveform evaluation using the
+    /// committed 24-bit phase and the current pulse width. A pulse-width write
+    /// updates the latch immediately (reSID wave.cc:158-170).
     /// </summary>
-    private void PushPulseLevel(int i)
+    /// <param name="voice">Voice whose pulse level enters the pipeline.</param>
+    /// <remarks>2026-12-16, FR-SID-002/ac-03 and FR-SID-003/ac-combined-saw-pulse-writeback.
+    /// Share the exact compare between pulse-width writes and post-waveform writeback.</remarks>
+    private static void PushPulseLevel(ref Voice voice)
     {
-        ref Voice voice = ref _voices[i];
         voice.PulseLevel = ((voice.WaveformAccumulator & 0x00FFFFFFu) >> 12) >= voice.PulseWidth
             ? (ushort)0xFFF
             : (ushort)0x000;
@@ -343,19 +284,19 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         noise < 0xFC0 ? noise & (noise << 1) : 0xFC0;
 
     /// <summary>
-    /// Selected waveform sample of voice <paramref name="i"/> multiplied by
-    /// the envelope DAC output, routed through the 12-bit
-    /// <see cref="Voice.Osc3"/> latch set by <see cref="SetWaveformOutput"/>
-    /// each cycle. FR-SID-WAVE-SAWTRI / FR-SID-WAVE-PULSE / FR-SID-WAVE-DACRES
-    /// AC-01 [PLAN-VICEPARITY-001 S3]: reSID routes audio through the 12-bit
-    /// waveform_output latch (wave.h:104,485); with no waveform selected the
-    /// voice is silent (the waveform-0 floating-DAC audio bias is FR-SID-VOICE
-    /// AC-04, a later slice). FR-SID-ENV AC-50: the envelope is applied through
-    /// the nonlinear model_dac row (envelope.h:377-383).
+    /// Center the current waveform DAC output before multiplying by the
+    /// envelope DAC output, using the signed reSID operation in voice.h:99-103.
     /// </summary>
-    private int ComputeVoiceOutput(int i)
+    /// <param name="voice">Voice with its current waveform and envelope latched.</param>
+    /// <param name="waveDac">Waveform DAC for the active SID model.</param>
+    /// <param name="waveZero">Model-specific waveform center.</param>
+    /// <param name="envelopeDac">Envelope DAC for the same model.</param>
+    /// <returns>The signed filter input for this voice and clock.</returns>
+    /// <remarks>2026-12-16, FR-SID-014/ac-01 and ac-02. Consume the model
+    /// constants resolved once for this clock and preserve the full-width multiply.</remarks>
+    private static int ComputeVoiceOutput(in Voice voice, ReadOnlySpan<ushort> waveDac, int waveZero,
+        ReadOnlySpan<ushort> envelopeDac)
     {
-        ref Voice voice = ref _voices[i];
         // reSID never special-cases "no waveform"; Voice::output() is always
         // (model_dac[waveform_output] - wave_zero) * envelope.output()
         // (voice.h:99-103). With no waveform selected, waveform_output is the
@@ -371,8 +312,14 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         // Uses WaveformOutput (the current DAC index, wave.h:588-592), NOT Osc3:
         // on the 8580 tri/saw path Osc3 lags one cycle for OSC3 readback only.
         // PLAN-VICEPARITY-001 S11 (FR-SID-FILTER-8580).
-        return (WaveDacTable[voice.WaveformOutput] - WaveZeroLevel) * EnvelopeDacTable[voice.Env.EnvelopeCounter];
+        return (waveDac[voice.WaveformOutput] - waveZero) * envelopeDac[voice.Env.EnvelopeCounter];
     }
+
+    /// <summary>Compute one voice at the existing batched clock boundary.</summary>
+    /// <param name="i">Voice index.</param>
+    /// <returns>The signed filter input for the selected voice.</returns>
+    /// <remarks>2026-12-16, FR-SID-014/ac-01 and ac-02. Preserve the batched caller's model selection and output arithmetic.</remarks>
+    private int ComputeVoiceOutput(int i) => ComputeVoiceOutput(in _voices[i], WaveDacTable, WaveZeroLevel, EnvelopeDacTable);
 
     /// <summary>
     /// Per-cycle filter chain (reSID SID::clock(), sid.h:225-229 and
@@ -445,41 +392,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         Span<double> vbit = stackalloc double[12];
         for (int setBit = 0; setBit < bits; setBit++)
         {
-            int bit;
-            double vn = 1.0;          // Normalized bit voltage.
-            const double R = 1.0;     // Normalized R.
-            double twoR = twoRDivR * R;
-            double rn = term ? twoR : double.PositiveInfinity;
-
-            // DAC "tail" resistance by repeated parallel substitution.
-            for (bit = 0; bit < setBit; bit++)
-            {
-                rn = double.IsPositiveInfinity(rn)
-                    ? R + twoR
-                    : R + twoR * rn / (twoR + rn); // R + 2R || Rn
-            }
-
-            // Source transformation for the bit voltage.
-            if (double.IsPositiveInfinity(rn))
-            {
-                rn = twoR;
-            }
-            else
-            {
-                rn = twoR * rn / (twoR + rn); // 2R || Rn
-                vn = vn * rn / twoR;
-            }
-
-            // Output voltage by repeated source transformation from the tail.
-            for (++bit; bit < bits; bit++)
-            {
-                rn += R;
-                double current = vn / rn;
-                rn = twoR * rn / (twoR + rn); // 2R || Rn
-                vn = rn * current;
-            }
-
-            vbit[setBit] = vn;
+            vbit[setBit] = CalculateEnvelopeDacBitVoltage(bits, setBit, twoRDivR, term);
         }
 
         var dac = new ushort[1 << bits];
@@ -701,8 +614,8 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         /// FR-SID-WAVE-TESTBIT AC-05 [PLAN-VICEPARITY-001 S4/S5].
         /// </summary>
         public uint ShiftPipeline;
-        public byte Envelope;          // display/readback mirror of Env.EnvelopeCounter
-        public EnvelopeState State;     // display mirror of Env.State
+        public byte Envelope;          // Captured debugger level retained until the next single-cycle tick.
+        public EnvelopeState State;     // Captured debugger phase retained until the next single-cycle tick.
         public bool Gate;
         public bool Reset;
         // Verbatim reSID EnvelopeGenerator (batched clock path). The managed
@@ -860,26 +773,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
 
             // If the exponential counter period != 1, the envelope decrement is
             // delayed one cycle. Only modeled for single-cycle clocking.
-            if (EnvelopePipeline != 0 && --EnvelopePipeline == 0)
-            {
-                if (!HoldZero)
-                {
-                    if (State == EnvStateE.Attack)
-                    {
-                        EnvelopeCounter = (byte)((EnvelopeCounter + 1) & 0xff);
-                        if (EnvelopeCounter == 0xff)
-                        {
-                            State = EnvStateE.DecaySustain;
-                            RatePeriod = RatePeriods[Decay];
-                        }
-                    }
-                    else if (State == EnvStateE.DecaySustain || State == EnvStateE.Release)
-                    {
-                        EnvelopeCounter = (byte)((EnvelopeCounter - 1) & 0xff);
-                    }
-                    SetExponentialCounter();
-                }
-            }
+            ClockEnvelopePipeline();
 
             if (ExponentialPipeline != 0 && --ExponentialPipeline == 0)
             {
@@ -938,22 +832,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
 
             if (StatePipeline != 0)
             {
-                if (NextState == EnvStateE.Attack)
-                {
-                    State = EnvStateE.Attack;
-                    HoldZero = false;
-                    RatePeriod = RatePeriods[Attack];
-                }
-                else if (NextState == EnvStateE.Release)
-                {
-                    State = EnvStateE.Release;
-                    RatePeriod = RatePeriods[Release];
-                }
-                else if (NextState == EnvStateE.Freezed)
-                {
-                    HoldZero = true;
-                }
-                StatePipeline = 0;
+                FlushBatchedStatePipeline();
             }
 
             // ADSR delay bug: if the comparison value is below the current rate
@@ -986,32 +865,87 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
                         continue;
                     }
 
-                    switch (State)
-                    {
-                        case EnvStateE.Attack:
-                            EnvelopeCounter = (byte)((EnvelopeCounter + 1) & 0xff);
-                            if (EnvelopeCounter == 0xff)
-                            {
-                                State = EnvStateE.DecaySustain;
-                                RatePeriod = RatePeriods[Decay];
-                            }
-                            break;
-                        case EnvStateE.DecaySustain:
-                            if (EnvelopeCounter != SustainLevels[Sustain])
-                                EnvelopeCounter--;
-                            break;
-                        case EnvStateE.Release:
-                            EnvelopeCounter = (byte)((EnvelopeCounter - 1) & 0xff);
-                            break;
-                        case EnvStateE.Freezed:
-                            break;
-                    }
-
-                    SetExponentialCounter();
+                    StepBatchedEnvelope();
                 }
 
                 rateStep = RatePeriod;
             }
+        }
+
+        /// <summary>Consumes the single-cycle envelope pipeline before exponential and rate-counter processing.</summary>
+        /// <remarks>2026-12-12: FR-SID-006. Extracted in execution order without changing arithmetic or side effects.</remarks>
+        private void ClockEnvelopePipeline()
+        {
+            if (EnvelopePipeline != 0 && --EnvelopePipeline == 0)
+            {
+                if (!HoldZero)
+                {
+                    if (State == EnvStateE.Attack)
+                    {
+                        EnvelopeCounter = (byte)((EnvelopeCounter + 1) & 0xff);
+                        if (EnvelopeCounter == 0xff)
+                        {
+                            State = EnvStateE.DecaySustain;
+                            RatePeriod = RatePeriods[Decay];
+                        }
+                    }
+                    else if (State == EnvStateE.DecaySustain || State == EnvStateE.Release)
+                    {
+                        EnvelopeCounter = (byte)((EnvelopeCounter - 1) & 0xff);
+                    }
+                    SetExponentialCounter();
+                }
+            }
+        }
+
+        /// <summary>Flushes a pending batched envelope state transition without single-cycle delays.</summary>
+        /// <remarks>2026-12-12: FR-SID-006. Extracted in execution order without changing arithmetic or side effects.</remarks>
+        private void FlushBatchedStatePipeline()
+        {
+            if (NextState == EnvStateE.Attack)
+            {
+                State = EnvStateE.Attack;
+                HoldZero = false;
+                RatePeriod = RatePeriods[Attack];
+            }
+            else if (NextState == EnvStateE.Release)
+            {
+                State = EnvStateE.Release;
+                RatePeriod = RatePeriods[Release];
+            }
+            else if (NextState == EnvStateE.Freezed)
+            {
+                HoldZero = true;
+            }
+            StatePipeline = 0;
+        }
+
+        /// <summary>Steps the unfrozen batched envelope and then updates its exponential period.</summary>
+        /// <remarks>2026-12-12: FR-SID-006. Extracted in execution order without changing arithmetic or side effects.</remarks>
+        private void StepBatchedEnvelope()
+        {
+            switch (State)
+            {
+                case EnvStateE.Attack:
+                    EnvelopeCounter = (byte)((EnvelopeCounter + 1) & 0xff);
+                    if (EnvelopeCounter == 0xff)
+                    {
+                        State = EnvStateE.DecaySustain;
+                        RatePeriod = RatePeriods[Decay];
+                    }
+                    break;
+                case EnvStateE.DecaySustain:
+                    if (EnvelopeCounter != SustainLevels[Sustain])
+                        EnvelopeCounter--;
+                    break;
+                case EnvStateE.Release:
+                    EnvelopeCounter = (byte)((EnvelopeCounter - 1) & 0xff);
+                    break;
+                case EnvStateE.Freezed:
+                    break;
+            }
+
+            SetExponentialCounter();
         }
 
         private void StateChange()
@@ -1059,6 +993,11 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
     private int _liveDeltaTRemaining;   // cycles left before the next convolution
     private double _liveMasterClockHz;
     private double _liveRelativeSpeedPercent = 100.0;
+    private double _appliedLiveRelativeSpeedPercent = 100.0;
+    private bool _retuneAtRasterBoundary;
+    private bool _rasterBoundaryBeforeSidTick;
+    private bool _closeSoundLineAfterSidTick;
+    private int _liveSpeedChanged;
 
     /// <summary>
     /// FR-SID-005. The machine installs this so <see cref="SetSidModel"/>
@@ -1073,19 +1012,21 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
 
     public Sid6581(IBus bus) : this(bus, audioBackend: null) { }
 
+    /// <summary>Construct the SID with its existing die-specific filter initialization and optional audio backend.</summary>
+    /// <remarks>2026-12-12, FR-SID-005/ac-04: document the constructor-local compatibility annotation while preserving virtual model selection before the first Reset. No construction or reset behavior changes.</remarks>
+    /// <param name="bus">Existing machine bus dependency.</param>
+    /// <param name="audioBackend">Optional backend receiving the existing sample stream.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0056:Do not call overridable members in constructor", Justification = "Preserve the existing SID die-specific FilterModel.NVgtDefault initialization before the first Reset. Changing this virtual dispatch would alter the existing extension contract and requires separate source-derived lifecycle evidence for FR-SID-005/ac-04.")]
     public Sid6581(IBus bus, IAudioBackend? audioBackend)
     {
         _bus = bus;
         _audioBackend = audioBackend;
         // FR-SID-ENV AC-08 [PLAN-VICEPARITY-001 S1]: power-up seeds each
         // envelope counter to 0xaa (envelope.cc:176) via the reSID
-        // constructor sequence; the display mirrors reflect the seed so the
-        // capture surface is correct before the first Tick.
+        // constructor sequence. The capture projection reads that seed before the first Tick.
         for (var v = 0; v < _voices.Length; v++)
         {
             _voices[v].Env.PowerUp();
-            _voices[v].Envelope = _voices[v].Env.EnvelopeCounter;
-            _voices[v].State = EnvelopeState.Release;
             // FR-SID-OSC3ENV3 AC-06 [PLAN-VICEPARITY-001 S2]: the 8580
             // tri/saw OSC3 pipeline powers up with the even bits high
             // (tri_saw_pipeline = 0x555, wave.cc:119; seeded on every die,
@@ -1121,10 +1062,12 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
     /// Enables per-Tick sample generation at <see cref="SamplingRate"/> so the
     /// SID streams to its audio backend during emulation. No effect unless an
     /// audio backend was supplied at construction.
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-uses-effective-sample-rate.
+    /// Initialize cadence and FIR geometry together at the selected engine rate.
     /// </summary>
     public void ConfigureAudioClock(double masterClockHz)
     {
-        if (masterClockHz <= 0.0)
+        if (!double.IsFinite(masterClockHz) || masterClockHz <= 0.0)
         {
             _liveMasterClockHz = 0.0;
             _liveAudioArmed = false;
@@ -1132,15 +1075,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         }
 
         _liveMasterClockHz = masterClockHz;
-        // Configure the reSID resampler engine (SAMPLE_RESAMPLE, matching VICE
-        // x64sc's default) at the SID tick rate, then arm the per-Tick live tail.
-        // The live path always resamples (the SamplingMethod property is the
-        // parity/buffered surface); forcing Resample guarantees the ring/FIR are
-        // allocated for EmitLiveResampleTick.
-        SetSamplingParameters(masterClockHz / ClockDivisor, SidSamplingMethod.Resample, SamplingRate);
-        RecomputeLiveCadence();
-        _liveSampleOffset = 0;
-        _liveDeltaTRemaining = 0;
+        ApplyRequestedLiveSpeed();
         // Arm the per-Tick live tail only when a backend is present: a SID with no
         // backend stays fully inert (no emission, no buffer flush) even after the
         // audio clock is configured (TEST-SIDAUDIO-001 inert-without-backend).
@@ -1148,38 +1083,111 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
     }
 
     /// <summary>
-    /// Set the relative emulation speed for live audio (percent), mirroring
-    /// VICE sound_set_relative_speed (sound.c:1799-1817): the sample step
-    /// scales to clkstep = speed/100 * cycles_per_sec / sample_rate
-    /// (sound.c:1067), so the fixed-rate device drains one emulated second
-    /// of audio in 100/speed wall seconds and back-pressure paces emulation
-    /// to the requested rate (pitch shifts with speed, like VICE
-    /// fast-forward). Non-positive values are ignored; values above 200 are
-    /// clamped (past double speed the host suspends live output instead,
-    /// TR-AUDIO-WARP-001). Synthesis state is untouched - only the emission
-    /// cadence changes - so parity and determinism are unaffected.
+    /// Set the relative emulation speed for live audio (percent).
+    /// Nonfinite and nonpositive inputs are ignored.
+    /// 2026-12-15, TR-AUDIO-SPEED-001/ac-vice-limited-sid-cadence. Keep the
+    /// selected speed for SID cadence when the host suspends live output
+    /// above 200 percent (TR-AUDIO-WARP-001/fast-forward-boundary).
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// A clocked C64 applies a changed request after its current sound line.
     /// </summary>
     public void SetRelativeSpeed(double speedPercent)
     {
-        if (speedPercent <= 0.0)
+        if (!double.IsFinite(speedPercent) || speedPercent <= 0.0 || speedPercent == RequestedLiveSpeedPercent)
             return;
 
-        _liveRelativeSpeedPercent = Math.Min(speedPercent, 200.0);
-        if (_liveMasterClockHz > 0.0)
-            RecomputeLiveCadence();
+        Volatile.Write(ref _liveRelativeSpeedPercent, speedPercent);
+        Volatile.Write(ref _liveSpeedChanged, 1);
+        if (!_retuneAtRasterBoundary && _liveMasterClockHz > 0.0)
+            ApplyRequestedLiveSpeed();
     }
 
-    // Warp: scale the resampler's 16.16 cycles-per-sample by the relative speed
-    // (VICE scales the delta budget, sound.c:1067). reSID has no speed knob, so a
-    // faster speed decimates more cycles per output sample = pitch shift, exactly
-    // like VICE fast-forward. Only the live decimation ratio changes; the FIR
-    // table and synthesis state are untouched, so parity/determinism are
-    // unaffected (the parity surface calls SetSamplingParameters directly).
-    private void RecomputeLiveCadence()
+    /// <summary>
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Keep the selected speed when replacing the C64 SID.
+    /// </summary>
+    internal double RequestedLiveSpeedPercent => Volatile.Read(ref _liveRelativeSpeedPercent);
+
+    /// <summary>
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Use the board's raster-close notification to apply live rate changes.
+    /// </summary>
+    /// <param name="rasterBoundaryBeforeSidTick">Whether the VIC closes the line before this cycle's SID tick.</param>
+    internal void UseRasterBoundaryForLiveRetune(bool rasterBoundaryBeforeSidTick)
+    {
+        _retuneAtRasterBoundary = true;
+        _rasterBoundaryBeforeSidTick = rasterBoundaryBeforeSidTick;
+    }
+
+    /// <summary>
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Finish the line on the old engine and retune before the next cycle.
+    /// TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm.
+    /// Discard playback-only PCM through this boundary if all sinks are inactive.
+    /// </summary>
+    /// <param name="_">The completed raster line, including the last line of a frame.</param>
+    internal void OnLiveSoundRasterBoundary(int _)
+    {
+        if (!_liveAudioArmed)
+            return;
+
+        if (_rasterBoundaryBeforeSidTick)
+            _closeSoundLineAfterSidTick = true;
+        else
+            CloseLiveSoundLine();
+    }
+
+    /// <summary>
+    /// 2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm and
+    /// TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Finish the current sound line and apply a pending speed change.
+    /// </summary>
+    private void CloseLiveSoundLine()
+    {
+        _closeSoundLineAfterSidTick = false;
+        if (!_audioBackend!.ConsumesPcmSamples)
+            _sampleBufferLen = 0;
+        if (Volatile.Read(ref _liveSpeedChanged) != 0)
+            ApplyRequestedLiveSpeed();
+    }
+
+    /// <summary>
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Consume the pending speed change, leaving subsequent requests for the next boundary.
+    /// </summary>
+    private void ApplyRequestedLiveSpeed()
+    {
+        _closeSoundLineAfterSidTick = false;
+        Interlocked.Exchange(ref _liveSpeedChanged, 0);
+        ConfigureLiveResampler(RequestedLiveSpeedPercent);
+    }
+
+    /// <summary>
+    /// 2026-12-15, TR-AUDIO-SPEED-001/ac-vice-limited-sid-cadence and
+    /// TR-SID-RESAMPLE-001/ac-live-fir-uses-effective-sample-rate.
+    /// Use VICE's integer engine rate for the sample period and FIR, and reset
+    /// sample history while keeping the completed PCM waiting for the backend.
+    /// </summary>
+    /// <param name="speedPercent">The speed applied to the live engine.</param>
+    private void ConfigureLiveResampler(double speedPercent)
     {
         double sidTickHz = _liveMasterClockHz / ClockDivisor;
-        _cyclesPerSample =
-            (int)(_liveRelativeSpeedPercent / 100.0 * sidTickHz / SamplingRate * (1 << 16) + 0.5);
+        double engineRate = Math.Max(1.0, Math.Truncate(SamplingRate * 100.0 / speedPercent));
+        double step = sidTickHz / engineRate * (1 << FixpShift) + 0.5;
+
+        // The public standalone API also accepts sub-1% or extreme speeds
+        // outside native's integer percent setting and the reSID ring limit.
+        // Retain its clamped cadence and nominal FIR for such settings.
+        if (engineRate > 100.0 * SamplingRate || step < 1.0 || step > int.MaxValue - ushort.MaxValue ||
+            !SetSamplingParameters(sidTickHz, SidSamplingMethod.Resample, engineRate))
+        {
+            SetSamplingParameters(sidTickHz, SidSamplingMethod.Resample, SamplingRate);
+            _cyclesPerSample = (int)Math.Clamp(step, 1.0, int.MaxValue - ushort.MaxValue);
+        }
+
+        _appliedLiveRelativeSpeedPercent = speedPercent;
+        _liveSampleOffset = 0;
+        _liveDeltaTRemaining = 0;
     }
 
     /// <summary>
@@ -1232,15 +1240,31 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
                 _liveSampleOffset = next & 0xFFFF;
                 if (_liveDeltaTRemaining == 0)
                 {
-                    AppendSampleToBuffer(AmplifyToPcm16(ConvolveResampleSample(_liveSampleOffset)) / 32768.0f);
+                    EmitLiveResampledPcm();
                     continue;
                 }
             }
 
             if (--_liveDeltaTRemaining == 0)
-                AppendSampleToBuffer(AmplifyToPcm16(ConvolveResampleSample(_liveSampleOffset)) / 32768.0f);
+                EmitLiveResampledPcm();
             break;
         }
+    }
+
+    /// <summary>
+    /// 2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm.
+    /// Materialize PCM at the current phase only when playback or recording needs its value.
+    /// The clocked SID and the resampling ring already consumed this cycle.
+    /// </summary>
+    private void EmitLiveResampledPcm()
+    {
+        if (!_audioBackend!.ConsumesPcmSamples)
+        {
+            _sampleBufferLen = 0;
+            return;
+        }
+
+        AppendSampleToBuffer(AmplifyToPcm16(ConvolveResampleSample(_liveSampleOffset)) / 32768.0f);
     }
 
     /// <summary>Flush any partial sample buffer to the audio backend.</summary>
@@ -1273,6 +1297,8 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         if (_liveAudioArmed)
         {
             EmitLiveResampleTick();
+            if (_closeSoundLineAfterSidTick)
+                CloseLiveSoundLine();
         }
     }
 
@@ -1282,12 +1308,14 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
     /// order-independent within a cycle (FR-SID-CLOCK AC-11), so this
     /// mirrors the reSID dispatch structure exactly.
     /// </summary>
+    /// <remarks>2026-12-16, FR-SNP-003 and TR-LOCKSTEP-VSF-001 ac-c64-native-resid-voice-state. Single-cycle envelope state becomes the source for debugger projection after all three voices clock.</remarks>
     private void ClockEnvelopes()
     {
         for (int i = 0; i < 3; i++)
         {
-            ProcessEnvelope(ref _voices[i]);
+            _voices[i].Env.Clock();
         }
+        _savedEnvelopeProjection = false;
     }
 
     // Per-voice msb_rising flags (reSID wave.h:160): true when bit 23 transitions
@@ -1477,24 +1505,6 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         }
     }
 
-    private void ProcessEnvelope(ref Voice voice)
-    {
-        // Advance the reSID envelope one master cycle (batched clock with
-        // delta_t = 1, matching the native oracle's SAMPLE_FAST clock_fast at
-        // 1:1). Gate transitions and rate changes are applied by Env.Write*
-        // from Write(); here we only clock and mirror the result for output,
-        // readback, and the debugger snapshot.
-        voice.Env.Clock();
-        voice.Envelope = voice.Env.EnvelopeCounter;
-        voice.State = voice.Env.State switch
-        {
-            ReSidEnvelope.EnvStateE.Attack => EnvelopeState.Attack,
-            ReSidEnvelope.EnvStateE.DecaySustain => EnvelopeState.Decay,
-            ReSidEnvelope.EnvStateE.Release => EnvelopeState.Release,
-            _ => EnvelopeState.Idle,
-        };
-    }
-
     public void Reset()
     {
         Array.Clear(_registers);
@@ -1503,43 +1513,7 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
         // the envelope counter and the env3 latch (envelope.cc:189;
         // FR-SID-ENV AC-07), so the voices are reset field-by-field instead
         // of being zeroed wholesale.
-        for (var v = 0; v < _voices.Length; v++)
-        {
-            ref var voice = ref _voices[v];
-            voice.Frequency = 0;
-            voice.PulseWidth = 0;
-            voice.Control = 0;
-            voice.AttackDecay = 0;
-            voice.SustainRelease = 0;
-            // FR-SID-WAVE-ACC AC-06 [PLAN-VICEPARITY-001 S3]: reSID
-            // wave.reset() deliberately leaves the accumulator alone
-            // ("accumulator is not changed on reset", wave.cc:301-303).
-            voice.PulseAccumulator = 0;
-            // FR-SID-OSC3ENV3 [PLAN-VICEPARITY-001 S2]: reSID wave.reset()
-            // clears the osc3 latch (osc3 = 0, wave.cc:330) and parks the
-            // pulse level high (pulse_output = 0xfff, wave.cc:319), while
-            // tri_saw_pipeline is deliberately NOT touched by reset
-            // (wave.cc:301-332 never assigns it), so it is preserved here.
-            // wave.cc:551 reset(): osc3 = waveform_output = 0.
-            voice.Osc3 = 0;
-            voice.WaveformOutput = 0;
-            voice.PulseLevel = 0xFFF;
-            // FR-SID-OSC3ENV3 AC-07 [PLAN-VICEPARITY-001 S3]: reset also
-            // clears the floating-DAC TTL (floating_output_ttl = 0,
-            // wave.cc:331).
-            voice.FloatingOutputTtl = 0;
-            // FR-SID-WAVE-TESTBIT AC-08 [PLAN-VICEPARITY-001 S4/S5]: reset()
-            // sets shift_register = 0x7ffffe (wave.cc:307) and clears the
-            // reset counter and pipeline.
-            voice.ShiftRegister = 0x7FFFFEu;
-            voice.ShiftRegisterReset = 0;
-            voice.ShiftPipeline = 0;
-            voice.Gate = false;
-            voice.Reset = false;
-            voice.Env.Reset();
-            voice.Envelope = voice.Env.EnvelopeCounter;
-            voice.State = EnvelopeState.Release;
-        }
+        ResetVoices();
         _filterCutoff = 0;
         _filterResonance = 0;
         _filterControl = 0;
@@ -1645,62 +1619,17 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
                     // FR-SID-OSC3ENV3 AC-03 [PLAN-VICEPARITY-001 S2]: a pulse
                     // width write pushes the next pulse level immediately
                     // (reSID writePW_LO, wave.cc:158-163).
-                    PushPulseLevel(voiceIndex);
+                    PushPulseLevel(ref _voices[voiceIndex]);
                     break;
                 case 3:
                     _voices[voiceIndex].PulseWidth = (ushort)((_voices[voiceIndex].PulseWidth & 0x00FF) | ((value & 0x0F) << 8));
                     // reSID writePW_HI pushes the next pulse level immediately
                     // (wave.cc:165-170).
-                    PushPulseLevel(voiceIndex);
+                    PushPulseLevel(ref _voices[voiceIndex]);
                     break;
                 case 4:
                     {
-                        byte prevCtrl = _voices[voiceIndex].Control;
-                        var prevWaveformBits = prevCtrl & 0xF0;
-                        bool prevTest = (prevCtrl & 0x08) != 0;
-                        bool newTest = (value & 0x08) != 0;
-
-                        _voices[voiceIndex].Control = value;
-                        _voices[voiceIndex].Gate = (value & 0x01) != 0;
-                        // reSID gate/state transition (attack on gate-on, release on gate-off).
-                        _voices[voiceIndex].Env.WriteControl(value);
-
-                        if (!prevTest && newTest)
-                        {
-                            // Test bit rising (wave.cc:229-241, FR-SID-WAVE-TESTBIT AC-04/AC-05):
-                            // accumulator = 0, shift_pipeline = 0,
-                            // shift_register_reset = SHIFT_REGISTER_RESET_START_6581, pulse_output = 0xfff.
-                            _voices[voiceIndex].WaveformAccumulator = 0;
-                            _voices[voiceIndex].ShiftPipeline = 0;
-                            _voices[voiceIndex].ShiftRegisterReset = ShiftRegisterResetStart6581;
-                            _voices[voiceIndex].PulseLevel = 0xFFF;
-                        }
-                        else if (prevTest && !newTest)
-                        {
-                            // Test bit falling (wave.cc:242-259, FR-SID-WAVE-TESTBIT AC-06):
-                            // single clock of the shift register with bit0 = NOT(bit17).
-                            // Comment in wave.cc: "bit0 = (bit22 | test) ^ bit17 = 1 ^ bit17 = ~bit17"
-                            ref Voice vt = ref _voices[voiceIndex];
-                            uint bit0 = (~vt.ShiftRegister >> 17) & 1u;
-                            vt.ShiftRegister = ((vt.ShiftRegister << 1) | bit0) & 0x7FFFFFu;
-                        }
-
-                        // FR-SID-OSC3ENV3 AC-01/AC-06 [PLAN-VICEPARITY-001 S2]:
-                        // a control write with a waveform selected refreshes the
-                        // waveform output and the osc3 latch immediately (reSID
-                        // writeCONTROL_REG, wave.cc:261-264).
-                        if ((value & 0xF0) != 0)
-                        {
-                            SetWaveformOutput(voiceIndex);
-                        }
-                        else if (prevWaveformBits != 0)
-                        {
-                            // FR-SID-OSC3ENV3 AC-07 [PLAN-VICEPARITY-001 S3]:
-                            // deselecting all waveforms while a waveform was
-                            // previously selected arms the floating-DAC fade TTL
-                            // (reSID writeCONTROL_REG, wave.cc:265-268).
-                            _voices[voiceIndex].FloatingOutputTtl = FloatingOutputTtlStart6581;
-                        }
+                        CommitVoiceControl(voiceIndex, value);
                     }
                     break;
                 case 5:
@@ -1714,6 +1643,281 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
             }
         }
 
+        CommitGlobalWrite(register, value);
+    }
+
+    public byte Peek(ushort address)
+    {
+        // Side-effect-free debug view [PLAN-VICEPARITY-001 S10]: unlike Read, it
+        // never mutates the data bus. Returns the register file for the readable/
+        // write-only storage, the POT stub for $19/$1A, and the live OSC3/ENV3
+        // latches for $1B/$1C. Snapshot round-trip probes rely on this to inspect
+        // write-only registers without perturbing the shared bus.
+        int register = address & 0x1F;
+        return register switch
+        {
+            0x19 or 0x1A => 0xFF,
+            0x1B => (byte)(_voices[2].Osc3 >> 4),
+            0x1C => _voices[2].Env.Env3,
+            _ => _registers[register],
+        };
+    }
+
+    /// <summary>
+    /// FR-SID-012 (BACKFILL-SID-001 dual-SID slice, acceptance criteria 1,
+    /// 6). The base address of this SID chip's 32-byte register window.
+    /// Board-specific placement and any mirror window belong to the
+    /// memory-map dispatcher, not to the chip itself: each chip claims
+    /// only its native 32-byte window so multiple instances can coexist
+    /// at board-selected 32-byte boundaries without ambiguity.
+    /// </summary>
+    public ushort BaseAddress { get; init; }
+
+    /// <summary>
+    /// FR-SID-012 (BACKFILL-SID-001 dual-SID slice, acceptance criterion 6).
+    /// The chip claims only its native 32-byte register window
+    /// (<c>BaseAddress</c> .. <c>BaseAddress + 0x1F</c>). The owning
+    /// memory-map dispatcher is responsible for filling any surrounding
+    /// mirror window.
+    /// </summary>
+    public bool HandlesAddress(ushort address)
+    {
+        return address >= BaseAddress && address < (BaseAddress + 0x20);
+    }
+
+    /// <summary>Computes and latches one selected waveform, retaining the die-specific readback pipeline.</summary>
+    /// <param name="voice">Voice updated in place.</param>
+    /// <param name="i">Voice index used for the sync source.</param>
+    /// <param name="waveform">Selected waveform bits.</param>
+    /// <param name="accumulator">Masked phase captured before any combined-waveform writeback.</param>
+    /// <remarks>2026-12-12: FR-SID-002, FR-SID-003, FR-SID-007. Extracted in execution order without changing arithmetic or side effects.</remarks>
+    private void UpdateSelectedWaveformOutput(ref Voice voice, int i, int waveform, uint accumulator)
+    {
+        // wave.h:465 with wave.cc:214: the ring-mod MSB substitution mask
+        // is armed only when ring mod is on and sawtooth is off.
+        uint syncSourceAccumulator = _voices[(i + 2) % 3].WaveformAccumulator & 0x00FFFFFFu;
+        uint ringMsbMask = (voice.Control & 0x24) == 0x04 ? 0x00800000u : 0u;
+        int ix = (int)((accumulator ^ (~syncSourceAccumulator & ringMsbMask)) >> 12);
+
+        int wave12 = WaveTable12(waveform, ix);
+        int noPulse = (waveform & 0x4) != 0 ? 0x000 : 0xFFF;                       // wave.cc:221
+        int noNoiseOrNoiseOutput = (waveform & 0x8) != 0                            // wave.cc:219-220
+            ? NoiseOutput12(voice.ShiftRegister)                                    // AC-08 [PLAN-VICEPARITY-001 S6]
+            : 0xFFF;
+
+        int waveformOutput = wave12 & (noPulse | voice.PulseLevel) & noNoiseOrNoiseOutput;
+
+        if ((waveform & 0xC) == 0xC)
+        {
+            waveformOutput = IsMos8580Wave
+                ? NoisePulse8580(waveformOutput)
+                : NoisePulse6581(waveformOutput);
+        }
+
+        WriteCombinedWaveformState(ref voice, waveform, waveformOutput);
+
+        // wave.h:588-592: the value fed to Voice::output() (and thus the
+        // filter) is ALWAYS the current waveform_output, DAC-mapped. Osc3 is
+        // a separate readback latch that on the 8580 tri/saw path lags one
+        // cycle (readOSC, wave.cc:293-295). PLAN-VICEPARITY-001 S11.
+        voice.WaveformOutput = (ushort)waveformOutput;
+
+        if ((waveform & 0x3) != 0 && IsMos8580Wave)
+        {
+            // wave.h:475-482: 8580 tri/saw OSC3 readback is delayed half a
+            // cycle, appearing as a one-cycle OSC3 delay through the pipeline.
+            voice.Osc3 = (ushort)(voice.TriSawPipeline & (noPulse | voice.PulseLevel) & noNoiseOrNoiseOutput);
+            voice.TriSawPipeline = (ushort)wave12;
+        }
+        else
+        {
+            voice.Osc3 = (ushort)waveformOutput;                                    // wave.h:485
+        }
+    }
+
+    /// <summary>Applies ordered noise-register and 6581 accumulator writeback for combined waveforms.</summary>
+    /// <param name="voice">Voice updated in place.</param>
+    /// <param name="waveform">Selected waveform bits.</param>
+    /// <param name="waveformOutput">Current combined output before readback latching.</param>
+    /// <remarks>2026-12-12: FR-SID-003, FR-SID-009. Extracted in execution order without changing arithmetic or side effects.</remarks>
+    private void WriteCombinedWaveformState(ref Voice voice, int waveform, int waveformOutput)
+    {
+        // wave.h:494-497: combined waveforms write back into shift register.
+        // Condition: noise is combined with another waveform (waveform > 0x8),
+        // test bit is not held, and shift_pipeline is not in step 1.
+        // AC-11/AC-16/AC-17/AC-18 [PLAN-VICEPARITY-001 S6].
+        if (waveform > 0x8 && (voice.Control & 0x08) == 0 && voice.ShiftPipeline != 1)
+        {
+            WriteShiftRegister(ref voice, waveformOutput);
+        }
+
+        // wave.h:488-492 (6581 only): when the sawtooth is combined with
+        // another waveform the accumulator MSB (bit 23) may be driven low
+        // when waveform_output bit 11 is 0. The (waveform & 0xd) guard
+        // restricts this to sawtooth-in-combination (triangle/pulse/noise
+        // also selected); for pure sawtooth reSID skips it because it is a
+        // mathematical identity. For combined waveforms with a ROM output
+        // below 0x800 it resets bit 23 (FR-SID-WAVE-COMBINED AC-15 /
+        // PLAN-VICEPARITY-001 S7).
+        if (!IsMos8580Wave && (waveform & 0x2) != 0 && (waveform & 0xd) != 0)
+        {
+            voice.WaveformAccumulator &= (uint)(waveformOutput << 12) | 0x7FFFFFu;
+        }
+    }
+
+    /// <summary>Calculates one normalized R-2R DAC bit voltage using the original source transformations.</summary>
+    /// <param name="bits">DAC width.</param>
+    /// <param name="setBit">Bit whose voltage is calculated.</param>
+    /// <param name="twoRDivR">Original resistor ratio.</param>
+    /// <param name="term">Whether the termination resistor is present.</param>
+    /// <returns>The normalized bit voltage before leakage and output scaling.</returns>
+    /// <remarks>2026-12-12: FR-SID-006. Extracted in execution order without changing arithmetic or side effects.</remarks>
+    private static double CalculateEnvelopeDacBitVoltage(int bits, int setBit, double twoRDivR, bool term)
+    {
+        int bit;
+        double vn = 1.0;          // Normalized bit voltage.
+        const double R = 1.0;     // Normalized R.
+        double twoR = twoRDivR * R;
+        double rn = term ? twoR : double.PositiveInfinity;
+
+        // DAC "tail" resistance by repeated parallel substitution.
+        for (bit = 0; bit < setBit; bit++)
+        {
+            rn = double.IsPositiveInfinity(rn)
+                ? R + twoR
+                : R + twoR * rn / (twoR + rn); // R + 2R || Rn
+        }
+
+        // Source transformation for the bit voltage.
+        if (double.IsPositiveInfinity(rn))
+        {
+            rn = twoR;
+        }
+        else
+        {
+            rn = twoR * rn / (twoR + rn); // 2R || Rn
+            vn = vn * rn / twoR;
+        }
+
+        // Output voltage by repeated source transformation from the tail.
+        for (++bit; bit < bits; bit++)
+        {
+            rn += R;
+            double current = vn / rn;
+            rn = twoR * rn / (twoR + rn); // 2R || Rn
+            vn = rn * current;
+        }
+
+        return vn;
+    }
+
+    /// <summary>Resets each voice field in place while retaining the VICE accumulator, envelope, and pipeline exceptions.</summary>
+    /// <remarks>2026-12-12: FR-SID-001, FR-SID-006. Extracted in execution order without changing arithmetic or side effects.</remarks>
+    private void ResetVoices()
+    {
+        for (var v = 0; v < _voices.Length; v++)
+        {
+            ref var voice = ref _voices[v];
+            voice.Frequency = 0;
+            voice.PulseWidth = 0;
+            voice.Control = 0;
+            voice.AttackDecay = 0;
+            voice.SustainRelease = 0;
+            // FR-SID-WAVE-ACC AC-06 [PLAN-VICEPARITY-001 S3]: reSID
+            // wave.reset() deliberately leaves the accumulator alone
+            // ("accumulator is not changed on reset", wave.cc:301-303).
+            voice.PulseAccumulator = 0;
+            // FR-SID-OSC3ENV3 [PLAN-VICEPARITY-001 S2]: reSID wave.reset()
+            // clears the osc3 latch (osc3 = 0, wave.cc:330) and parks the
+            // pulse level high (pulse_output = 0xfff, wave.cc:319), while
+            // tri_saw_pipeline is deliberately NOT touched by reset
+            // (wave.cc:301-332 never assigns it), so it is preserved here.
+            // wave.cc:551 reset(): osc3 = waveform_output = 0.
+            voice.Osc3 = 0;
+            voice.WaveformOutput = 0;
+            voice.PulseLevel = 0xFFF;
+            // FR-SID-OSC3ENV3 AC-07 [PLAN-VICEPARITY-001 S3]: reset also
+            // clears the floating-DAC TTL (floating_output_ttl = 0,
+            // wave.cc:331).
+            voice.FloatingOutputTtl = 0;
+            // FR-SID-WAVE-TESTBIT AC-08 [PLAN-VICEPARITY-001 S4/S5]: reset()
+            // sets shift_register = 0x7ffffe (wave.cc:307) and clears the
+            // reset counter and pipeline.
+            voice.ShiftRegister = 0x7FFFFEu;
+            voice.ShiftRegisterReset = 0;
+            voice.ShiftPipeline = 0;
+            voice.Gate = false;
+            voice.Reset = false;
+            voice.Env.Reset();
+        }
+        _savedEnvelopeProjection = false;
+    }
+
+    /// <summary>Commits control, gate, test-bit edges, and waveform refresh in their original order.</summary>
+    /// <param name="voiceIndex">Index of the decoded voice.</param>
+    /// <param name="value">Control register value.</param>
+    /// <remarks>
+    /// 2026-12-12: FR-SID-002, FR-SID-006, FR-SID-009. Extracted in execution order without changing arithmetic or side effects.
+    /// 2026-12-16, FR-SNP-003: preserve the visible envelope projection until the next single-cycle clock.
+    /// </remarks>
+    private void CommitVoiceControl(int voiceIndex, byte value)
+    {
+        byte prevCtrl = _voices[voiceIndex].Control;
+        var prevWaveformBits = prevCtrl & 0xF0;
+        bool prevTest = (prevCtrl & 0x08) != 0;
+        bool newTest = (value & 0x08) != 0;
+
+        _voices[voiceIndex].Control = value;
+        _voices[voiceIndex].Gate = (value & 0x01) != 0;
+        // reSID gate/state transition (attack on gate-on, release on gate-off).
+        if (_voices[voiceIndex].Env.Gate != (value & 0x01))
+            PreserveEnvelopeProjection();
+        _voices[voiceIndex].Env.WriteControl(value);
+
+        if (!prevTest && newTest)
+        {
+            // Test bit rising (wave.cc:229-241, FR-SID-WAVE-TESTBIT AC-04/AC-05):
+            // accumulator = 0, shift_pipeline = 0,
+            // shift_register_reset = SHIFT_REGISTER_RESET_START_6581, pulse_output = 0xfff.
+            _voices[voiceIndex].WaveformAccumulator = 0;
+            _voices[voiceIndex].ShiftPipeline = 0;
+            _voices[voiceIndex].ShiftRegisterReset = ShiftRegisterResetStart6581;
+            _voices[voiceIndex].PulseLevel = 0xFFF;
+        }
+        else if (prevTest && !newTest)
+        {
+            // Test bit falling (wave.cc:242-259, FR-SID-WAVE-TESTBIT AC-06):
+            // single clock of the shift register with bit0 = NOT(bit17).
+            // Comment in wave.cc: "bit0 = (bit22 | test) ^ bit17 = 1 ^ bit17 = ~bit17"
+            ref Voice vt = ref _voices[voiceIndex];
+            uint bit0 = (~vt.ShiftRegister >> 17) & 1u;
+            vt.ShiftRegister = ((vt.ShiftRegister << 1) | bit0) & 0x7FFFFFu;
+        }
+
+        // FR-SID-OSC3ENV3 AC-01/AC-06 [PLAN-VICEPARITY-001 S2]:
+        // a control write with a waveform selected refreshes the
+        // waveform output and the osc3 latch immediately (reSID
+        // writeCONTROL_REG, wave.cc:261-264).
+        if ((value & 0xF0) != 0)
+        {
+            SetWaveformOutput(voiceIndex, ref _voices[voiceIndex]);
+        }
+        else if (prevWaveformBits != 0)
+        {
+            // FR-SID-OSC3ENV3 AC-07 [PLAN-VICEPARITY-001 S3]:
+            // deselecting all waveforms while a waveform was
+            // previously selected arms the floating-DAC fade TTL
+            // (reSID writeCONTROL_REG, wave.cc:265-268).
+            _voices[voiceIndex].FloatingOutputTtl = FloatingOutputTtlStart6581;
+        }
+    }
+
+    /// <summary>Applies cutoff, resonance, mode, and volume register effects after voice decoding.</summary>
+    /// <param name="register">Decoded SID register offset.</param>
+    /// <param name="value">Written register value.</param>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005, FR-SID-010. Extracted in execution order without changing arithmetic or side effects.</remarks>
+    private void CommitGlobalWrite(int register, byte value)
+    {
         // Global registers. FR-SID-004 acceptance criteria 1-5 (BACKFILL-
         // SID-001 filter slice): the SID filter is configured by four
         // distinct registers and one composite control byte. Parsing must
@@ -1762,45 +1966,6 @@ public partial class Sid6581 : IClockedDevice, IAddressSpace, IAudioChip
                 SetSumMix_6581();
                 break;
         }
-    }
-
-    public byte Peek(ushort address)
-    {
-        // Side-effect-free debug view [PLAN-VICEPARITY-001 S10]: unlike Read, it
-        // never mutates the data bus. Returns the register file for the readable/
-        // write-only storage, the POT stub for $19/$1A, and the live OSC3/ENV3
-        // latches for $1B/$1C. Snapshot round-trip probes rely on this to inspect
-        // write-only registers without perturbing the shared bus.
-        int register = address & 0x1F;
-        return register switch
-        {
-            0x19 or 0x1A => 0xFF,
-            0x1B => (byte)(_voices[2].Osc3 >> 4),
-            0x1C => _voices[2].Env.Env3,
-            _ => _registers[register],
-        };
-    }
-
-    /// <summary>
-    /// FR-SID-012 (BACKFILL-SID-001 dual-SID slice, acceptance criteria 1,
-    /// 6). The base address of this SID chip's 32-byte register window.
-    /// Board-specific placement and any mirror window belong to the
-    /// memory-map dispatcher, not to the chip itself: each chip claims
-    /// only its native 32-byte window so multiple instances can coexist
-    /// at board-selected 32-byte boundaries without ambiguity.
-    /// </summary>
-    public ushort BaseAddress { get; init; }
-
-    /// <summary>
-    /// FR-SID-012 (BACKFILL-SID-001 dual-SID slice, acceptance criterion 6).
-    /// The chip claims only its native 32-byte register window
-    /// (<c>BaseAddress</c> .. <c>BaseAddress + 0x1F</c>). The owning
-    /// memory-map dispatcher is responsible for filling any surrounding
-    /// mirror window.
-    /// </summary>
-    public bool HandlesAddress(ushort address)
-    {
-        return address >= BaseAddress && address < (BaseAddress + 0x20);
     }
 
 }

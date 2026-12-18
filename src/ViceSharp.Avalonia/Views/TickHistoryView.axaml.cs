@@ -22,16 +22,21 @@ public partial class TickHistoryView : UserControl
 
     private TickHistoryViewModel? ViewModel => DataContext as TickHistoryViewModel;
 
+    /// <summary>2026-11-27: observe refresh failures at the history panel.</summary>
     private void OnRefresh(object? sender, RoutedEventArgs e)
-        => _ = ViewModel?.RefreshAsync();
+    {
+        if (ViewModel is { } vm)
+            _ = vm.RunOwnedHistoryAsync("tick-history-refresh", () => vm.RefreshAsync());
+    }
 
     private void OnBack(object? sender, RoutedEventArgs e)
         => ViewModel?.CloseDebug();
 
+    /// <summary>2026-11-27: observe inspection failures at the history panel.</summary>
     private void OnTickSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (ViewModel is { } vm && e.AddedItems.Count > 0 && e.AddedItems[0] is TickRowViewModel tick)
-            _ = vm.InspectAsync(tick);
+            _ = vm.RunOwnedHistoryAsync("tick-history-inspect", () => vm.InspectAsync(tick));
     }
 
     private void OnSearch(object? sender, RoutedEventArgs e)
@@ -53,11 +58,31 @@ public partial class TickHistoryView : UserControl
         }
     }
 
-    private void OnNavFirst(object? sender, RoutedEventArgs e) => _ = ViewModel?.NavigateFirstAsync();
+    /// <summary>2026-11-27: observe the First navigation action at the history panel.</summary>
+    private void OnNavFirst(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } vm)
+            _ = vm.RunOwnedHistoryAsync("tick-history-inspect", () => vm.NavigateFirstAsync());
+    }
 
-    private void OnNavPrevious(object? sender, RoutedEventArgs e) => _ = ViewModel?.NavigatePreviousAsync();
+    /// <summary>2026-11-27: observe the Previous navigation action at the history panel.</summary>
+    private void OnNavPrevious(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } vm)
+            _ = vm.RunOwnedHistoryAsync("tick-history-inspect", () => vm.NavigatePreviousAsync());
+    }
 
-    private void OnNavNext(object? sender, RoutedEventArgs e) => _ = ViewModel?.NavigateNextAsync();
+    /// <summary>2026-11-27: observe the Next navigation action at the history panel.</summary>
+    private void OnNavNext(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } vm)
+            _ = vm.RunOwnedHistoryAsync("tick-history-inspect", () => vm.NavigateNextAsync());
+    }
 
-    private void OnNavLast(object? sender, RoutedEventArgs e) => _ = ViewModel?.NavigateLastAsync();
+    /// <summary>2026-11-27: observe the Last navigation action at the history panel.</summary>
+    private void OnNavLast(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is { } vm)
+            _ = vm.RunOwnedHistoryAsync("tick-history-inspect", () => vm.NavigateLastAsync());
+    }
 }

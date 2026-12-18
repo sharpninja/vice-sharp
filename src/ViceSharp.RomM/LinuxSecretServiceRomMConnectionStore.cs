@@ -7,6 +7,7 @@ using ViceSharp.Library.ViewModels;
 namespace ViceSharp.RomM;
 
 /// <summary>FR-ROMM-CONN-001 / TR-ROMM-SEC-001: persists Linux credentials in Secret Service.</summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: TR-ROMM-SEC-001/ac-6. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
 {
     private static readonly JsonTypeInfo<LinuxStoredRomMConnection> StoredInfo =
@@ -66,7 +67,7 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
 
             var legacy = JsonSerializer.Deserialize(json, LegacyInfo)
                 ?? throw new InvalidOperationException("RomM connection metadata is invalid.");
-            ArgumentException.ThrowIfNullOrWhiteSpace(legacy.Token);
+            ValidateToken(legacy.Token, "legacy.Token");
             await SaveUnlockedAsync(legacy, cancellationToken).ConfigureAwait(false);
             return legacy;
         }
@@ -80,7 +81,7 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
     public async Task SaveAsync(RomMConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ArgumentException.ThrowIfNullOrWhiteSpace(connection.Token);
+        ValidateToken(connection.Token, "connection.Token");
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -109,6 +110,10 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
         }
     }
 
+    /// <summary>Validates a token while preserving its original diagnostic parameter label.</summary>
+    private static void ValidateToken(string token, string parameterName) =>
+        ArgumentException.ThrowIfNullOrWhiteSpace(token, parameterName);
+
     private async Task SaveUnlockedAsync(RomMConnection connection, CancellationToken cancellationToken)
     {
         var previous = await ReadStoredAsync(cancellationToken).ConfigureAwait(false);
@@ -131,9 +136,13 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
             if (OperatingSystem.IsLinux())
                 options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
-            await using (var stream = new FileStream(temp, options))
-            await using (var writer = new StreamWriter(stream))
-                await writer.WriteAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+            var stream = new FileStream(temp, options);
+            await using (stream.ConfigureAwait(false))
+            {
+                var writer = new StreamWriter(stream);
+                await using (writer.ConfigureAwait(false))
+                    await writer.WriteAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             _publish(temp, _path);
@@ -168,7 +177,7 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
     private async Task<SecretToolResult> RunCheckedAsync(string command, string secretId, string? input, CancellationToken cancellationToken)
     {
         ValidateSecretId(secretId);
-        IReadOnlyList<string> arguments = command == "store"
+        IReadOnlyList<string> arguments = string.Equals(command, "store", StringComparison.Ordinal)
             ? [command, "--label=ViceSharp RomM", "application", "ViceSharp", "connection", secretId]
             : [command, "application", "ViceSharp", "connection", secretId];
         var result = await _run(arguments, input, cancellationToken).ConfigureAwait(false);
@@ -198,6 +207,10 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
     private static InvalidOperationException KeyringUnavailable()
         => new("RomM credentials are unavailable. Install libsecret's secret-tool, unlock your login keyring, and connect again.");
 
+    /// <summary>Runs the keyring tool with a bounded wait and sanitized failure details.</summary>
+    /// <remarks>2026-12-12: TR-ROMM-SEC-001/ac-7. Retain the timeout exception's intentional null InnerException and actionable privacy-preserving message; caller cancellation continues to propagate. The analyzer exception is limited to this member.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0054:Embed the caught exception as innerException",
+        Justification = "2026-12-12, TR-ROMM-SEC-001/ac-7: Intentionally retain null InnerException on the sanitized keyring timeout exception. Embedding a process or cancellation exception changes the established privacy and exception-metadata contract. Caller cancellation still propagates through ThrowIfCancellationRequested.")]
     private static async Task<SecretToolResult> RunSecretToolAsync(
         IReadOnlyList<string> arguments, string? input, CancellationToken cancellationToken)
     {
@@ -253,6 +266,3 @@ public sealed class LinuxSecretServiceRomMConnectionStore : IRomMConnectionStore
         catch (Win32Exception) { }
     }
 }
-
-internal sealed record SecretToolResult(int ExitCode, string StandardOutput);
-internal sealed record LinuxStoredRomMConnection(string BaseUrl, RomMAuthMode AuthMode, string? Username, string SecretId);

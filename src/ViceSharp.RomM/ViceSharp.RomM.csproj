@@ -30,6 +30,8 @@
   <ItemGroup>
     <!-- Exposes the internal source-gen JSON context + wire DTOs to the test vessel. -->
     <InternalsVisibleTo Include="ViceSharp.Library.Tests" />
+    <!-- 2026-12-13, TR-ROMM-BOUNDARY-001: retain internal fake-constructor seams for the separately classified Local integration tests. -->
+    <InternalsVisibleTo Include="ViceSharp.Library.IntegrationTests" />
   </ItemGroup>
 
 </Project>

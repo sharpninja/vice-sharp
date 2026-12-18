@@ -73,8 +73,6 @@ public sealed class DefaultEmulatorRuntimeFactory : IEmulatorRuntimeFactory
     public EmulatorRuntimeSession Create(CreateEmulatorSessionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        // Honor the session request's True Drive selection (default false keeps
-        // the simulated-drive path byte-identical, so native parity is safe).
         return Create(
             request,
             request.TrueDrive,
@@ -84,12 +82,17 @@ public sealed class DefaultEmulatorRuntimeFactory : IEmulatorRuntimeFactory
 
     /// <summary>
     /// FR-DRVTRUE-001: create a session, optionally as a cycle-accurate
-    /// true-drive rig. With <paramref name="trueDrive"/> false (the default) the
-    /// machine is built exactly as before, so the simulated-drive path and
-    /// native lockstep parity are unchanged. With it true and a C64 architecture
-    /// selected, the session runs a <see cref="CoordinatorMachine"/> (C64 host +
-    /// emulated 1541 over IEC).
+    /// true-drive rig. A supported C64 in simulated mode uses its virtual IEC
+    /// resources. True-drive mode connects a C64 or VIC-20 to its profile's drive
+    /// through a <see cref="CoordinatorMachine"/>.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-vic20-true-drive-iec.
     /// </summary>
+        /// <param name="request">The original host request.</param>
+    /// <param name="trueDrive">Whether to use the true-drive coordinator.</param>
+    /// <param name="driveDevice">The requested drive unit, defaulting to 8.</param>
+    /// <param name="diskImagePath">The optional initial disk path.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001/ac-04. Factor machine construction after descriptor selection; preserve all request defaults and initial attachment ordering.</remarks>
     public EmulatorRuntimeSession Create(
         CreateEmulatorSessionRequest request,
         bool trueDrive,
@@ -103,6 +106,18 @@ public sealed class DefaultEmulatorRuntimeFactory : IEmulatorRuntimeFactory
         if (!_descriptors.TryGetValue(architectureId, out var descriptor))
             throw new InvalidOperationException($"Architecture '{architectureId}' is not registered.");
 
+        // FR-IECVDRIVE-001 ac-c64-clocked-simulated-unit-mode. Stock mapped
+        // traps service the runtime's two virtual slots on CPU instruction fetches.
+        if (!trueDrive && descriptor is C64Descriptor c64
+            && c64.Profile.SystemCore is C64SystemCoreDefinition
+                { UseStagedCpu: true, IecBusConnected: true, RomTrapDriveMask: 0 } c64Core)
+        {
+            descriptor = new C64Descriptor(c64.Profile with
+            {
+                CoreDefinition = c64Core with { RomTrapDriveMask = 0x0300 }
+            });
+        }
+
         // VIC-20 xvic -memory override (settings / create request).
         var memorySpec = string.IsNullOrWhiteSpace(request.Vic20MemorySpec) ? "none" : request.Vic20MemorySpec.Trim();
         if (descriptor is Vic20Descriptor vic20Base
@@ -112,40 +127,62 @@ public sealed class DefaultEmulatorRuntimeFactory : IEmulatorRuntimeFactory
             descriptor = vic20Base.WithRamBlocks(ramBlocks);
         }
 
-        var isTrueDriveRig = trueDrive && descriptor is C64Descriptor;
-        var machine = isTrueDriveRig
-            ? C64TrueDriveRigBuilder.Build(_architectureBuilder, descriptor, driveDevice, diskImagePath)
-            : _architectureBuilder.Build(descriptor);
+        return CreateSessionRuntime(request, descriptor, trueDrive, driveDevice, diskImagePath, memorySpec);
+    }
 
+    /// <summary>Build the selected machine and record its initial session and drive metadata.</summary>
+    /// <param name="request">The validated session request.</param>
+    /// <param name="descriptor">The selected, memory-configured architecture.</param>
+    /// <param name="trueDrive">Whether to build the true-drive coordinator.</param>
+    /// <param name="driveDevice">The requested drive unit.</param>
+    /// <param name="diskImagePath">The optional initial disk path.</param>
+    /// <param name="memorySpec">The original normalized memory-option text.</param>
+    /// <returns>The newly constructed runtime session.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001/ac-04. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private EmulatorRuntimeSession CreateSessionRuntime(CreateEmulatorSessionRequest request, IArchitectureDescriptor descriptor, bool trueDrive, int driveDevice, string? diskImagePath, string memorySpec)
+    {
+        // 2026-11-27, ac-vic20-true-drive-iec. Select the VIC-20 board callback and
+        // the profile's 1540 DOS using the normal true-drive session option.
+        var machine = (trueDrive, descriptor) switch
+        {
+            (true, C64Descriptor) => C64TrueDriveRigBuilder.Build(_architectureBuilder, descriptor, driveDevice, diskImagePath),
+            (true, Vic20Descriptor vic20) => BuildVic20TrueDrive(vic20, driveDevice, diskImagePath),
+            _ => _architectureBuilder.Build(descriptor)};
+        bool isTrueDriveRig = machine is CoordinatorMachine;
         var sessionId = $"emulator-{Guid.NewGuid():N}";
         var session = new EmulatorRuntimeSession(sessionId, descriptor, machine, CreateIecBusActivityMonitor(machine))
         {
             // Expose the live audio tap so sound capture can attach a recorder
             // (null for explicit-builder test rigs with no live audio path).
             AudioCaptureTap = _audioTap,
-            Vic20MemorySpec = descriptor is Vic20Descriptor
-                ? (ViceSharp.Core.Vic20.Vic20MemoryLayout.TryParseMemorySpec(memorySpec, out var formatted)
-                    ? ViceSharp.Core.Vic20.Vic20MemoryLayout.FormatMemorySpec(formatted)
-                    : "none")
-                : string.Empty,
+            Vic20MemorySpec = descriptor is Vic20Descriptor ? (ViceSharp.Core.Vic20.Vic20MemoryLayout.TryParseMemorySpec(memorySpec, out var formatted) ? ViceSharp.Core.Vic20.Vic20MemoryLayout.FormatMemorySpec(formatted) : "none") : string.Empty,
         };
-
         // The true-drive rig boots with the disk inserted at build time, so the
         // session's media list must reflect it (otherwise the host reports the
         // drive empty even though the 1541 has the disk).
         if (isTrueDriveRig && !string.IsNullOrWhiteSpace(diskImagePath) && File.Exists(diskImagePath))
         {
             var slot = driveDevice == 9 ? MediaSlot.Drive9 : MediaSlot.Drive8;
-            session.MediaAttachments[slot] = new MediaAttachmentDto(
-                slot,
-                diskImagePath,
-                Path.GetFileName(diskImagePath),
-                IsAttached: true,
-                IsReadOnly: false,
-                AppliedToRuntime: true);
+            session.MediaAttachments[slot] = new MediaAttachmentDto(slot, diskImagePath, Path.GetFileName(diskImagePath), IsAttached: true, IsReadOnly: false, AppliedToRuntime: true);
         }
 
         return session;
+    }
+
+    /// <summary>2026-11-27, ac-vic20-true-drive-iec. Connect the shared drive to the VIC-20 VIA serial pins.</summary>
+    private CoordinatorMachine BuildVic20TrueDrive(Vic20Descriptor descriptor, int unit, string? imagePath)
+    {
+        var profile = descriptor.Profile;
+        var drive = new ViceSharp.Architectures.C1541.C1541Descriptor(profile.DefaultDriveDosRomName, unit, imagePath);
+        return IecTrueDriveRigBuilder.Build(_architectureBuilder, descriptor, drive, "vic20",
+            profile.CyclesPerLine * profile.RasterLines, (host, endpoint, coordinator) =>
+            {
+                var serial = host.Devices.GetAll<ViceSharp.Core.Vic20.Vic20SerialPort>().Single();
+                var via1 = (ViceSharp.Chips.IEC.Via6522)host.Devices.GetByRole(DeviceRole.Via1)!;
+                var via2 = (ViceSharp.Chips.IEC.Via6522)host.Devices.GetByRole(DeviceRole.Via2)!;
+                serial.ConnectTrueDrive(via1, via2, endpoint, unit,
+                    () => coordinator.SynchronizePeripheralSystemsForIec(write: false));
+            }, drivePortBPullUps: 0x1A);
     }
 
     private static IEnumerable<(string Key, IArchitectureDescriptor Descriptor)> CreateDescriptorKeys(

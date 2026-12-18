@@ -8,6 +8,8 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// double in its single-row (xvic) shape: global table pointers, static rows, intra-object toggle.
 /// The double is not VICE. No VICE sources, objects, build targets or emulator binaries are used here.
 /// </summary>
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+[Trait("Category", "Integration")]
 public sealed class BusObserverImplementationTests
 {
     private static readonly CompiledCFixture Fixture = CompiledBusProbe.Build("bus-probe");

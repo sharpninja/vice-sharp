@@ -2,7 +2,6 @@ namespace ViceSharp.TestHarness.C1541;
 
 using System.Linq;
 using FluentAssertions;
-using ViceSharp.Architectures.C64;
 using ViceSharp.Chips.IEC;
 using ViceSharp.Core;
 using ViceSharp.Host.Runtime;
@@ -56,9 +55,7 @@ public sealed class SimulatedDriveLoadTests
     [Fact]
     public void Load_FromSimulatedDrive_StreamsProgramIntoRam_WithoutFreezing()
     {
-        var provider = MachineTestFactory.CreateC64RomProvider();
-        var builder = new ArchitectureBuilder(provider);
-        var machine = builder.Build(new C64Descriptor(C64MachineProfiles.C64Pal));
+        var machine = MachineTestFactory.CreateC64RuntimeSession().Machine;
 
         // True Drive OFF: attach the disk to the simulated IEC drive 8.
         var drive8 = machine.Devices.GetAll<IecDrive>().First(d => d.DriveNumber == 8);

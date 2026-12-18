@@ -28,15 +28,3 @@ public interface IClock
     /// <summary>Resets the clock to initial state.</summary>
     void Reset();
 }
-
-/// <summary>
-/// Clock phase indicating which half of the clock cycle the device operates on.
-/// </summary>
-public enum ClockPhase
-{
-    /// <summary>Phase 1 (rising edge)</summary>
-    Phi1 = 1,
-    
-    /// <summary>Phase 2 (falling edge)</summary>
-    Phi2 = 2
-}

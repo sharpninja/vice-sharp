@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -39,7 +40,9 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     private readonly int _channels;
     private readonly string _outputPath;
     private readonly int _expectedFrameBytes;
-    private readonly object _sync = new();
+    private readonly System.Threading.Lock _sync = new();
+    // 2026-11-29: TR-APP-EXCEPTION-002/secondary-faults shares the release outcome with the accept supervisor.
+    private readonly TaskCompletionSource<CaptureReleaseResult> _stopCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private TcpListener? _videoListener;
     private TcpListener? _audioListener;
@@ -48,6 +51,8 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     private NetworkStream? _videoStream;
     private NetworkStream? _audioStream;
     private Task<TcpClient>? _audioAccept;
+    private CancellationTokenSource? _audioAcceptOwner;
+    private CancellationToken _audioAcceptToken;
     private Process? _ffmpeg;
     // Background writers move the actual socket writes OFF the emulation worker
     // thread (the worker only copies + enqueues). Created once each stream connects.
@@ -65,6 +70,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     private bool _started;
     private bool _stopped;
     private bool _faulted;
+    private volatile bool _closingRecordingStreams;
 
     // Bounded queue depth. Video recording must not block the emulation worker: if
     // ffmpeg stops draining the video socket, the queue drops overflow and reports
@@ -162,21 +168,21 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     }
 
     /// <summary>
-    /// Launch ffmpeg and wait for it to connect both sockets. Throws
+    /// Launch ffmpeg, wait for the video connection, and supervise the asynchronous audio connection. Throws
     /// <see cref="InvalidOperationException"/> (with captured stderr) when ffmpeg
     /// cannot be started or does not connect within the timeout.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MED-004: factor startup while retaining partial-resource cleanup and lock boundaries.</remarks>
     public void Start()
     {
-        // Claim the started flag under the lock, then release it: the process
-        // launch and the blocking socket accept run WITHOUT holding _sync, so the
-        // operational lock (used by the emulation tee paths) is never held during
-        // long I/O.
-        lock (_sync)
-        {
-            if (_started) throw new InvalidOperationException("Recorder already started.");
-            _started = true;
-        }
+        StartForRegistration();
+        SuperviseAudioAccept(AppExceptionBoundary.Process);
+    }
+
+    /// <summary>Starts the recorder before the host registers its capture owner.</summary>
+    internal void StartForRegistration(Func<TcpListener, CancellationToken, Task<TcpClient>>? acceptAudio = null)
+    {
+        ClaimStart();
 
         TcpListener? videoListener = null;
         TcpListener? audioListener = null;
@@ -184,51 +190,12 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         TcpClient? videoClient = null;
         NetworkStream? videoStream = null;
         Task<TcpClient>? audioAccept = null;
+        CancellationTokenSource? audioAcceptOwner = null;
 
         try
         {
-            var dir = Path.GetDirectoryName(_outputPath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            videoListener = new TcpListener(IPAddress.Loopback, 0);
-            videoListener.Start();
-            var videoPort = ((IPEndPoint)videoListener.LocalEndpoint).Port;
-
-            var audioPort = 0;
-            if (_includeAudio)
-            {
-                audioListener = new TcpListener(IPAddress.Loopback, 0);
-                audioListener.Start();
-                audioPort = ((IPEndPoint)audioListener.LocalEndpoint).Port;
-            }
-
-            var argv = FfmpegArgumentBuilder.Build(
-                _format, _width, _height, _frameRate,
-                videoPort, _includeAudio, audioPort,
-                _sampleRate, _channels, _outputPath,
-                microphoneInput: _microphoneInput);
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = _ffmpegPath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-            };
-            foreach (var arg in argv)
-                psi.ArgumentList.Add(arg);
-
-            try
-            {
-                ffmpeg = Process.Start(psi)
-                    ?? throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}'.");
-            }
-            catch (Exception ex) when (ex is not InvalidOperationException)
-            {
-                throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}': {ex.Message}", ex);
-            }
+            var ports = PrepareListeners(ref videoListener, ref audioListener);
+            ffmpeg = StartFfmpeg(CreateStartInfo(ports.VideoPort, ports.AudioPort));
 
             // Drain stdout/stderr so a chatty ffmpeg never blocks on a full pipe.
             DrainAsync(ffmpeg.StandardError, capture: true);
@@ -236,7 +203,12 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
 
             // The video connection is mandatory and quick (ffmpeg opens input 0
             // during init); block briefly for it so frame writes have a stream.
-            videoClient = AcceptOrThrow(videoListener, "video");
+            videoClient = ConnectVideo(
+                token => videoListener.AcceptTcpClientAsync(token).AsTask(),
+                ConnectTimeout,
+                () => $"ffmpeg did not connect the video stream within {ConnectTimeout.TotalSeconds:F0}s. " +
+                    $"ffmpeg stderr: {StandardError}",
+                AppExceptionBoundary.Process);
             videoStream = videoClient.GetStream();
             videoListener.Stop(); // only one client connects; stop listening now
 
@@ -245,24 +217,14 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             // Start(). WriteSamples promotes the accepted client to a live stream
             // once it connects; any samples before then are dropped (a few ms).
             if (_includeAudio && audioListener is not null)
-                audioAccept = audioListener.AcceptTcpClientAsync();
-
-            // Publish the connected resources under a short critical section, and
-            // start the background video writer (the worker enqueues; this thread
-            // performs the socket writes).
-            var connectedVideoStream = videoStream;
-            lock (_sync)
             {
-                _videoListener = videoListener;
-                _audioListener = audioListener;
-                _ffmpeg = ffmpeg;
-                _videoClient = videoClient;
-                _videoStream = videoStream;
-                _audioAccept = audioAccept;
-                _videoWriter = new BackgroundByteWriter(
-                    (b, n) => connectedVideoStream.Write(b, 0, n), VideoQueueCapacity, "vice-ffmpeg-video",
-                    dropWhenFull: VideoWriterDropsWhenFull);
+                audioAcceptOwner = new CancellationTokenSource();
+                audioAccept = acceptAudio is null
+                    ? audioListener.AcceptTcpClientAsync(audioAcceptOwner.Token).AsTask()
+                    : acceptAudio(audioListener, audioAcceptOwner.Token);
             }
+
+            PublishStartResources(videoListener, audioListener, ffmpeg, videoClient, videoStream, audioAccept, audioAcceptOwner);
         }
         catch
         {
@@ -270,8 +232,104 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             // acquired (ffmpeg process + listeners + clients) so nothing leaks;
             // callers are not required to dispose a recorder whose Start threw.
             DisposeStartResources(videoStream, videoClient, videoListener, audioListener, audioAccept, ffmpeg);
+            audioAcceptOwner?.Dispose();
             lock (_sync) { _stopped = true; }
+            _stopCompleted.TrySetResult(new CaptureReleaseResult(false, []));
             throw;
+        }
+    }
+
+    /// <summary>FR-MED-004. Claim startup before launching the process outside the recorder lock.</summary>
+    private void ClaimStart()
+    {
+        lock (_sync)
+        {
+            if (_started) throw new InvalidOperationException("Recorder already started.");
+            _started = true;
+        }
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: acquire listeners through caller locals so partial failures retain cleanup ownership.</summary>
+    private (int VideoPort, int AudioPort) PrepareListeners(
+        [System.Diagnostics.CodeAnalysis.NotNull] ref TcpListener? videoListener, ref TcpListener? audioListener)
+    {
+        var dir = Path.GetDirectoryName(_outputPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        videoListener = new TcpListener(IPAddress.Loopback, 0);
+        videoListener.Start();
+        var videoPort = ((IPEndPoint)videoListener.LocalEndpoint).Port;
+
+        var audioPort = 0;
+        if (_includeAudio)
+        {
+            audioListener = new TcpListener(IPAddress.Loopback, 0);
+            audioListener.Start();
+            audioPort = ((IPEndPoint)audioListener.LocalEndpoint).Port;
+        }
+
+        return (videoPort, audioPort);
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: retain FFmpeg process options and argument evaluation order.</summary>
+    private ProcessStartInfo CreateStartInfo(int videoPort, int audioPort)
+    {
+        var argv = FfmpegArgumentBuilder.Build(
+            _format, _width, _height, _frameRate,
+            videoPort, _includeAudio, audioPort,
+            _sampleRate, _channels, _outputPath,
+            microphoneInput: _microphoneInput);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = _ffmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+        };
+        foreach (var arg in argv)
+            psi.ArgumentList.Add(arg);
+        return psi;
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: preserve process startup exceptions and their wrapping boundary.</summary>
+    private Process StartFfmpeg(ProcessStartInfo psi)
+    {
+        try
+        {
+            return Process.Start(psi)
+                ?? throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}'.");
+        }
+        catch (Exception ex) when (ex is not InvalidOperationException)
+        {
+            throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}': {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: publish connected resources and create the writer under the original lock.</summary>
+    private void PublishStartResources(
+        TcpListener videoListener, TcpListener? audioListener, Process ffmpeg,
+        TcpClient videoClient, NetworkStream videoStream, Task<TcpClient>? audioAccept,
+        CancellationTokenSource? audioAcceptOwner)
+    {
+        // Publish the connected resources under a short critical section, and
+        // start the background video writer (the worker enqueues; this thread
+        // performs the socket writes).
+        lock (_sync)
+        {
+            _videoListener = videoListener;
+            _audioListener = audioListener;
+            _ffmpeg = ffmpeg;
+            _videoClient = videoClient;
+            _videoStream = videoStream;
+            _audioAccept = audioAccept;
+            _audioAcceptOwner = audioAcceptOwner;
+            _audioAcceptToken = audioAcceptOwner?.Token ?? default;
+            _videoWriter = new BackgroundByteWriter(
+                (b, n) => WriteRecordingStream(videoStream, b, n), VideoQueueCapacity, "vice-ffmpeg-video",
+                dropWhenFull: VideoWriterDropsWhenFull);
         }
     }
 
@@ -310,14 +368,114 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             TaskScheduler.Default);
     }
 
-    private TcpClient AcceptOrThrow(TcpListener listener, string label)
+    /// <summary>
+    /// Supervises audio accept once the capture has an owner that can detach it.
+    /// </summary>
+    internal void SuperviseAudioAccept(AppExceptionBoundary reporter, Action? detachOwner = null)
     {
-        var task = listener.AcceptTcpClientAsync();
-        if (!task.Wait(ConnectTimeout))
-            throw new InvalidOperationException(
-                $"ffmpeg did not connect the {label} stream within {ConnectTimeout.TotalSeconds:F0}s. " +
-                $"ffmpeg stderr: {StandardError}");
-        return task.Result;
+        if (_audioAccept is { } pendingAudioAccept)
+            _ = StopOnUnexpectedAudioAcceptFailureAsync(pendingAudioAccept, reporter, detachOwner);
+    }
+
+    /// <summary>
+    /// 2026-11-28: TR-APP-EXCEPTION-002 isolates an active muxed capture before reporting its accept failure.
+    /// </summary>
+    private async Task StopOnUnexpectedAudioAcceptFailureAsync(
+        Task<TcpClient> pendingAudioAccept, AppExceptionBoundary reporter, Action? detachOwner)
+    {
+        try
+        {
+            await pendingAudioAccept.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        }
+        catch (OperationCanceledException fault) when (
+            _audioAcceptToken.IsCancellationRequested && fault.CancellationToken == _audioAcceptToken)
+        {
+            // Stopping the listener can cancel an in-flight accept on either platform.
+        }
+        catch (Exception fault)
+        {
+            lock (_sync) { _faulted = true; }
+            var detached = true;
+            try
+            {
+                detachOwner?.Invoke();
+            }
+            catch (Exception cleanupFault)
+            {
+                detached = false;
+                reporter.ReportSecondary("capture-audio-accept", "detach-failed", cleanupFault);
+            }
+
+            TryReleaseRecording(failedAudioAccept: true);
+            var release = await _stopCompleted.Task.ConfigureAwait(false);
+            foreach (var cleanupFault in release.Faults)
+                reporter.ReportSecondary("capture-audio-accept", "cleanup-failed", cleanupFault);
+
+            if (release.Released && detached)
+                reporter.ReportStopped("capture-audio-accept", fault);
+            else
+                reporter.ReportStopUnconfirmed("capture-audio-accept", fault);
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-28: TR-APP-EXCEPTION-002/secondary-faults retains ownership of the
+    /// accept task and its cancellation source when startup reaches its deadline.
+    /// </summary>
+    internal static TcpClient ConnectVideo(Func<CancellationToken, Task<TcpClient>> accept,
+        TimeSpan timeout, Func<string> timeoutMessage, AppExceptionBoundary reporter)
+    {
+        var owner = new CancellationTokenSource();
+        var retiring = false;
+        try
+        {
+            var pending = accept(owner.Token);
+            if (Task.WaitAny([pending], timeout) >= 0)
+                return pending.GetAwaiter().GetResult();
+
+            retiring = true;
+            _ = RetireVideoAcceptAsync(pending, owner, reporter);
+            throw new InvalidOperationException(timeoutMessage());
+        }
+        finally
+        {
+            if (!retiring)
+                owner.Dispose();
+        }
+    }
+
+    /// <summary>2026-11-28: observes the abandoned accept and releases any late client off the startup path.</summary>
+    internal static async Task RetireVideoAcceptAsync(Task<TcpClient> pending, CancellationTokenSource owner,
+        AppExceptionBoundary reporter)
+    {
+        using (owner)
+        {
+            var token = owner.Token;
+            var cancellation = owner.CancelAsync();
+            try
+            {
+                using var client = await pending.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException fault) when (token.IsCancellationRequested && fault.CancellationToken == token)
+            {
+                // The socket accepted cancellation from this startup attempt.
+            }
+            catch (Exception fault)
+            {
+                reporter.ReportSecondary("capture-video-accept", "late-connect-failed", fault);
+            }
+
+            try
+            {
+                await cancellation.ConfigureAwait(false);
+            }
+            catch (Exception fault)
+            {
+                IReadOnlyList<Exception> failures = fault is AggregateException aggregate ? aggregate.InnerExceptions : [fault];
+                foreach (var failure in failures)
+                    reporter.ReportSecondary("capture-video-accept", "connect-cancel-failed", failure);
+            }
+        }
     }
 
     // Promote the async audio accept to a live stream once ffmpeg has connected,
@@ -333,7 +491,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             _audioListener?.Stop(); // only one client connects; stop listening now
             var connectedAudioStream = _audioStream;
             _audioWriter = new BackgroundByteWriter(
-                (b, n) => connectedAudioStream.Write(b, 0, n), AudioQueueCapacity, "vice-ffmpeg-audio",
+                (b, n) => WriteRecordingStream(connectedAudioStream, b, n), AudioQueueCapacity, "vice-ffmpeg-audio",
                 dropWhenFull: AudioWriterDropsWhenFull);
 
             // Flush audio captured before the connection completed.
@@ -464,8 +622,21 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     /// <summary>
     /// Close both sockets (signalling end-of-stream to ffmpeg) and wait for ffmpeg
     /// to finalise the container. Idempotent.
+    /// 2026-11-29: TR-APP-EXCEPTION-002/secondary-faults. Finish all release
+    /// attempts before returning any cleanup failures to the stop caller.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MED-004: factor the locked resource snapshot and process wait, retaining shutdown order.</remarks>
     public void Stop()
+    {
+        var release = TryReleaseRecording(failedAudioAccept: false);
+        if (release?.Faults is [var fault])
+            ExceptionDispatchInfo.Throw(fault);
+        if (release?.Faults.Count > 1)
+            throw new AggregateException(release.Faults);
+    }
+
+    /// <summary>2026-11-29: Run release once and retain its actual result for the accept supervisor.</summary>
+    private CaptureReleaseResult? TryReleaseRecording(bool failedAudioAccept)
     {
         // Latch stopped; if audio was expected but ffmpeg has not connected the
         // audio socket yet (a very short recording can Stop within ffmpeg's startup
@@ -473,11 +644,22 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         Task<TcpClient>? acceptToAwait;
         lock (_sync)
         {
-            if (_stopped) return;
+            if (_stopped) return null;
             _stopped = true;
-            acceptToAwait = (_includeAudio && _audioWriter is null) ? _audioAccept : null;
+            acceptToAwait = !failedAudioAccept && _includeAudio && _audioWriter is null ? _audioAccept : null;
         }
 
+        var faults = new List<Exception>();
+        var released = TryReleaseStep(() => PromoteLateAudio(acceptToAwait), faults);
+        released &= ReleaseRecording(failedAudioAccept, faults);
+        var result = new CaptureReleaseResult(released, faults);
+        _stopCompleted.TrySetResult(result);
+        return result;
+    }
+
+    /// <summary>2026-11-29: Offer a late accepted connection time to flush audio before normal stop.</summary>
+    private void PromoteLateAudio(Task<TcpClient>? acceptToAwait)
+    {
         // Wait briefly for a late audio connection, then promote it and flush the
         // buffered audio - otherwise -shortest would truncate the file to zero.
         if (acceptToAwait is not null)
@@ -485,34 +667,13 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             try { acceptToAwait.Wait(ConnectTimeout); } catch { /* never connected */ }
             lock (_sync) { EnsureAudioStreamLocked(); }
         }
+    }
 
-        Process? ffmpeg;
-        Task<TcpClient>? pendingAudioAccept;
-        BackgroundByteWriter? videoWriter;
-        BackgroundByteWriter? audioWriter;
-        NetworkStream? videoStream;
-        NetworkStream? audioStream;
-        TcpClient? videoClient;
-        TcpClient? audioClient;
-        TcpListener? videoListener;
-        TcpListener? audioListener;
-        lock (_sync)
-        {
-            videoWriter = _videoWriter;
-            audioWriter = _audioWriter;
-            videoStream = _videoStream;
-            audioStream = _audioStream;
-            videoClient = _videoClient;
-            audioClient = _audioClient;
-            videoListener = _videoListener;
-            audioListener = _audioListener;
-            ffmpeg = _ffmpeg;
-
-            // Only observe the accept task when audio NEVER connected; once it has,
-            // the accepted client is _audioClient and is closed below (avoids a
-            // double-close race between the observe continuation and EnsureAudioStream).
-            pendingAudioAccept = _audioStream is null ? _audioAccept : null;
-        }
+    /// <summary>2026-11-29: Attempt socket, encoder, and queue release independently.</summary>
+    private bool ReleaseRecording(bool failedAudioAccept, List<Exception> faults)
+    {
+        var (videoWriter, audioWriter, videoStream, audioStream, videoClient, audioClient,
+            videoListener, audioListener, ffmpeg, pendingAudioAccept) = CaptureStopResources();
 
         // 1) Flush every queued frame/sample to the sockets (the background writers
         //    perform the actual writes), then close the sockets so ffmpeg sees EOF
@@ -520,37 +681,125 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         //    (ffmpeg stopped reading), closing the stream deliberately unblocks the
         //    stuck writer - its pending Write throws and the writer thread exits -
         //    rather than racing it; NetworkStream tolerates a write/dispose overlap.
-        videoWriter?.CompleteAndJoin(ShutdownTimeout);
-        audioWriter?.CompleteAndJoin(ShutdownTimeout);
-
-        CloseQuietly(videoStream);
-        CloseQuietly(audioStream);
-        try { videoClient?.Close(); } catch { /* already closed */ }
-        try { audioClient?.Close(); } catch { /* already closed */ }
-        try { videoListener?.Stop(); } catch { /* already stopped */ }
-        try { audioListener?.Stop(); } catch { /* already stopped */ }
-
-        ObserveAudioAccept(pendingAudioAccept);
-
-        // 2) Wait for ffmpeg to finalise the container.
-        if (ffmpeg is not null)
+        if (!failedAudioAccept)
         {
-            try
-            {
-                if (!ffmpeg.WaitForExit((int)ShutdownTimeout.TotalMilliseconds))
-                {
-                    try { ffmpeg.Kill(entireProcessTree: true); } catch { /* already gone */ }
-                }
-            }
-            catch
-            {
-                // Process already exited / inaccessible.
-            }
+            TryReleaseStep(() => videoWriter?.CompleteAndJoin(ShutdownTimeout), faults);
+            TryReleaseStep(() => audioWriter?.CompleteAndJoin(ShutdownTimeout), faults);
         }
 
-        // 3) Release the writer queues (returns any pooled buffers).
-        videoWriter?.Dispose();
-        audioWriter?.Dispose();
+        _closingRecordingStreams = true;
+        var released = TryReleaseStep(() => videoStream?.Dispose(), faults);
+        released &= TryReleaseStep(() => audioStream?.Dispose(), faults);
+        released &= TryReleaseStep(() => videoClient?.Close(), faults);
+        released &= TryReleaseStep(() => audioClient?.Close(), faults);
+        released &= TryReleaseStep(() => videoListener?.Stop(), faults);
+        TryReleaseStep(() => _audioAcceptOwner?.Cancel(), faults);
+        released &= TryReleaseStep(() => audioListener?.Stop(), faults);
+        released &= TryReleaseStep(() => _audioAcceptOwner?.Dispose(), faults);
+        released &= TryReleaseStep(() => ObserveAudioAccept(pendingAudioAccept), faults);
+        released &= ReleaseEncoder(ffmpeg, failedAudioAccept, faults);
+        released &= ReleaseWriter(videoWriter, faults);
+        released &= ReleaseWriter(audioWriter, faults);
+        return released;
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: snapshot shutdown resources in the original field-read order under the operational lock.</summary>
+    private (
+        BackgroundByteWriter? VideoWriter, BackgroundByteWriter? AudioWriter,
+        NetworkStream? VideoStream, NetworkStream? AudioStream,
+        TcpClient? VideoClient, TcpClient? AudioClient,
+        TcpListener? VideoListener, TcpListener? AudioListener,
+        Process? Ffmpeg, Task<TcpClient>? PendingAudioAccept) CaptureStopResources()
+    {
+        lock (_sync)
+        {
+            // Only observe the accept task when audio NEVER connected; once it has,
+            // the accepted client is _audioClient and is closed below (avoids a
+            // double-close race between the observe continuation and EnsureAudioStream).
+            return (_videoWriter, _audioWriter, _videoStream, _audioStream,
+                _videoClient, _audioClient, _videoListener, _audioListener,
+                _ffmpeg, _audioStream is null ? _audioAccept : null);
+        }
+    }
+
+    /// <summary>2026-11-29: Distinguish an exited worker from a timed-out writer join.</summary>
+    private static bool ReleaseWriter(BackgroundByteWriter? writer, List<Exception> faults)
+    {
+        if (writer is null)
+            return true;
+
+        var disposed = TryReleaseStep(writer.Dispose, faults);
+        if (!writer.IsWorkerAlive)
+            return disposed;
+
+        faults.Add(new TimeoutException("FFmpeg writer exit could not be confirmed."));
+        return false;
+    }
+
+    /// <summary>2026-11-29: Wait for encoder exit even if requesting termination fails.</summary>
+    private static bool ReleaseEncoder(Process? ffmpeg, bool failedAudioAccept, List<Exception> faults)
+    {
+        if (ffmpeg is null)
+            return true;
+
+        var exited = false;
+        var timeout = (int)ShutdownTimeout.TotalMilliseconds;
+        if (!failedAudioAccept)
+            TryReleaseStep(() => exited = ffmpeg.WaitForExit(timeout), faults);
+        if (!exited)
+        {
+            TryReleaseStep(() =>
+            {
+                try { ffmpeg.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (ffmpeg.HasExited) { }
+            }, faults);
+            TryReleaseStep(() => exited = ffmpeg.WaitForExit(timeout), faults);
+        }
+        if (!exited)
+            faults.Add(new TimeoutException("FFmpeg process exit could not be confirmed."));
+        return TryReleaseStep(ffmpeg.Dispose, faults) && exited;
+    }
+
+    /// <summary>2026-11-29: Keep each original fault and allow the next release step to run.</summary>
+    private static bool TryReleaseStep(Action release, List<Exception> faults)
+    {
+        try
+        {
+            release();
+            return true;
+        }
+        catch (AggregateException fault)
+        {
+            faults.AddRange(fault.Flatten().InnerExceptions);
+        }
+        catch (Exception fault)
+        {
+            faults.Add(fault);
+        }
+        return false;
+    }
+
+    /// <summary>2026-11-29: Release status and ordered cleanup faults for the recorder owner.</summary>
+    private sealed record CaptureReleaseResult(bool Released, IReadOnlyList<Exception> Faults);
+
+    private void WriteRecordingStream(NetworkStream stream, byte[] buffer, int length)
+    {
+        if (_closingRecordingStreams)
+            return;
+
+        try
+        {
+            stream.Write(buffer, 0, length);
+        }
+        catch (ObjectDisposedException) when (_closingRecordingStreams)
+        {
+            // The recorder closed the socket to unblock this write.
+        }
+        catch (IOException fault) when (_closingRecordingStreams && fault.InnerException is SocketException
+            { SocketErrorCode: SocketError.OperationAborted or SocketError.Interrupted or SocketError.Shutdown })
+        {
+            // Closing the socket can also interrupt a write already in the OS.
+        }
     }
 
     private static void CloseQuietly(NetworkStream? stream)

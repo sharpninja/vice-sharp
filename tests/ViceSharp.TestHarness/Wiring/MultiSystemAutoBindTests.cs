@@ -145,7 +145,8 @@ public sealed class MultiSystemAutoBindTests
         c64.Reset();
         drive.Reset();
 
-        build.Coordinator.Step(100_000);
+        c64.Clock.TotalCycles.Should().Be(6);
+        build.Coordinator.Step(100_000 - c64.Clock.TotalCycles);
 
         c64.Clock.TotalCycles.Should().Be(100_000);
         var expectedDrive = 100_000L * 1_000_000 / 985_248;

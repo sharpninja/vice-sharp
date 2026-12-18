@@ -7,11 +7,13 @@
  *    (vice_sharp_vicii_ba_flags; bit MAINCPU_BA_LOW_VICII, mainc64cpu.h 31, set when BA is low);
  *  - stolen: vice_sharp_stolen_cycle, set inside the wrapped vicii_steal_cycles (S4a);
  *  - PHI1 data: vicii_read_phi1() (viciisc/vicii-phi1.c 34, vicii.last_read_phi1).
- * Rules: the VIC-II owns PHI1 (AEC low there) and PHI2 AEC follows BA with the three-cycle
- * rule (obs-emitter.c). Compile with -I<work>/src -I<build>/src. */
+ * 2026-11-24, Phase E A2 and TR-CYCLE-001 ac-04: sample the actual VICE
+ * vicii.prefetch_cycles for PHI2 AEC, including restored countdowns.
+ * Compile with the pinned VICE source, raster and build include paths. */
 #include "vice.h"
 #include "interrupt.h"
 #include "mainc64cpu.h"
+#include "viciisc/viciitypes.h"
 
 #include "obs-fields.h"
 
@@ -30,6 +32,7 @@ void vice_sharp_obs_fill(vice_sharp_obs_input *in)
 {
     in->interrupt_mask = maincpu_int_status != NULL ? (maincpu_int_status->global_pending_int & 0x7fu) : 0u;
     in->ba_high = (vice_sharp_vicii_ba_flags & MAINCPU_BA_LOW_VICII) ? 0 : 1;
+    in->vicii_prefetch_cycles = vicii.prefetch_cycles;
     in->stolen = vice_sharp_stolen_cycle ? 1 : 0;
     in->phi1_data_known = 1;
     in->phi1_data = vicii_read_phi1();

@@ -9,6 +9,7 @@ namespace ViceSharp.ViceCompatibility;
 /// interrupt.c:385-419, snapshot.c:693-699/815-848, snapshot.h:112,
 /// and c64/c64.c:1481-1487. Existing fields are never reinterpreted.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-VSFLOCKSTEP-RESUME-001 tr-vsflockstep-resume-001-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class X64ScSnapshotCompatibility
 {
     private const int ModuleHeaderSize = 22;
@@ -31,6 +32,27 @@ public static class X64ScSnapshotCompatibility
     /// </remarks>
     public static byte[] Normalize(ReadOnlySpan<byte> input)
     {
+        var offset = ValidateContainerHeader(input);
+        var (cpuOffset, cpuSize, cpuMinor) = FindCpuModule(input, offset);
+
+        // Do not return even an unchanged 1.4 copy until all later modules pass.
+        if (cpuMinor == 4) return input.ToArray();
+        var growth = cpuMinor == 2 ? 12 : 4;
+        if (input.Length > int.MaxValue - growth) throw Invalid("Snapshot is too large.");
+        var insertion = cpuOffset + ModuleHeaderSize + (cpuMinor == 2 ? 19 : 27);
+        var output = new byte[input.Length + growth];
+        input[..insertion].CopyTo(output);
+        input[insertion..].CopyTo(output.AsSpan(insertion + growth));
+        // The newly allocated gap contains precisely the missing zero defaults.
+        output[cpuOffset + 17] = 4;
+        BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(cpuOffset + 18, 4),
+            (uint)(cpuSize + growth));
+        return output;
+    }
+
+    /// <summary>2026-12-12, TR-VSFLOCKSTEP-RESUME-001: factor header checks without changing their order.</summary>
+    private static int ValidateContainerHeader(ReadOnlySpan<byte> input)
+    {
         if (input.Length < 37 || !input[..19].SequenceEqual("VICE Snapshot File\x1a"u8))
             throw Invalid("Missing or truncated VSF header.");
         if (input[19] != 2 || input[20] != 0)
@@ -46,6 +68,12 @@ public static class X64ScSnapshotCompatibility
             offset = 58;
         }
 
+        return offset;
+    }
+
+    /// <summary>2026-12-12, TR-VSFLOCKSTEP-RESUME-001: inspect the entire original module chain before normalization.</summary>
+    private static (int Offset, int Size, byte Minor) FindCpuModule(ReadOnlySpan<byte> input, int offset)
+    {
         var cpuOffset = -1;
         var cpuSize = 0;
         byte cpuMinor = 0;
@@ -72,20 +100,7 @@ public static class X64ScSnapshotCompatibility
             offset += (int)size;
         }
         if (cpuOffset < 0) throw Invalid("Missing MAINCPU module.");
-
-        // Do not return even an unchanged 1.4 copy until all later modules pass.
-        if (cpuMinor == 4) return input.ToArray();
-        var growth = cpuMinor == 2 ? 12 : 4;
-        if (input.Length > int.MaxValue - growth) throw Invalid("Snapshot is too large.");
-        var insertion = cpuOffset + ModuleHeaderSize + (cpuMinor == 2 ? 19 : 27);
-        var output = new byte[input.Length + growth];
-        input[..insertion].CopyTo(output);
-        input[insertion..].CopyTo(output.AsSpan(insertion + growth));
-        // The newly allocated gap contains precisely the missing zero defaults.
-        output[cpuOffset + 17] = 4;
-        BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(cpuOffset + 18, 4),
-            (uint)(cpuSize + growth));
-        return output;
+        return (cpuOffset, cpuSize, cpuMinor);
     }
 
     private static InvalidDataException Invalid(string message) => new(message);

@@ -25,6 +25,7 @@ using Xunit;
 /// This is the AC3 load-parity gate for the production path and proves AC1: the drive's own
 /// ExecutedCycles advance at the drive's clock, independently of the host instruction count.
 /// </summary>
+/// <remarks>2026-12-12: FR-SYSINDEP-001; TEST-SYSINDEP-001; TR-SYS-SCHED-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class TrueDrivePumpPathLoadTests
 {
@@ -71,6 +72,7 @@ public sealed class TrueDrivePumpPathLoadTests
     ///   path), and the drive CPU's own ExecutedCycles advanced by roughly its own clock's share
     ///   of the elapsed host time (AC1: the drive ran on its own clock, not the host's count).
     /// </summary>
+    /// <remarks>2026-12-12: FR-SYSINDEP-001; TEST-SYSINDEP-001; TR-SYS-SCHED-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void Load_ViaCoordinatorStepInstruction_StreamsProgramAndDriveRunsOwnClock()
     {
@@ -109,6 +111,22 @@ public sealed class TrueDrivePumpPathLoadTests
             const int cyclesPerFrame = 19656;
             var rig = new CoordinatorMachine(host, coord, cyclesPerFrame, iec);
             var automation = HostKeyboardAutomation.CreateC64Drive8Autostart();
+        BanachRunPumpPathLoad(host, drive, rig, automation, cyclesPerFrame);
+        }
+        finally
+        {
+            try { File.Delete(diskPath); } catch { /* best effort */ }
+        }
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="host">The existing host input.</param>
+    /// <param name="drive">The existing drive input.</param>
+    /// <param name="rig">The existing rig input.</param>
+    /// <param name="automation">The existing automation input.</param>
+    /// <param name="cyclesPerFrame">The existing cyclesPerFrame input.</param>
+    /// <remarks>2026-12-12: FR-SYSINDEP-001; TEST-SYSINDEP-001; TR-SYS-SCHED-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static void BanachRunPumpPathLoad(IMachine host, IMachine drive, CoordinatorMachine rig, HostKeyboardAutomation automation, int cyclesPerFrame) {
 
             var driveCyclesAtStart = drive.PrimaryCpu!.ExecutedCycles;
             var hostCyclesAtStart = host.Clock.TotalCycles;
@@ -146,10 +164,6 @@ public sealed class TrueDrivePumpPathLoadTests
             ratio.Should().BeInRange(0.5, 1.6,
                 "the 1 MHz drive advances roughly its own clock's share of ~0.985 MHz host time, " +
                 "independently of the host instruction count (AC1)");
-        }
-        finally
-        {
-            try { File.Delete(diskPath); } catch { /* best effort */ }
-        }
+
     }
 }

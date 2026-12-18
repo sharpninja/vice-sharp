@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001: FAITHFUL (green-now regression lock)
+/// PLAN-VICEPARITY-001 P0-8: FAITHFUL (green-now regression lock)
 /// parity tests for FR-VIC-CYCLE, FR-VIC-FETCH and FR-VIC-MATRIX-ADDR from
 /// artifacts/vice-parity-requirements/requirements.yaml. One test method per FAITHFUL
 /// acceptance criterion; each method locks the CURRENT managed behavior that already
@@ -20,6 +20,7 @@ using Xunit;
 /// so after a Tick() returns, the cycle equal to RasterX has just been processed
 /// (including its Phi1 fetch, observable via LastReadPhi1).
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class VicCycleFaithfulParityTests
 {
     private const ushort ScreenControl1 = 0xD011;
@@ -1010,12 +1011,15 @@ public sealed class VicCycleFaithfulParityTests
     /// the public IStatefulDevice capture surface (Mos6569.State.cs), avoiding any
     /// reliance on private fields.
     /// </summary>
+    /// <param name="vic">The existing vic input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static VicInternals ReadInternals(Mos6569 vic)
     {
         var state = new byte[vic.StateSize];
         vic.CaptureState(state);
         var fields = vic.DecodeState(state);
-        int Field(string name) => fields.First(f => f.Name == name).Value;
+        int Field(string name) => fields.First(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal)).Value;
         return new VicInternals(
             Vc: Field("VC"),
             Rc: Field("RC"),

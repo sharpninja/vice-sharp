@@ -19,6 +19,7 @@ using Xunit;
 /// can both inspect and mutate emulator memory through the protocol
 /// surface.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class MonitorServiceHostWriteMemoryTests
 {
     private const int AddressSpaceSize = 0x10000;
@@ -184,6 +185,8 @@ public sealed class MonitorServiceHostWriteMemoryTests
     /// <c>ThrowIfCancellationRequested</c> contract on every monitor
     /// RPC; a follow-up read confirms target memory was not mutated.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task WriteMemoryAsync_CancelledToken_Throws()
     {
@@ -205,7 +208,7 @@ public sealed class MonitorServiceHostWriteMemoryTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await monitorService.WriteMemoryAsync(
                 new MonitorWriteMemoryRequest(session.SessionId, start, [0x11, 0x22, 0x33, 0x44]),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
 
         var read = await monitorService.ReadMemoryAsync(
             new MonitorReadMemoryRequest(session.SessionId, start, sentinel.Length),

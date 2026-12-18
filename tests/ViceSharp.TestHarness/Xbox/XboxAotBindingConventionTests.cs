@@ -19,6 +19,7 @@ using Xunit;
 /// reflection <c>{Binding</c> tokens (comments stripped so XML-doc examples do not
 /// false-positive); HomePage and keyboard rows use <c>x:Bind</c> / <c>VirtualKeyboardRow</c>.
 /// </remarks>
+/// <remarks>2026-12-12, FR-XBOXUI-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxAotBindingConventionTests
 {
@@ -26,8 +27,10 @@ public sealed class XboxAotBindingConventionTests
     /// Matches a reflection markup extension open, e.g. <c>{Binding Title}</c> or
     /// <c>{Binding}</c>. Case-sensitive: XAML uses <c>Binding</c>.
     /// </summary>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "ReflectionBindingMarkup: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     private static readonly Regex ReflectionBindingMarkup = new(
-        @"\{Binding(\s|\})",
+        @"\{Binding(?<1>\s|\})",
         RegexOptions.Compiled);
 
     /// <summary>
@@ -85,6 +88,9 @@ public sealed class XboxAotBindingConventionTests
         Assert.True(File.Exists(rowType), "Expected VirtualKeyboardRow.cs for compiled row binds.");
     }
 
+    /// <summary>Retain the existing StripXmlComments regex policy and source checks.</summary>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "StripXmlComments: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     private static string StripXmlComments(string text)
     {
         return Regex.Replace(text, @"<!--.*?-->", string.Empty, RegexOptions.Singleline);

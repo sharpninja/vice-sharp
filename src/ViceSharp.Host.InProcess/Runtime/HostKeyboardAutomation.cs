@@ -64,6 +64,9 @@ public sealed class HostKeyboardAutomation
     public static HostKeyboardAutomation CreateBasicRun()
         => new("BASIC RUN", RunSequence, waitForBasicReady: true);
 
+        /// <summary>Factor the delay and buffer phase after the existing READY and callback phase; no per-frame allocation is added.</summary>
+    /// <param name="machine">The live target machine.</param>
+    /// <remarks>2026-12-12: TR-HOST-PRG-001/ac-04. Factor the delay and buffer phase after the existing READY and callback phase; no per-frame allocation is added.</remarks>
     public void AdvanceFrame(IMachine machine)
     {
         ArgumentNullException.ThrowIfNull(machine);
@@ -110,6 +113,14 @@ public sealed class HostKeyboardAutomation
             return;
         }
 
+        FeedKeyboardAfterDelay(machine);
+    }
+
+    /// <summary>Advance the existing frame delay and feed the KERNAL buffer when eligible.</summary>
+    /// <param name="machine">The already validated live machine.</param>
+    /// <remarks>2026-12-12: TR-HOST-PRG-001/ac-04. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private void FeedKeyboardAfterDelay(IMachine machine)
+    {
         if (_frameDelay > 0)
         {
             _frameDelay--;

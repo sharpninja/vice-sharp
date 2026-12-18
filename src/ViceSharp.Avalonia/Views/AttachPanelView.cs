@@ -55,17 +55,12 @@ public sealed class AttachPanelView : UserControl
 
     public Action? PopOutMonitorRequested { get; set; }
 
+    /// <summary>Compose the existing sidebar while retaining all captured controls and callbacks in this method.</summary>
+    /// <returns>The original sidebar root with its unchanged tabs and event subscriptions.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Compose the existing sidebar while retaining all captured controls and callbacks in this method.</remarks>
     private Control BuildContent()
     {
-        var root = new DockPanel
-        {
-            // The sidebar stretches to fill the width the aspect-sized emulator display leaves
-            // (MainWindow.ApplyContentLayout). Keep only a minimum so it stays usable when
-            // narrow; NO MaxWidth, or the panel would stop short of the display and leave a gap.
-            MinWidth = 210,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Background = new SolidColorBrush(Color.FromRgb(31, 34, 39))
-        };
+        var root = CreateRootPanel();
 
         var header = new StackPanel
         {
@@ -91,7 +86,7 @@ public sealed class AttachPanelView : UserControl
         };
         ViewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName != nameof(AttachPanelViewModel.StatusText))
+            if (!string.Equals(args.PropertyName, nameof(AttachPanelViewModel.StatusText), StringComparison.Ordinal))
                 return;
             RunOnUi(() => status.Text = ViewModel.StatusText);
         };
@@ -106,6 +101,29 @@ public sealed class AttachPanelView : UserControl
         // FR-SIDEBARUI-001: real TabControl for the sidebar sections. SelectedIndex tracks the
         // SidebarTab enum order (Peripherals=0, Settings=1, Monitor=2, History=3).
         var tabs = new TabControl { Padding = new Thickness(0) };
+        PopulateTabs(tabs);
+
+        tabs.SelectedIndex = (int)ViewModel.ActiveTab;
+        tabs.SelectionChanged += (_, _) =>
+        {
+            if (tabs.SelectedIndex >= 0)
+                ViewModel.ActiveTab = (SidebarTab)tabs.SelectedIndex;
+        };
+        ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (string.Equals(args.PropertyName, nameof(AttachPanelViewModel.ActiveTab), StringComparison.Ordinal))
+                RunOnUi(() => tabs.SelectedIndex = (int)ViewModel.ActiveTab);
+        };
+
+        root.Children.Add(tabs);
+        return root;
+    }
+
+    /// <summary>Add the existing sidebar tabs in their original construction and insertion order.</summary>
+    /// <param name="tabs">The original tab control local retained by BuildContent closures.</param>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3; FR-UIPERIPHERAL-001/ac-01. Move no callback or captured local into this helper.</remarks>
+    private void PopulateTabs(TabControl tabs)
+    {
         AutomationProperties.SetAutomationId(tabs, "Sidebar.Tabs");
         var peripheralsTab = new TabItem { Header = "Peripherals", Content = CreatePeripheralsPanel() };
         AutomationProperties.SetAutomationId(peripheralsTab, "Sidebar.Peripherals");
@@ -128,21 +146,22 @@ public sealed class AttachPanelView : UserControl
             tabs.Items.Add(new TabItem { Header = "Lists", Content = new ListsView(_library) });
             tabs.Items.Add(new TabItem { Header = "CSDb", Content = new CsdbView(_library) });
         }
+    }
 
-        tabs.SelectedIndex = (int)ViewModel.ActiveTab;
-        tabs.SelectionChanged += (_, _) =>
+    /// <summary>Create the original stretching sidebar root.</summary>
+    /// <returns>The same newly allocated control with its original initial property values.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Factor only control construction; keep all event closures in their original declaring method.</remarks>
+    private static DockPanel CreateRootPanel()
+    {
+        return new DockPanel
         {
-            if (tabs.SelectedIndex >= 0)
-                ViewModel.ActiveTab = (SidebarTab)tabs.SelectedIndex;
+            // The sidebar stretches to fill the width the aspect-sized emulator display leaves
+            // (MainWindow.ApplyContentLayout). Keep only a minimum so it stays usable when
+            // narrow; NO MaxWidth, or the panel would stop short of the display and leave a gap.
+            MinWidth = 210,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = new SolidColorBrush(Color.FromRgb(31, 34, 39))
         };
-        ViewModel.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(AttachPanelViewModel.ActiveTab))
-                RunOnUi(() => tabs.SelectedIndex = (int)ViewModel.ActiveTab);
-        };
-
-        root.Children.Add(tabs);
-        return root;
     }
 
     private Control CreatePeripheralsPanel()
@@ -170,16 +189,12 @@ public sealed class AttachPanelView : UserControl
         return new ScrollViewer { Content = stack };
     }
 
+    /// <summary>Compose the keyboard-map controls and preserve their shared selector/status closure.</summary>
+    /// <returns>The original keyboard-map border and content.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Compose the keyboard-map controls and preserve their shared selector/status closure.</remarks>
     private Control CreateKeyboardMapPanel()
     {
-        var panel = new Border
-        {
-            BorderBrush = SlotBorderBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = SlotPadding,
-            Background = new SolidColorBrush(Color.FromRgb(39, 43, 49))
-        };
+        var panel = CreateKeyboardMapBorder();
 
         var stack = new StackPanel { Spacing = 7 };
         panel.Child = stack;
@@ -217,9 +232,9 @@ public sealed class AttachPanelView : UserControl
         };
         ViewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName == nameof(AttachPanelViewModel.KeyboardMapStatus))
+            if (string.Equals(args.PropertyName, nameof(AttachPanelViewModel.KeyboardMapStatus), StringComparison.Ordinal))
                 RunOnUi(() => status.Text = ViewModel.KeyboardMapStatus);
-            else if (args.PropertyName == nameof(AttachPanelViewModel.SelectedKeyboardMap))
+            else if (string.Equals(args.PropertyName, nameof(AttachPanelViewModel.SelectedKeyboardMap), StringComparison.Ordinal))
                 RunOnUi(() => selector.SelectedItem = ViewModel.SelectedKeyboardMap);
         };
         stack.Children.Add(status);
@@ -238,7 +253,26 @@ public sealed class AttachPanelView : UserControl
         return panel;
     }
 
+    /// <summary>Create the existing keyboard-map border without moving its selector or status closures.</summary>
+    /// <returns>The same newly allocated control with its original initial property values.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Factor only control construction; keep all event closures in their original declaring method.</remarks>
+    private static Border CreateKeyboardMapBorder()
+    {
+        return new Border
+        {
+            BorderBrush = SlotBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = SlotPadding,
+            Background = new SolidColorBrush(Color.FromRgb(39, 43, 49))
+        };
+    }
 
+
+    /// <summary>Compose the original output, command and action controls while retaining shared callback state.</summary>
+    /// <param name="includePopOut">Whether to add the original pop-out button.</param>
+    /// <returns>The original monitor panel with its existing command and optional pop-out handlers.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Compose the original output, command and action controls while retaining shared callback state.</remarks>
     public Control CreateMonitorPanel(bool includePopOut)
     {
         var stack = new StackPanel
@@ -247,19 +281,10 @@ public sealed class AttachPanelView : UserControl
             Spacing = 8
         };
 
-        var output = new TextBox
-        {
-            Text = ViewModel.MonitorOutput,
-            AcceptsReturn = true,
-            IsReadOnly = true,
-            MinHeight = 240,
-            FontFamily = FontFamily.Parse("Consolas"),
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap
-        };
+        var output = CreateMonitorOutput();
         ViewModel.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName != nameof(AttachPanelViewModel.MonitorOutput))
+            if (!string.Equals(args.PropertyName, nameof(AttachPanelViewModel.MonitorOutput), StringComparison.Ordinal))
                 return;
             RunOnUi(() =>
             {
@@ -269,13 +294,7 @@ public sealed class AttachPanelView : UserControl
         };
         stack.Children.Add(output);
 
-        var command = new TextBox
-        {
-            Text = ViewModel.MonitorCommand,
-            PlaceholderText = "Command",
-            MinHeight = 30,
-            FontFamily = FontFamily.Parse("Consolas")
-        };
+        var command = CreateMonitorCommand();
         command.KeyDown += async (_, args) =>
         {
             if (args.Key == Key.Enter)
@@ -289,12 +308,7 @@ public sealed class AttachPanelView : UserControl
 
         // FR-SIDEBARUI-001: action buttons wrap when the panel is narrow.
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal };
-        var run = new Button
-        {
-            Content = "Run",
-            Padding = new Thickness(9, 5),
-            Margin = new Thickness(0, 0, 6, 6)
-        };
+        var run = CreateMonitorRunButton();
         run.Click += async (_, _) =>
         {
             ViewModel.MonitorCommand = command.Text ?? string.Empty;
@@ -316,6 +330,50 @@ public sealed class AttachPanelView : UserControl
 
         stack.Children.Add(buttons);
         return stack;
+    }
+
+    /// <summary>Create the existing monitor Run button before its click handler is attached.</summary>
+    /// <returns>The same newly allocated control with its original initial property values.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Factor only control construction; keep all event closures in their original declaring method.</remarks>
+    private static Button CreateMonitorRunButton()
+    {
+        return new Button
+        {
+            Content = "Run",
+            Padding = new Thickness(9, 5),
+            Margin = new Thickness(0, 0, 6, 6)
+        };
+    }
+
+    /// <summary>Create the original command editor before its keyboard handler is attached.</summary>
+    /// <returns>The same newly allocated control with its original initial property values.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Factor only control construction; keep all event closures in their original declaring method.</remarks>
+    private TextBox CreateMonitorCommand()
+    {
+        return new TextBox
+        {
+            Text = ViewModel.MonitorCommand,
+            PlaceholderText = "Command",
+            MinHeight = 30,
+            FontFamily = FontFamily.Parse("Consolas")
+        };
+    }
+
+    /// <summary>Create the original read-only monitor output before its notification handler is attached.</summary>
+    /// <returns>The same newly allocated control with its original initial property values.</returns>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001/ac-3. Factor only control construction; keep all event closures in their original declaring method.</remarks>
+    private TextBox CreateMonitorOutput()
+    {
+        return new TextBox
+        {
+            Text = ViewModel.MonitorOutput,
+            AcceptsReturn = true,
+            IsReadOnly = true,
+            MinHeight = 240,
+            FontFamily = FontFamily.Parse("Consolas"),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
     }
 
     private async Task SelectCustomKeyboardMapAsync()

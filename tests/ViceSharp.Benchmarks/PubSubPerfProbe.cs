@@ -7,6 +7,7 @@ namespace ViceSharp.Benchmarks;
 /// <summary>
 /// Stopwatch-based PubSub probe for quick TR-PUBSUB-001 validation outside BenchmarkDotNet.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public static class PubSubPerfProbe
 {
     public const int DefaultMessageCount = 1_000_000;
@@ -32,24 +33,8 @@ public static class PubSubPerfProbe
         threeSubscribers.Subscribe<IrqSignal>(topic, message => sink += message.Source);
         threeSubscribers.Subscribe<IrqSignal>(topic, message => sink += message.Source);
         packedMessages.Subscribe(topic, message => sink += (int)message.Payload.Word0);
+        WarmUp(oneSubscriber, threeSubscribers, packedMessages, pool, arena, topic, signal, payload);
 
-        for (var i = 0; i < 1024; i++)
-        {
-            oneSubscriber.Publish(topic, signal);
-            threeSubscribers.Publish(topic, signal);
-            packedMessages.Publish(topic, MessageKind.Irq, payload);
-            var handle = pool.Rent();
-            pool.Return(handle);
-            _ = arena.TryAllocate(8, out _);
-        }
-
-        _ = MeasurePublishTyped(100_000, oneSubscriber, topic, signal);
-        _ = MeasurePublishTyped(100_000, threeSubscribers, topic, signal);
-        _ = MeasurePublishPacked(100_000, packedMessages, topic, payload);
-        _ = MeasurePool(100_000, pool);
-        arena.Reset();
-        _ = MeasureArena(100_000, arena);
-        arena.Reset();
 
         var allocationStart = GC.GetAllocatedBytesForCurrentThread();
         var oneSubscriberNs = MeasurePublishTyped(messageCount, oneSubscriber, topic, signal);
@@ -118,7 +103,8 @@ public static class PubSubPerfProbe
         return elapsedTicks * 1_000_000_000.0 / Stopwatch.Frequency / operationCount;
     }
 
-    public readonly record struct Result(
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+public readonly record struct Result(
         int MessageCount,
         double PublishOneSubscriberNs,
         double PublishThreeSubscribersNs,
@@ -127,5 +113,31 @@ public static class PubSubPerfProbe
         double PayloadArenaAllocateNs,
         long AllocatedBytes);
 
-    private readonly record struct IrqSignal(byte Source, byte Asserted, ulong Cycle);
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+private readonly record struct IrqSignal(byte Source, byte Asserted, ulong Cycle);
+
+    /// <summary>2026-12-12, TR-PUBSUB-001: Warm the same providers before measuring without changing the measurement order.</summary>
+    private static void WarmUp(LockFreePubSub oneSubscriber, LockFreePubSub threeSubscribers,
+        LockFreePubSub packedMessages, LockFreeMessagePool pool, PayloadArena arena,
+        Topic topic, IrqSignal signal, PubSubPayload payload)
+    {
+
+        for (var i = 0; i < 1024; i++)
+        {
+            oneSubscriber.Publish(topic, signal);
+            threeSubscribers.Publish(topic, signal);
+            packedMessages.Publish(topic, MessageKind.Irq, payload);
+            var handle = pool.Rent();
+            pool.Return(handle);
+            _ = arena.TryAllocate(8, out _);
+        }
+
+        _ = MeasurePublishTyped(100_000, oneSubscriber, topic, signal);
+        _ = MeasurePublishTyped(100_000, threeSubscribers, topic, signal);
+        _ = MeasurePublishPacked(100_000, packedMessages, topic, payload);
+        _ = MeasurePool(100_000, pool);
+        arena.Reset();
+        _ = MeasureArena(100_000, arena);
+        arena.Reset();
+    }
 }

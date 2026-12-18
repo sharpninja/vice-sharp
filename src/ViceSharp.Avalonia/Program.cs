@@ -1,5 +1,6 @@
 using Avalonia;
 using System;
+using ViceSharp.Abstractions;
 
 namespace ViceSharp.Avalonia;
 
@@ -8,8 +9,16 @@ class Program
     // Initialization code. Don't use any Avalonia, third-party APIs or any
     // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
     // yet and stuff might break.
+    /// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage and TR-APP-EXCEPTION-001 registration-lifecycle.</summary>
     [STAThread]
     public static void Main(string[] args)
+    {
+        AppExceptionBoundary.Process.InstallProcessObservers();
+        AppExceptionBoundary.Process.Run("desktop-entry", () => RunDesktop(args));
+    }
+
+    /// <summary>Configures the environment and runs the Avalonia lifetime under the entry boundary.</summary>
+    private static void RunDesktop(string[] args)
     {
         // Enable live SID audio for the in-process emulator host by default.
         // Respect an explicit override (VICESHARP_AUDIO=0 disables it); test and

@@ -305,16 +305,7 @@ public sealed class SidTopFaithfulParityTests
         resetReference.Clock();
         for (var v = 0; v < 3; v++)
             sid.Write(VoiceReg(v, 4), 0x00);
-
-        ApplyVoice3SawtoothGate(sid);
-        resetReference.WriteAttackDecay(0x00);
-        resetReference.WriteSustainRelease(0x00);
-        resetReference.WriteControl(0x01);
-        for (var t = 0; t < 1000; t++)
-        {
-            sid.Tick();
-            resetReference.Clock();
-        }
+        AdvanceOriginalResetRamp(sid, ref resetReference);
 
         // Accumulated pre-reset state, asserted exactly so the reset below is
         // proven to have destroyed real wave progress while preserving the
@@ -352,48 +343,7 @@ public sealed class SidTopFaithfulParityTests
         Assert.Equal((0u, 0u, 0u), (state.Acc0 & 0xFFFFFFu, state.Acc1 & 0xFFFFFFu, state.Acc2 & 0xFFFFFFu));
         Assert.Equal(resetReference.EnvelopeCounter, state.Env2);
         Assert.Equal((0x4D, 0x4D, 0xE5), ((int)state.Env0, (int)state.Env1, (int)state.Env2));
-
-        // Replay: the wave half of the reset chip must be indistinguishable
-        // from a fresh chip whose accumulators were pinned the same way
-        // (identical OSC3 streams); the envelope half must track lockstep
-        // ReSidEnvelope references that went through the same histories.
-        var fresh = BuildSid();
-        var freshReference = new Sid6581.ReSidEnvelope();
-        freshReference.PowerUp();
-        fresh.Write(0xD412, 0x08);
-        fresh.Tick();
-        freshReference.Clock();
-
-        ApplyVoice3SawtoothGate(sid);
-        ApplyVoice3SawtoothGate(fresh);
-        resetReference.WriteAttackDecay(0x00);
-        resetReference.WriteSustainRelease(0x00);
-        resetReference.WriteControl(0x01);
-        freshReference.WriteAttackDecay(0x00);
-        freshReference.WriteSustainRelease(0x00);
-        freshReference.WriteControl(0x01);
-
-        const int ReplayCycles = 500;
-        var oscReset = new byte[ReplayCycles];
-        var oscFresh = new byte[ReplayCycles];
-        for (var t = 0; t < ReplayCycles; t++)
-        {
-            sid.Tick();
-            fresh.Tick();
-            resetReference.Clock();
-            freshReference.Clock();
-            oscReset[t] = sid.Read(0xD41B);
-            oscFresh[t] = fresh.Read(0xD41B);
-            Assert.Equal(resetReference.Env3, sid.Read(0xD41C));
-            Assert.Equal(freshReference.Env3, fresh.Read(0xD41C));
-        }
-
-        Assert.Equal(oscFresh, oscReset);
-        Assert.Equal(0x3E, oscReset[ReplayCycles - 1]); // 500 * 0x2000 = 0x3E8000, sawtooth bits 16-23
-        Assert.Equal(resetReference.Env3, sid.Read(0xD41C));
-        Assert.Equal(freshReference.Env3, fresh.Read(0xD41C));
-        Assert.Equal(0xE2, sid.Read(0xD41C));   // reset leg: 0xE6 to the 0xFF flip, then decay
-        Assert.Equal(0xE1, fresh.Read(0xD41C)); // fresh leg: 0xaa seed plus 55 attack steps
+        AssertOriginalResetReplay(sid, resetReference);
     }
 
     /// <summary>
@@ -576,6 +526,83 @@ public sealed class SidTopFaithfulParityTests
 
         Assert.Equal(envStill, envFast);
         Assert.Equal(0xD6, envStill[Cycles - 1]);
+        AssertOriginalOscillatorIndependence(Cycles);
+    }
+
+    /// <summary>Advances the same initial gated voice and independent envelope reference history.</summary>
+    /// <remarks>2026-12-12: TR-SID-ORACLE-001/single-cycle-accumulator. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="sid">Original sid value, reference or alias supplied at the unchanged execution point.</param>
+    /// <remarks>2026-12-13, FR-SID-006/ac-05 and ac-08, FR-SID-001/ac-06, TR-SID-ORACLE-001/envelope-pipeline and TEST-SID-001/ac-1: preserve the caller's mutable envelope through the extracted ramp. A by-value copy left the caller at the construction seed before the existing reset assertions. This test-fixture repair preserves the original stimulus, assertions and 500-cycle replay; it changes no SID implementation or acceptance state.</remarks>
+    /// <param name="resetReference">The caller's mutable reference envelope, advanced in place through the same register writes and clocks as the SID.</param>
+    private static void AdvanceOriginalResetRamp(Sid6581 sid, ref Sid6581.ReSidEnvelope resetReference)
+    {
+
+        ApplyVoice3SawtoothGate(sid);
+        resetReference.WriteAttackDecay(0x00);
+        resetReference.WriteSustainRelease(0x00);
+        resetReference.WriteControl(0x01);
+        for (var t = 0; t < 1000; t++)
+        {
+            sid.Tick();
+            resetReference.Clock();
+        }
+    }
+
+    /// <summary>Runs the unchanged 500-cycle reset and fresh-chip replay and its literal assertions.</summary>
+    /// <remarks>2026-12-12: TR-SID-ORACLE-001/single-cycle-accumulator. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="sid">Original sid value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="resetReference">Original resetReference value, reference or alias supplied at the unchanged execution point.</param>
+    private static void AssertOriginalResetReplay(Sid6581 sid, Sid6581.ReSidEnvelope resetReference)
+    {
+
+        // Replay: the wave half of the reset chip must be indistinguishable
+        // from a fresh chip whose accumulators were pinned the same way
+        // (identical OSC3 streams); the envelope half must track lockstep
+        // ReSidEnvelope references that went through the same histories.
+        var fresh = BuildSid();
+        var freshReference = new Sid6581.ReSidEnvelope();
+        freshReference.PowerUp();
+        fresh.Write(0xD412, 0x08);
+        fresh.Tick();
+        freshReference.Clock();
+
+        ApplyVoice3SawtoothGate(sid);
+        ApplyVoice3SawtoothGate(fresh);
+        resetReference.WriteAttackDecay(0x00);
+        resetReference.WriteSustainRelease(0x00);
+        resetReference.WriteControl(0x01);
+        freshReference.WriteAttackDecay(0x00);
+        freshReference.WriteSustainRelease(0x00);
+        freshReference.WriteControl(0x01);
+
+        const int ReplayCycles = 500;
+        var oscReset = new byte[ReplayCycles];
+        var oscFresh = new byte[ReplayCycles];
+        for (var t = 0; t < ReplayCycles; t++)
+        {
+            sid.Tick();
+            fresh.Tick();
+            resetReference.Clock();
+            freshReference.Clock();
+            oscReset[t] = sid.Read(0xD41B);
+            oscFresh[t] = fresh.Read(0xD41B);
+            Assert.Equal(resetReference.Env3, sid.Read(0xD41C));
+            Assert.Equal(freshReference.Env3, fresh.Read(0xD41C));
+        }
+
+        Assert.Equal(oscFresh, oscReset);
+        Assert.Equal(0x3E, oscReset[ReplayCycles - 1]); // 500 * 0x2000 = 0x3E8000, sawtooth bits 16-23
+        Assert.Equal(resetReference.Env3, sid.Read(0xD41C));
+        Assert.Equal(freshReference.Env3, fresh.Read(0xD41C));
+        Assert.Equal(0xE2, sid.Read(0xD41C));   // reset leg: 0xE6 to the 0xFF flip, then decay
+        Assert.Equal(0xE1, fresh.Read(0xD41C)); // fresh leg: 0xaa seed plus 55 attack steps
+    }
+
+    /// <summary>Runs the original oscillator gate-independence trajectory with the same cycle count.</summary>
+    /// <remarks>2026-12-12: TR-SID-ORACLE-001/single-cycle-accumulator. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="cycles">Original cycles value, reference or alias supplied at the unchanged execution point.</param>
+    private static void AssertOriginalOscillatorIndependence(int cycles)
+    {
 
         // Oscillator must be envelope-independent: same frequency and
         // sawtooth selection, gate on vs gate off, identical OSC3 streams.
@@ -596,9 +623,9 @@ public sealed class SidTopFaithfulParityTests
         gated.Write(0xD412, 0x21);  // sawtooth + gate
         silent.Write(0xD412, 0x20); // sawtooth, no gate
 
-        var oscGated = new byte[Cycles];
-        var oscSilent = new byte[Cycles];
-        for (var t = 0; t < Cycles; t++)
+        var oscGated = new byte[cycles];
+        var oscSilent = new byte[cycles];
+        for (var t = 0; t < cycles; t++)
         {
             gated.Tick();
             silent.Tick();
@@ -607,6 +634,6 @@ public sealed class SidTopFaithfulParityTests
         }
 
         Assert.Equal(oscGated, oscSilent);
-        Assert.Equal(0x32, oscGated[Cycles - 1]);
+        Assert.Equal(0x32, oscGated[cycles - 1]);
     }
 }

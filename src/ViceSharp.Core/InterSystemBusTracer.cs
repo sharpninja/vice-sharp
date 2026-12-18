@@ -12,6 +12,7 @@ namespace ViceSharp.Core;
 /// The recorded events list grows unbounded; for long captures use
 /// <see cref="MaxEvents"/> or call <see cref="Reset"/> periodically.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class InterSystemBusTracer
 {
     private readonly List<TraceEvent> _events = new();
@@ -56,7 +57,7 @@ public sealed class InterSystemBusTracer
 
     /// <summary>Count of events captured for a specific signal.</summary>
     public int CountFor(string signal)
-        => _events.Count(e => e.Signal == signal);
+        => _events.Count(e => string.Equals(e.Signal, signal, StringComparison.Ordinal));
 
     private void OnLineChanged(object? sender, BusEdgeEventArgs e)
     {

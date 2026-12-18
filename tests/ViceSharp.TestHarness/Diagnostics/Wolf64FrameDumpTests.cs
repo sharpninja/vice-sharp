@@ -15,12 +15,16 @@ using Xunit;
 /// Diagnostic dump: autostart wolf64.d64, capture a ViceSharp frame for
 /// comparison against x64sc. Not a pixel-equality gate.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: TR-LOCKSTEP-VSF-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
 [Trait("Category", "Diagnostic")]
 public sealed class Wolf64FrameDumpTests
 {
     private static readonly string DiskPath =
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "D64", "wolf64.d64");
 
+    /// <summary>Preserves the original DumpAutostartFrame_WritesBmpAndVicRegs test or fixture sequence.</summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: TR-LOCKSTEP-VSF-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public async Task DumpAutostartFrame_WritesBmpAndVicRegs()
     {
@@ -70,6 +74,21 @@ public sealed class Wolf64FrameDumpTests
         for (var a = 0; a < ram.Length; a++)
             ram[a] = bus.Peek((ushort)a);
         File.WriteAllBytes(ramPath, ram);
+        WriteWolfFrameDiagnostics(bus, video, bmpPath, ramPath, txtPath);
+        Assert.True(File.Exists(bmpPath));
+        Assert.True(File.Exists(ramPath));
+        Assert.Equal(0x10000, ram.Length);
+    }
+
+    /// <summary>Performs the unchanged contiguous WriteWolfFrameDiagnostics sequence for DumpAutostartFrame_WritesBmpAndVicRegs.</summary>
+    /// <param name="bus">The original bus fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="video">The original video fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="bmpPath">The original bmpPath fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="ramPath">The original ramPath fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="txtPath">The original txtPath fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001/ac-01. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void WriteWolfFrameDiagnostics(IBus bus, IVideoChip video, string bmpPath, string ramPath, string txtPath)
+    {
 
         var sb = new StringBuilder();
         sb.AppendLine(CultureInfo.InvariantCulture, $"d011={bus.Peek(0xD011):X2}");
@@ -85,9 +104,6 @@ public sealed class Wolf64FrameDumpTests
         sb.AppendLine(CultureInfo.InvariantCulture, $"bmp={bmpPath}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"ram={ramPath}");
         File.WriteAllText(txtPath, sb.ToString());
-        Assert.True(File.Exists(bmpPath));
-        Assert.True(File.Exists(ramPath));
-        Assert.Equal(0x10000, ram.Length);
     }
 
     private static void TryInjectPetscii(IMachine machine, byte petscii)

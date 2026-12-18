@@ -9,6 +9,7 @@ namespace ViceSharp.Architectures.Multisystem;
 /// the ISystemCoordinator + all attached machines + buses + recorded endpoint
 /// attachments, ready for the console host (or a test) to drive.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class MultiSystemBlueprint
 {
     private readonly MultiSystemMachinePlan _host;
@@ -50,11 +51,11 @@ public sealed class MultiSystemBlueprint
     /// </summary>
     public Fidelity GetFidelity(string systemId)
     {
-        if (systemId == _host.Id) return Fidelity.TrueDevice;
+        if (string.Equals(systemId, _host.Id, StringComparison.Ordinal)) return Fidelity.TrueDevice;
         foreach (var p in _peripherals)
-            if (p.Id == systemId) return p.Fidelity;
+            if (string.Equals(p.Id, systemId, StringComparison.Ordinal)) return p.Fidelity;
         foreach (var c in _cartExtensions)
-            if (c.Id == systemId) return c.Fidelity;
+            if (string.Equals(c.Id, systemId, StringComparison.Ordinal)) return c.Fidelity;
         throw new KeyNotFoundException($"System '{systemId}' is not part of this blueprint.");
     }
 
@@ -122,14 +123,14 @@ public sealed class MultiSystemBlueprint
             IInterSystemBus? iecBusForSystem = null;
             foreach (var (key, ep) in endpoints)
             {
-                if (key.SystemId != systemId) continue;
+                if (!string.Equals(key.SystemId, systemId, StringComparison.Ordinal)) continue;
                 if (!busesById.TryGetValue(key.BusId, out var bus)) continue;
-                if (bus.Name == ViceSharp.Chips.IEC.IecInterSystemBus.BusName)
+                if (string.Equals(bus.Name, ViceSharp.Chips.IEC.IecInterSystemBus.BusName, StringComparison.Ordinal))
                 {
                     iecEp = ep;
                     iecBusForSystem = bus;
                 }
-                else if (bus.Name == ViceSharp.Core.UserPortInterSystemBus.BusName) userPortEp = ep;
+                else if (string.Equals(bus.Name, ViceSharp.Core.UserPortInterSystemBus.BusName, StringComparison.Ordinal)) userPortEp = ep;
             }
 
             if (iecEp is null && userPortEp is null) continue;
@@ -244,25 +245,25 @@ public sealed class MultiSystemBlueprint
 
     private string? ResolveKind(string systemId)
     {
-        if (systemId == _host.Id) return _host.Kind;
+        if (string.Equals(systemId, _host.Id, StringComparison.Ordinal)) return _host.Kind;
         foreach (var p in _peripherals)
-            if (p.Id == systemId) return p.Kind;
+            if (string.Equals(p.Id, systemId, StringComparison.Ordinal)) return p.Kind;
         foreach (var c in _cartExtensions)
-            if (c.Id == systemId) return null;
+            if (string.Equals(c.Id, systemId, StringComparison.Ordinal)) return null;
         return null;
     }
 
     private int? ResolvePeripheralDeviceNumber(string systemId)
     {
         foreach (var p in _peripherals)
-            if (p.Id == systemId) return p.DeviceNumber;
+            if (string.Equals(p.Id, systemId, StringComparison.Ordinal)) return p.DeviceNumber;
         return null;
     }
 
     private string? ResolvePeripheralDiskImagePath(string systemId)
     {
         foreach (var p in _peripherals)
-            if (p.Id == systemId) return p.DiskImagePath;
+            if (string.Equals(p.Id, systemId, StringComparison.Ordinal)) return p.DiskImagePath;
         return null;
     }
 
@@ -278,58 +279,4 @@ public sealed class MultiSystemBlueprint
             return bp.BuildMachine(builder);
         });
     }
-}
-
-internal sealed record MultiSystemMachinePlan(
-    string Id,
-    string? Kind,
-    string? YamlText,
-    IReadOnlyList<MultiSystemBusAttachmentPlan> BusAttachments);
-
-internal sealed record MultiSystemPeripheralPlan(
-    string Id,
-    string Role,
-    Fidelity Fidelity,
-    string? Kind,
-    int? DeviceNumber,
-    string? DiskImagePath,
-    string? YamlText,
-    IReadOnlyList<MultiSystemBusAttachmentPlan> BusAttachments);
-
-internal sealed record MultiSystemCartExtensionPlan(
-    string Id,
-    Fidelity Fidelity,
-    string YamlText,
-    IReadOnlyList<MultiSystemBusAttachmentPlan> BusAttachments);
-
-internal sealed record MultiSystemBusPlan(
-    string Id,
-    IReadOnlyList<string> Signals);
-
-internal sealed record MultiSystemBusAttachmentPlan(
-    string BusId,
-    string EndpointName);
-
-/// <summary>
-/// Result of building a multi-system topology: the coordinator plus lookups
-/// for machines, buses, and endpoint handles.
-/// </summary>
-public sealed class MultiSystemBuildResult
-{
-    internal MultiSystemBuildResult(
-        ISystemCoordinator coordinator,
-        IReadOnlyDictionary<string, IMachine> systemsById,
-        IReadOnlyDictionary<string, IInterSystemBus> busesById,
-        IReadOnlyDictionary<(string SystemId, string BusId), IBusEndpoint> endpoints)
-    {
-        Coordinator = coordinator;
-        SystemsById = systemsById;
-        BusesById = busesById;
-        Endpoints = endpoints;
-    }
-
-    public ISystemCoordinator Coordinator { get; }
-    public IReadOnlyDictionary<string, IMachine> SystemsById { get; }
-    public IReadOnlyDictionary<string, IInterSystemBus> BusesById { get; }
-    public IReadOnlyDictionary<(string SystemId, string BusId), IBusEndpoint> Endpoints { get; }
 }

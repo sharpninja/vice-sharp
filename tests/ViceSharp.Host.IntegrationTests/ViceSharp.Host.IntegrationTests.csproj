@@ -8,18 +8,45 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Fixtures/ViceSharp.AppException.Probe/ViceSharp.AppException.Probe.csproj" />
+    <ProjectReference Include="../../src/ViceSharp.Console/ViceSharp.Console.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="_ConsoleFixtureTarget" />
+    <!-- 2026-12-13: Reuse existing Harness helpers through friend access for
+         TR-LOCKSTEP-VSF-001/ac-03, FR-SNP-002/ac-9 and FR-IECVDRIVE-001/ac-c64-clocked-simulated-unit-mode. -->
+    <ProjectReference Include="../ViceSharp.TestHarness/ViceSharp.TestHarness.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Host.InProcess/ViceSharp.Host.InProcess.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Monitor/ViceSharp.Monitor.csproj" />
     <ProjectReference Include="../../src/ViceSharp.RomFetch/ViceSharp.RomFetch.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="YamlDotNet" />
+    <!-- FR-UISETTINGS-001/ac-01 and TEST-UISET-002/ac-inventory: headless/source integration cases. -->
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../ViceSharp.TestHarness/Audio/WindowsAudioSessionMute.cs" Link="Audio/WindowsAudioSessionMute.cs" />
+    <Compile Include="../Fixtures/AppExceptionAssertions.cs" Link="AppExceptionAssertions.cs" />
     <Compile Include="../ViceSharp.TestHarness/WinMmAudioThroughputDiagTests.cs" Link="WinMmAudioThroughputDiagTests.cs" />
     <Compile Include="../ViceSharp.TestHarness/LiveHandlerTraceTests.cs" Link="LiveHandlerTraceTests.cs" />
-    <None Include="../../vice-snapshot-20260630171307.vsf"
-          Link="Fixtures/Vsf/vice-snapshot-20260630171307.vsf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Resolve repository sources from the current checkout. -->
+    <Compile Include="../ViceSharp.TestHarness/NativeCollectionConventionTests.cs" Link="NativeCollectionConventionTests.cs" />
+    <Compile Include="../ViceSharp.TestHarness/XmlDocsConventionTests.cs" Link="XmlDocsConventionTests.cs" />
+    <Compile Include="../ViceSharp.AiReview.Tests/ReviewLog.cs" Link="Shared/ReviewLog.cs" />
+    <!-- FR-MED-005/ac-01/ac-04/ac-07, TEST-MED-001: share unattributed catalog/default assertions. -->
+    <Compile Include="../ViceSharp.TestHarness/FrMed005AcceptanceTests.CatalogContract.cs" Link="Shared/FrMed005AcceptanceTests.CatalogContract.cs" />
+    <None Include="../../vice-snapshot-20260630171307.vsf" Link="Fixtures/Vsf/vice-snapshot-20260630171307.vsf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- FR-NATIVERESIDUE-001/ac-02: preserve the drive-residue fixture's output-relative path. -->
+    <None Include="../ViceSharp.TestHarness/Fixtures/D64/pieces_of_light.d64" Link="Fixtures/D64/pieces_of_light.d64" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="StageConsoleProcessFixture" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_ConsoleFixtureFiles Include="%(_ConsoleFixtureTarget.RootDir)%(_ConsoleFixtureTarget.Directory)**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ConsoleFixtureFiles)"
+          DestinationFiles="@(_ConsoleFixtureFiles->'$(OutDir)fixtures/console/%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

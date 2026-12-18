@@ -39,6 +39,7 @@ using Xunit;
 ///     vendored PetMe64.ttf cmap (parsed from the TTF, formats 4 and 12): no tofu on
 ///     device.
 /// </remarks>
+/// <remarks>2026-12-12, FR-XINPUT-006 shift-letters. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxKeycapPetsciiGlyphTests
 {
@@ -106,9 +107,9 @@ public sealed class XboxKeycapPetsciiGlyphTests
             var shiftGlyph = VirtualKeycapGlyphs.For(entry, shifted: true, commodore: false, lowercaseMode: false);
             var cbmGlyph = VirtualKeycapGlyphs.For(entry, shifted: false, commodore: true, lowercaseMode: false);
 
-            Assert.False(shiftGlyph == entry.KeyName, $"SHIFT+{c} must show a graphic, not the letter.");
-            Assert.False(cbmGlyph == entry.KeyName, $"C=+{c} must show a graphic, not the letter.");
-            Assert.NotEqual(shiftGlyph, cbmGlyph);
+            Assert.False(global::System.String.Equals(shiftGlyph, entry.KeyName, global::System.StringComparison.Ordinal), $"SHIFT+{c} must show a graphic, not the letter.");
+            Assert.False(global::System.String.Equals(cbmGlyph, entry.KeyName, global::System.StringComparison.Ordinal), $"C=+{c} must show a graphic, not the letter.");
+            Assert.NotEqual(shiftGlyph, cbmGlyph, global::System.StringComparer.Ordinal);
         }
     }
 
@@ -177,7 +178,7 @@ public sealed class XboxKeycapPetsciiGlyphTests
         Assert.Equal("8", VirtualKeycapGlyphs.For(Find("8"), shifted: false, commodore: true, lowercaseMode: false));
 
         // Non-key tiles never chord.
-        var restore = Layout.AllKeys.First(k => k.KeyName == "Restore");
+        var restore = Layout.AllKeys.First(k => global::System.String.Equals(k.KeyName, "Restore", global::System.StringComparison.Ordinal));
         Assert.Equal(restore.DisplayLabel, VirtualKeycapGlyphs.For(restore, shifted: true, commodore: true, lowercaseMode: false));
     }
 
@@ -220,7 +221,7 @@ public sealed class XboxKeycapPetsciiGlyphTests
     private static readonly VirtualKeyboardLayout Layout = VirtualKeyboardLayout.CreateAuthentic();
 
     private static VirtualKeyEntry Find(string keyName) =>
-        Layout.AllKeys.First(k => k.KeyName == keyName && k.Kind == AppKeyKind.Key);
+        Layout.AllKeys.First(k => global::System.String.Equals(k.KeyName, keyName, global::System.StringComparison.Ordinal) && k.Kind == AppKeyKind.Key);
 
     /// <summary>Parses the vendored PetMe64.ttf cmap (subtable formats 4 and 12) into the set of mapped codepoints.</summary>
     private static HashSet<int> ReadPetMe64MappedCodepoints()
@@ -239,7 +240,7 @@ public sealed class XboxKeycapPetsciiGlyphTests
         {
             var record = 12 + 16 * i;
             var tag = System.Text.Encoding.ASCII.GetString(data, record, 4);
-            if (tag == "cmap")
+            if (global::System.String.Equals(tag, "cmap", global::System.StringComparison.Ordinal))
                 cmapOffset = U32(data, record + 8);
         }
 

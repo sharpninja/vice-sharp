@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using ViceSharp.Abstractions;
 using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Library.ViewModels;
 
@@ -21,6 +22,7 @@ namespace ViceSharp.Avalonia.Views;
 public sealed class LibraryView : UserControl
 {
     private readonly RomMLibraryViewModel _viewModel;
+    private readonly AppExceptionBoundary _exceptionReporter;
     private readonly ListBox _list;
     private readonly TextBlock _status;
     private readonly Button _attach;
@@ -45,9 +47,18 @@ public sealed class LibraryView : UserControl
     private bool _subscribed;
     private Window? _owner;
 
-    public LibraryView(RomMLibraryViewModel viewModel)
+    /// <summary>Creates the library view with the process exception reporter.</summary>
+    public LibraryView(RomMLibraryViewModel viewModel) : this(viewModel, AppExceptionBoundary.Process)
+    {
+    }
+
+    /// <summary>2026-11-27: binds the library task owner for TEST-APP-EXCEPTION-001/registration-and-task-owner.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-AVUI-001 ac-01 (AC-AUI-01): Explicitly preserve UI await capture and ordinal string equality; retain readonly initialization and shared closure cells.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "FR-ROMM-AVUI-001 ac-01 (AC-AUI-01): Preserve cold UI composition, constructor-only readonly initialization, ordered event registration and shared closure cells.")]
+    internal LibraryView(RomMLibraryViewModel viewModel, AppExceptionBoundary exceptionReporter)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        _exceptionReporter = exceptionReporter;
         DataContext = viewModel;
 
         _baseUrlBox = new TextBox { PlaceholderText = "http://localhost:8080/", Text = _viewModel.BaseUrl, MinWidth = 200 };
@@ -57,7 +68,7 @@ public sealed class LibraryView : UserControl
         token.TextChanged += (_, _) => _viewModel.Token = token.Text ?? string.Empty;
 
         var scan = new Button { Content = "Scan LAN" };
-        scan.Click += async (_, _) => await _viewModel.ScanAsync();
+        scan.Click += async (_, _) => await _viewModel.ScanAsync().ConfigureAwait(true);
 
         _discoveredBox = new ComboBox
         {
@@ -79,7 +90,7 @@ public sealed class LibraryView : UserControl
         };
 
         var connect = new Button { Content = "Connect" };
-        connect.Click += async (_, _) => await _viewModel.ConnectAsync();
+        connect.Click += async (_, _) => await _viewModel.ConnectAsync().ConfigureAwait(true);
 
         var connectRow = new StackPanel
         {
@@ -102,7 +113,7 @@ public sealed class LibraryView : UserControl
         _recents = new Button { Content = "Recents" };
         _recents.Click += async (_, _) =>
         {
-            await _viewModel.ToggleRecentsAsync();
+            await _viewModel.ToggleRecentsAsync().ConfigureAwait(true);
             UpdateRecentsChrome();
             BindList();
         };
@@ -138,7 +149,8 @@ public sealed class LibraryView : UserControl
             {
                 var group = _list.SelectedItem as GameGroup;
                 browse.SelectedGroup = group;
-                if (group is not null) _ = _viewModel.ShowDetailAsync(group.Primary.Id);
+                if (group is not null)
+                    _ = RunOwnedLibraryAsync("romm-detail", () => _viewModel.ShowDetailAsync(group.Primary.Id));
             }
 
             UpdateDetail();
@@ -152,7 +164,7 @@ public sealed class LibraryView : UserControl
             var button = new Button { Content = target.ToString(), MinWidth = 28, Padding = new Thickness(4, 2) };
             button.Click += async (_, _) =>
             {
-                await _viewModel.JumpToLetterAsync(target);
+                await _viewModel.JumpToLetterAsync(target).ConfigureAwait(true);
                 BindList();
             };
             _azStrip.Children.Add(button);
@@ -161,21 +173,21 @@ public sealed class LibraryView : UserControl
         _attachPlay = new Button { Content = "Attach + play", IsEnabled = false };
         _attachPlay.Click += async (_, _) =>
         {
-            await _viewModel.AttachAsync(autostart: true);
+            await _viewModel.AttachAsync(autostart: true).ConfigureAwait(true);
             UpdateRecentsChrome();
         };
 
         _attach = new Button { Content = "Attach", IsEnabled = false };
         _attach.Click += async (_, _) =>
         {
-            await _viewModel.AttachAsync(autostart: false);
+            await _viewModel.AttachAsync(autostart: false).ConfigureAwait(true);
             UpdateRecentsChrome();
         };
 
         _more = new Button { Content = "Load more" };
         _more.Click += async (_, _) =>
         {
-            await _viewModel.LoadMoreAsync();
+            await _viewModel.LoadMoreAsync().ConfigureAwait(true);
             BindList();
         };
 
@@ -217,7 +229,7 @@ public sealed class LibraryView : UserControl
 
         _listPicker = new ComboBox { PlaceholderText = "Add to list...", MinWidth = 160, ItemTemplate = CollectionTemplate() };
         _addToList = new Button { Content = "Add" };
-        _addToList.Click += async (_, _) => await AddSelectedToListAsync();
+        _addToList.Click += async (_, _) => await AddSelectedToListAsync().ConfigureAwait(true);
 
         // Variant list when a multi-variant group is selected
         var variantsNote = new TextBlock
@@ -257,10 +269,10 @@ public sealed class LibraryView : UserControl
         allGames.Click += async (_, _) => await RunRailActionAsync(async () =>
         {
             _search.Text = string.Empty;
-            if (_viewModel.Browse is { } browse) await browse.ReloadAsync();
+            if (_viewModel.Browse is { } browse) await browse.ReloadAsync().ConfigureAwait(true);
             BindList();
             UpdateRecentsChrome();
-        });
+        }).ConfigureAwait(true);
         _collectionsList = new ListBox { ItemTemplate = CollectionTemplate() };
         _collectionsList.SelectionChanged += async (_, _) => await RunRailActionAsync(async () =>
         {
@@ -269,9 +281,9 @@ public sealed class LibraryView : UserControl
                 // The Lists rail owns selection and destructive actions. Do not create a second
                 // writer that can disagree with its highlighted row.
                 _collectionsList.SelectedItem = null;
-                if (NavigateToTab<ListsView>() is { } lists) await lists.SelectCollectionAsync(collection.Id);
+                if (NavigateToTab<ListsView>() is { } lists) await lists.SelectCollectionAsync(collection.Id).ConfigureAwait(true);
             }
-        });
+        }).ConfigureAwait(true);
         var csdb = new Button { Content = "CSDb discovery", HorizontalAlignment = HorizontalAlignment.Stretch };
         csdb.Click += (_, _) => NavigateToTab<CsdbView>();
         var newList = new TextBox { Name = "RomMNewList", PlaceholderText = "+ New list (type + Enter)" };
@@ -283,9 +295,9 @@ public sealed class LibraryView : UserControl
             {
                 if (_viewModel.Collections is not { } collections) return;
                 newList.IsEnabled = false;
-                try { await collections.CreateAsync(newList.Text.Trim()); newList.Text = string.Empty; }
+                try { await collections.CreateAsync(newList.Text.Trim()).ConfigureAwait(true); newList.Text = string.Empty; }
                 finally { newList.IsEnabled = true; }
-            });
+            }).ConfigureAwait(true);
         };
         var rail = new Border
         {
@@ -327,7 +339,7 @@ public sealed class LibraryView : UserControl
             && detail.Detail.Id == group.Primary.Id
             && _listPicker.SelectedItem is LibraryCollection target && !target.ReadOnly)
         {
-            await RunRailActionAsync(() => detail.AddToCollectionAsync(target.Id));
+            await RunRailActionAsync(() => detail.AddToCollectionAsync(target.Id)).ConfigureAwait(true);
         }
     }
 
@@ -335,7 +347,7 @@ public sealed class LibraryView : UserControl
     {
         void apply()
         {
-            if (e.PropertyName == nameof(RomMLibraryViewModel.Status))
+            if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.Status), global::System.StringComparison.Ordinal))
             {
                 _status.Text = _viewModel.Status;
             }
@@ -348,15 +360,15 @@ public sealed class LibraryView : UserControl
                 UpdateRecentsChrome();
                 UpdateButtons();
             }
-            else if (e.PropertyName == nameof(RomMLibraryViewModel.Collections))
+            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.Collections), global::System.StringComparison.Ordinal))
             {
                 BindCollections();
             }
-            else if (e.PropertyName == nameof(RomMLibraryViewModel.SelectedDetail))
+            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.SelectedDetail), global::System.StringComparison.Ordinal))
             {
                 UpdateDetail();
             }
-            else if (e.PropertyName == nameof(RomMLibraryViewModel.BaseUrl) && _baseUrlBox.Text != _viewModel.BaseUrl)
+            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.BaseUrl), global::System.StringComparison.Ordinal) && !string.Equals(_baseUrlBox.Text, _viewModel.BaseUrl, global::System.StringComparison.Ordinal))
             {
                 _baseUrlBox.Text = _viewModel.BaseUrl;
             }
@@ -379,7 +391,7 @@ public sealed class LibraryView : UserControl
             int index = _list.IndexFromContainer(container);
             if (index < 0 || index >= _list.ItemCount || _list.Items[index] is not GameGroup group) continue;
             var visuals = container.GetVisualDescendants().ToArray();
-            if (visuals.OfType<TextBlock>().FirstOrDefault(t => t.Name == "RomMTileSubtitle") is { } subtitle)
+            if (visuals.OfType<TextBlock>().FirstOrDefault(t => string.Equals(t.Name, "RomMTileSubtitle", global::System.StringComparison.Ordinal)) is { } subtitle)
                 subtitle.Text = group.Subtitle;
             if (visuals.OfType<LibraryCoverImage>().FirstOrDefault() is { } image && !Equals(image.Tag, group.Cover))
                 LoadTileCover(image, group);
@@ -396,6 +408,7 @@ public sealed class LibraryView : UserControl
         _more.IsEnabled = !recents && _viewModel.Browse?.HasMore == true;
     }
 
+    /// <summary>2026-11-27: observe the detached detail-cover task at the library view.</summary>
     private void UpdateDetail()
     {
         RomDetail? detail = _viewModel.SelectedDetail?.Detail;
@@ -405,8 +418,8 @@ public sealed class LibraryView : UserControl
         _detailSummary.Text = string.IsNullOrWhiteSpace(detail?.Summary) ? "(no description)" : detail!.Summary;
         _detailFiles.ItemsSource = detail?.Files;
         var loader = _coverLoader;
-        _ = _detailCover.LoadAsync(ct => loader?.LoadCoverAsync(detail?.Cover, ct)
-            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
+        _ = RunOwnedLibraryAsync("romm-detail-cover", () => _detailCover.LoadAsync(ct => loader?.LoadCoverAsync(detail?.Cover, ct)
+            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null)));
     }
 
     private void UpdateButtons()
@@ -441,12 +454,13 @@ public sealed class LibraryView : UserControl
         };
     }
 
+    /// <summary>2026-11-27: observe the detached tile-cover task at the library view.</summary>
     private void LoadTileCover(LibraryCoverImage image, GameGroup? group)
     {
         var loader = _coverLoader;
         image.Tag = group?.Cover;
-        _ = image.LoadAsync(ct => loader?.LoadCoverAsync(group?.Cover, ct)
-            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null));
+        _ = RunOwnedLibraryAsync("romm-tile-cover", () => image.LoadAsync(ct => loader?.LoadCoverAsync(group?.Cover, ct)
+            ?? Task.FromResult<global::Avalonia.Media.Imaging.Bitmap?>(null)));
     }
 
     private void BindCollections()
@@ -467,9 +481,17 @@ public sealed class LibraryView : UserControl
 
     private async Task RunRailActionAsync(Func<Task> action)
     {
-        try { await action(); }
+        try { await action().ConfigureAwait(true); }
         catch (Exception ex) { _status.Text = $"Library operation failed: {ex.Message}"; }
     }
+
+    /// <summary>
+    /// 2026-11-27: TR-APP-EXCEPTION-001/observe-on-owner handles exceptions
+    /// escaping detached library work at its visible status surface.
+    /// </summary>
+    internal Task RunOwnedLibraryAsync(string boundary, Func<Task> operation) =>
+        _exceptionReporter.ObserveStoppedAsync(boundary, operation,
+            fault => _status.Text = $"Library operation failed: {fault.Message}");
 
     private T? NavigateToTab<T>() where T : Control
     {
@@ -491,6 +513,7 @@ public sealed class LibraryView : UserControl
         _subscribed = true;
     }
 
+    /// <summary>2026-11-27: observe automatic connection at the library view after attaching it.</summary>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -507,7 +530,7 @@ public sealed class LibraryView : UserControl
             owner.Closed += OnOwnerClosed;
         }
         _status.Text = _viewModel.Status;
-        _ = _viewModel.TryAutoConnectAsync();
+        _ = RunOwnedLibraryAsync("romm-auto-connect", () => _viewModel.TryAutoConnectAsync());
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

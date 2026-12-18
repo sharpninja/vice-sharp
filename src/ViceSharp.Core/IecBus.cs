@@ -12,6 +12,7 @@ namespace ViceSharp.Core;
 /// serial/serial-iec-bus.c (IEC protocol state machine),
 /// drive/iec/iecieee.c (device-side ATN response timing).
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-DRV-005 fr-drv-005-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class IecBus
 {
     public bool Data { get; set; }
@@ -26,6 +27,8 @@ public sealed class IecBus
     // ATN state machine: track previous ATN state for edge detection.
     private bool _prevAtn = true;
 
+    /// <remarks>2026-12-12, FR-DRV-005: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0046", Justification = "2026-12-12, FR-DRV-005: Existing IEC subscribers consume the byte payload directly; replacing the public event payload would break handlers. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public event EventHandler<byte>? ByteReceived;
     public event EventHandler? Attention;
 

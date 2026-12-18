@@ -14,6 +14,7 @@ using Xunit;
 /// production composition - Avalonia UI, in-process gRPC host, live WinMM
 /// audio, persisted user settings - which no headless probe reproduces.
 /// </summary>
+/// <remarks>2026-12-12, TR-CYCLE-PACE-001 running-clock-advances. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Diagnostic")]
 public sealed class LiveDeployedAppSpeedProbeTests
 {
@@ -21,7 +22,8 @@ public sealed class LiveDeployedAppSpeedProbeTests
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "D64", "pieces_of_light.d64");
 
     /// <summary>
-    /// FR: FR-C64-Boot, TR: TR-AUDIO-PACE-001, TEST: TEST-AUDIO-PACE-07.
+    /// Diagnostic probe TEST-AUDIO-PACE-07.
+    /// TR: TR-CYCLE-PACE-001 (worker-driven cycle advancement).
     /// Use case: the deployed app must sustain real time while running the
     /// demo the user reported at about 50 percent. Acceptance: (diagnostic)
     /// the app's own effective clock percent averages at least 90 over the
@@ -32,7 +34,7 @@ public sealed class LiveDeployedAppSpeedProbeTests
     public async Task DeployedApp_Demo_Sustains_RealTime()
     {
         Assert.SkipUnless(
-            Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE") == "1",
+            global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE"), "1", global::System.StringComparison.Ordinal),
             "Live-app probe (attaches media and resets the running deployed app); opt in with VICESHARP_LIVE_PROBE=1.");
         var attachPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -71,7 +73,7 @@ public sealed class LiveDeployedAppSpeedProbeTests
             // Threshold overridable for diagnostics: setting it above any reachable
             // speed makes the probe fail-with-report, printing the measured numbers.
             var minPct = double.TryParse(
-                Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE_MIN"), out var min) ? min : 90.0;
+                Environment.GetEnvironmentVariable("VICESHARP_LIVE_PROBE_MIN"), global::System.Globalization.CultureInfo.CurrentCulture, out var min) ? min : 90.0;
             Assert.True(demoStats.ClockPct >= minPct, $"DIAG live app {report}");
         }
     }
@@ -87,7 +89,7 @@ public sealed class LiveDeployedAppSpeedProbeTests
 
         for (var i = 0; i < samples; i++)
         {
-            var response = await client.GetStatusAsync(ct);
+            var response = await client.GetStatusAsync(ct).ConfigureAwait(true);
             if (response.Status.IsSuccess && response.EmulatorStatus is { } status)
             {
                 clockSum += status.EffectiveClockPercent;
@@ -97,7 +99,7 @@ public sealed class LiveDeployedAppSpeedProbeTests
                 taken++;
             }
 
-            await Task.Delay(intervalMs, ct);
+            await Task.Delay(intervalMs, ct).ConfigureAwait(true);
         }
 
         return taken == 0

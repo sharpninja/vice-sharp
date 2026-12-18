@@ -226,79 +226,29 @@ internal sealed class PixelSequencer
     // Must be reset to 0 at line/frame start (vicii_draw_cycle_init).
     internal int BorderState;
 
-    // PAL cycle DMA tables: index = managed RasterX (0-62).
-    // _s_palDmaCycle0[rx] = sprite bitmask for Phi1(SprPtr) cycles (VICE dma_cycle_0).
-    // _s_palDmaCycle2[rx] = sprite bitmask for Phi1(SprDma1) cycles (VICE dma_cycle_2,
-    //   fires update_sprite_data and also halt-release at pixel 7).
-    // Phi1(N) -> managed RasterX = N-1 (VICE uses 1-based cycles).
-    private static readonly byte[] s_palDmaCycle0 = new byte[63];
-    private static readonly byte[] s_palDmaCycle2 = new byte[63];
+    private static readonly (byte[] Pointer, byte[] Data) s_palDma = BuildSpriteDmaMasks(Mos6569.PalCyclesPerLine);
+    private static readonly (byte[] Pointer, byte[] Data) s_ntscDma = BuildSpriteDmaMasks(Mos6569.NtscCyclesPerLine);
+    private static readonly (byte[] Pointer, byte[] Data) s_ntscOldDma = BuildSpriteDmaMasks(Mos6569.NtscOldCyclesPerLine);
 
-    // audit M11: NTSC-65 tables (cycle_tab_ntsc, vicii-chip-model.c:272-403).
-    // Sprite 3's pair wraps the line: SprDma1(3) at rc0, SprPtr(3) at rc64.
-    private static readonly byte[] s_ntscDmaCycle0 = new byte[65];
-    private static readonly byte[] s_ntscDmaCycle2 = new byte[65];
-
-    // audit M11: old-NTSC tables (cycle_tab_ntsc_old, vicii-chip-model.c:437-566).
-    private static readonly byte[] s_ntscOldDmaCycle0 = new byte[64];
-    private static readonly byte[] s_ntscOldDmaCycle2 = new byte[64];
-
-    static PixelSequencer()
+    /// <summary>
+    /// FR-VIC-010/ac-01. Project the stock PHI1 pointer and first data slots
+    /// into draw masks. On NTSC-65 the pointer precedes the recorded data slot.
+    /// </summary>
+    private static (byte[] Pointer, byte[] Data) BuildSpriteDmaMasks(int cyclesPerLine)
     {
-        // SprPtr (Phi1 type) -> dma_cycle_0. vicii-chip-model.c PAL table lines 112-238.
-        s_palDmaCycle0[57] = 0x01; // Phi1(58) SprPtr(0)
-        s_palDmaCycle0[59] = 0x02; // Phi1(60) SprPtr(1)
-        s_palDmaCycle0[61] = 0x04; // Phi1(62) SprPtr(2)
-        s_palDmaCycle0[ 0] = 0x08; // Phi1(1)  SprPtr(3)
-        s_palDmaCycle0[ 2] = 0x10; // Phi1(3)  SprPtr(4)
-        s_palDmaCycle0[ 4] = 0x20; // Phi1(5)  SprPtr(5)
-        s_palDmaCycle0[ 6] = 0x40; // Phi1(7)  SprPtr(6)
-        s_palDmaCycle0[ 8] = 0x80; // Phi1(9)  SprPtr(7)
-        // SprDma1 (Phi1 type) -> dma_cycle_2. vicii-chip-model.c PAL table lines 112-238.
-        s_palDmaCycle2[58] = 0x01; // Phi1(59) SprDma1(0)
-        s_palDmaCycle2[60] = 0x02; // Phi1(61) SprDma1(1)
-        s_palDmaCycle2[62] = 0x04; // Phi1(63) SprDma1(2)
-        s_palDmaCycle2[ 1] = 0x08; // Phi1(2)  SprDma1(3)
-        s_palDmaCycle2[ 3] = 0x10; // Phi1(4)  SprDma1(4)
-        s_palDmaCycle2[ 5] = 0x20; // Phi1(6)  SprDma1(5)
-        s_palDmaCycle2[ 7] = 0x40; // Phi1(8)  SprDma1(6)
-        s_palDmaCycle2[ 9] = 0x80; // Phi1(10) SprDma1(7)
-
-        // NTSC-65 (vicii-chip-model.c:272-403).
-        s_ntscDmaCycle0[ 1] = 0x10; // Phi1(2)  SprPtr(4)
-        s_ntscDmaCycle0[ 3] = 0x20; // Phi1(4)  SprPtr(5)
-        s_ntscDmaCycle0[ 5] = 0x40; // Phi1(6)  SprPtr(6)
-        s_ntscDmaCycle0[ 7] = 0x80; // Phi1(8)  SprPtr(7)
-        s_ntscDmaCycle0[58] = 0x01; // Phi1(59) SprPtr(0)
-        s_ntscDmaCycle0[60] = 0x02; // Phi1(61) SprPtr(1)
-        s_ntscDmaCycle0[62] = 0x04; // Phi1(63) SprPtr(2)
-        s_ntscDmaCycle0[64] = 0x08; // Phi1(65) SprPtr(3)
-        s_ntscDmaCycle2[ 0] = 0x08; // Phi1(1)  SprDma1(3)
-        s_ntscDmaCycle2[ 2] = 0x10; // Phi1(3)  SprDma1(4)
-        s_ntscDmaCycle2[ 4] = 0x20; // Phi1(5)  SprDma1(5)
-        s_ntscDmaCycle2[ 6] = 0x40; // Phi1(7)  SprDma1(6)
-        s_ntscDmaCycle2[ 8] = 0x80; // Phi1(9)  SprDma1(7)
-        s_ntscDmaCycle2[59] = 0x01; // Phi1(60) SprDma1(0)
-        s_ntscDmaCycle2[61] = 0x02; // Phi1(62) SprDma1(1)
-        s_ntscDmaCycle2[63] = 0x04; // Phi1(64) SprDma1(2)
-
-        // Old NTSC (vicii-chip-model.c:437-566).
-        s_ntscOldDmaCycle0[ 0] = 0x08; // Phi1(1)  SprPtr(3)
-        s_ntscOldDmaCycle0[ 2] = 0x10; // Phi1(3)  SprPtr(4)
-        s_ntscOldDmaCycle0[ 4] = 0x20; // Phi1(5)  SprPtr(5)
-        s_ntscOldDmaCycle0[ 6] = 0x40; // Phi1(7)  SprPtr(6)
-        s_ntscOldDmaCycle0[ 8] = 0x80; // Phi1(9)  SprPtr(7)
-        s_ntscOldDmaCycle0[58] = 0x01; // Phi1(59) SprPtr(0)
-        s_ntscOldDmaCycle0[60] = 0x02; // Phi1(61) SprPtr(1)
-        s_ntscOldDmaCycle0[62] = 0x04; // Phi1(63) SprPtr(2)
-        s_ntscOldDmaCycle2[ 1] = 0x08; // Phi1(2)  SprDma1(3)
-        s_ntscOldDmaCycle2[ 3] = 0x10; // Phi1(4)  SprDma1(4)
-        s_ntscOldDmaCycle2[ 5] = 0x20; // Phi1(6)  SprDma1(5)
-        s_ntscOldDmaCycle2[ 7] = 0x40; // Phi1(8)  SprDma1(6)
-        s_ntscOldDmaCycle2[ 9] = 0x80; // Phi1(10) SprDma1(7)
-        s_ntscOldDmaCycle2[59] = 0x01; // Phi1(60) SprDma1(0)
-        s_ntscOldDmaCycle2[61] = 0x02; // Phi1(62) SprDma1(1)
-        s_ntscOldDmaCycle2[63] = 0x04; // Phi1(64) SprDma1(2)
+        var pointer = new byte[cyclesPerLine];
+        var data = new byte[cyclesPerLine];
+        bool slotIsData = cyclesPerLine == Mos6569.NtscCyclesPerLine;
+        foreach (var slot in Mos6569.GetCanonicalSpriteDmaSlots(cyclesPerLine))
+        {
+            int current = slot.FirstCurrentCycle;
+            int pointerCycle = slotIsData ? (current + cyclesPerLine - 1) % cyclesPerLine : current;
+            int dataCycle = slotIsData ? current : (current + 1) % cyclesPerLine;
+            byte mask = (byte)(1 << slot.SpriteNumber);
+            pointer[pointerCycle] = mask;
+            data[dataCycle] = mask;
+        }
+        return (pointer, data);
     }
 
     /// <summary>Test-only: sprite_x_pipe[n] (one-cycle-lagged X, VICE vicii.sprite_x_pipe).</summary>
@@ -367,11 +317,12 @@ internal sealed class PixelSequencer
     /// <summary>
     /// Called at the start of each new raster line (after the renderer has
     /// consumed the previous line's <see cref="LineIndices"/>).
-    /// Clears the line buffers and resets <see cref="Dmli"/> to 0.
+    /// Clears the auxiliary priority buffer and resets <see cref="Dmli"/> to 0.
+    /// 2026-11-27, FR-VIC-007 ac-pal-draw-buffer-line-wrap. Keep the raw
+    /// draw buffer across rollover. VICE overwrites it eight pixels at a time.
     /// </summary>
     internal void BeginLine()
     {
-        Array.Clear(LineIndices,  0, LineIndices.Length);
         Array.Clear(LinePriority, 0, LinePriority.Length);
         Dmli = 0;
         // PLAN-VICEPARITY-001 audit H2: DbufOffset is deliberately NOT reset
@@ -426,48 +377,7 @@ internal sealed class PixelSequencer
 
         // Shift the graphics buffer MSB-first (lines 191-192).
         GbufReg    <<= 1;
-        GbufMcFlop ^= 1;
-
-        // Determine priority and symbolic color (lines 195-197).
-        byte vmode    = (byte)(Vmode11Pipe | Vmode16Pipe);
-        byte pixelPri = (byte)(px & 0x2);
-        byte cc       = Colors[vmode | px];
-
-        // Resolve symbolic color codes to palette indices (lines 200-221).
-        switch (cc)
-        {
-            case ColNone:
-                cc = 0;
-                break;
-            case ColVbufL:
-                cc = (byte)(VbufReg & 0x0F);
-                break;
-            case ColVbufH:
-                cc = (byte)(VbufReg >> 4);
-                break;
-            case ColCbuf:
-                cc = (byte)(CbufReg & 0x0F);
-                break;
-            case ColCbufMc:
-                cc = (byte)(CbufReg & 0x07);
-                break;
-            case ColD02xExt:
-                // ECM: select background register by screen-code bits 7-6.
-                cc = (byte)(_regs[D021 + ((VbufReg >> 6) & 0x03)] & 0x0F);
-                break;
-            default:
-                // V4: leave symbolic codes 0x21-0x2E unresolved in RenderBuffer.
-                // draw_colors8 (DrawColors8) resolves them via Cregs[], allowing
-                // the one-pixel ring delay (6569) and mid-line cregs updates.
-                // vicii-draw-cycle.c draw_graphics lines 200-221: symbolic codes
-                // 0x21-0x2E pass through to render_buffer unchanged; draw_colors8
-                // resolves via cregs[]. Direct resolution via live _regs[] was V3.
-                break;
-        }
-
-        RenderBuffer[i] = cc;
-        PriBuffer[i]    = pixelPri;
-        return pixelPri;
+        return CompleteDrawGraphicsPhase22(ref @i, ref @px);
     }
 
     // ---------------------------------------------------------------
@@ -489,95 +399,32 @@ internal sealed class PixelSequencer
     ///   (= <c>LastReadPhi1</c> from <see cref="Mos6569"/>)</item>
     /// </list>
     /// </summary>
+    /// <remarks>
+    /// 2026-12-16, FR-VIC-002/ac-01 and ac-02. When both glyph inputs are
+    /// empty and the mode stays in standard text, all eight symbols and
+    /// priorities are known. Apply the same XSCROLL latch and final flop.
+    /// </remarks>
     internal void DrawGraphics8(int rasterX, bool visEn, bool vborder, bool idleState, byte gbuf)
     {
-        // --- Pixel 0 ---
-        DrawGraphics(0);
-        // --- Pixel 1 ---
-        DrawGraphics(1);
-        // --- Pixel 2 ---
-        DrawGraphics(2);
-        // --- Pixel 3 ---
-        DrawGraphics(3);
-
-        // After pixel 3, before pixel 4: sample MCM and ECM+BMM edges
-        // (vicii-draw-cycle.c:243-247).
-        Vmode16Pipe = (byte)((_regs[D016] & 0x10) >> 2);
-        if (_vic.ColorLatencyEnabled)
+        int modeInCycle = Vmode11Pipe | Vmode16Pipe | Vmode16Pipe2;
+        modeInCycle |= (_regs[D011] & 0x60) | (_regs[D016] & 0x10);
+        if (modeInCycle == 0 && (GbufReg | GbufPipe1Reg) == 0 && XscrollPipe < 8)
         {
-            // 6569: rising edge - OR in ECM/BMM bits (color_latency=1).
-            Vmode11Pipe |= (byte)((_regs[D011] & 0x60) >> 2);
-        }
-
-        // --- Pixel 4 ---
-        DrawGraphics(4);
-        // --- Pixel 5 ---
-        DrawGraphics(5);
-
-        // After pixel 5, before pixel 6: falling edge for color-latency chips
-        // (vicii-draw-cycle.c:252-255).
-        if (_vic.ColorLatencyEnabled)
-        {
-            Vmode11Pipe &= (byte)((_regs[D011] & 0x60) >> 2);
-        }
-
-        // --- Pixel 6 ---
-        DrawGraphics(6);
-
-        // After pixel 6, before pixel 7: Vmode16Pipe2 transition (lines 258-261).
-        if (Vmode16Pipe != 0 && Vmode16Pipe2 == 0)
-            GbufMcFlop = 0;
-        Vmode16Pipe2 = Vmode16Pipe;
-
-        // --- Pixel 7 ---
-        DrawGraphics(7);
-
-        // Without color latency (8565/8562): update Vmode11Pipe from live register
-        // (vicii-draw-cycle.c:264-266).
-        if (!_vic.ColorLatencyEnabled)
-        {
-            Vmode11Pipe = (byte)((_regs[D011] & 0x60) >> 2);
-        }
-
-        // Advance the 2-stage pipeline: pipe1 <- pipe0 (lines 269-271).
-        VbufPipe1Reg = VbufPipe0Reg;
-        CbufPipe1Reg = CbufPipe0Reg;
-        GbufPipe1Reg = GbufPipe0Reg;
-
-        // Load pipe0 from this cycle's data (lines 274-294).
-        // FR-VIC-DRAW-GFX AC-15: gbuf is forced 0 outside the visible area.
-        if (visEn && !vborder)
-        {
-            GbufPipe0Reg = gbuf;
-            // FR-VIC-XSCROLL AC-01: xscroll_pipe sampled each display cycle.
-            XscrollPipe = (byte)(_regs[D016] & 0x07);
+            VbufReg = VbufPipe1Reg;
+            CbufReg = CbufPipe1Reg;
+            GbufPixelReg = 0;
+            GbufMcFlop = (byte)(1 ^ (XscrollPipe & 1));
+            RenderBuffer.AsSpan().Fill(D021);
+            PriBuffer.AsSpan().Clear();
         }
         else
         {
-            GbufPipe0Reg = 0;
+            DrawGraphics(0);
+            DrawGraphics(1);
+            ApplyDrawGraphics8Phase15();
         }
 
-        if (visEn && !vborder)
-        {
-            if (!idleState)
-            {
-                // FR-VIC-DRAW-GFX AC-15: advance dmli and latch vbuf/cbuf from display matrix.
-                VbufPipe0Reg = (Dmli < 40) ? _vbuf[Dmli] : (byte)0;
-                CbufPipe0Reg = (Dmli < 40) ? _cbuf[Dmli] : (byte)0;
-                if (Dmli < 40) Dmli++;
-            }
-            else
-            {
-                // Idle state: vbuf/cbuf pipe0 forced to 0.
-                VbufPipe0Reg = 0;
-                CbufPipe0Reg = 0;
-            }
-        }
-        else
-        {
-            // Outside visible area: reset dmli to 0 (lines 293-294).
-            Dmli = 0;
-        }
+        ApplyDrawGraphics8Phase40(ref @gbuf, ref @idleState, ref @vborder, ref @visEn);
 
         // Write priority flags to the line buffer (520 bytes, audit L1).
         // FR-VIC-DRAW-GFX AC-01: 8 pixels per cycle, indexed by RasterX*8+i.
@@ -600,12 +447,14 @@ internal sealed class PixelSequencer
     // ---------------------------------------------------------------
 
     /// <summary>
-    /// Immediate colour-register update path used by the monitor and by
-    /// <see cref="Mos6569.Write"/> for $D020-$D02E.
+    /// Immediate color-lookup update corresponding to the VICE monitor's
+    /// non-side-effecting poke for $D020-$D02E.
     /// Maps to <c>vicii_monitor_colreg_store</c> (vicii-draw-cycle.c:120-125):
     /// updates <see cref="Cregs"/>[reg] immediately and records the pending
     /// <see cref="LastColorReg"/>/<see cref="LastColorValue"/> pair so the
     /// CPU-write pipeline path remains consistent.
+    /// 2026-11-27, FR-VIC-007 ac-pal-guest-color-store-draw-stage. The timed
+    /// guest store queues the change instead of taking this monitor path.
     /// </summary>
     internal void MonitorColorStore(byte reg, byte value)
     {
@@ -640,11 +489,15 @@ internal sealed class PixelSequencer
     /// lookup for 8565 (<c>color_latency=0</c>), and writes resolved palette
     /// indices into <see cref="LineIndices"/>.
     /// <para>
-    /// Also applies any pending colour-register write from
-    /// <c>Mos6569.VicLastColorRegWrite</c> at cycle start
-    /// (vicii-draw-cycle.c:636-638), then calls <c>update_cregs</c> to
-    /// transfer the chip-level pending into the local pipeline
-    /// (vicii-draw-cycle.c:585-590).
+    /// 2026-11-27, FR-VIC-007 ac-pal-guest-color-store-draw-stage.
+    /// Applies the previous draw stage before color resolution, then
+    /// transfers the current chip-level pending write for the following draw
+    /// (vicii-draw-cycle.c:585-590 and 635-663).
+    /// </para>
+    /// <para>
+    /// 2026-12-15, FR-VIC-007 ac-pal-guest-color-store-draw-stage and
+    /// ac-pal-draw-buffer-line-wrap. Resolve the 8565 symbols directly into the line,
+    /// then advance that buffer in one copy. The 6569 carries a resolved pixel zero.
     /// </para>
     /// </summary>
     internal void DrawColors8()
@@ -654,15 +507,6 @@ internal sealed class PixelSequencer
         // (audit L1: the 65-cycle NTSC line writes offsets up to 504..511).
         if (offs > 520 - 8) return;
 
-        // Apply chip-level pending colour-register write to Cregs immediately
-        // so the current pixel loop uses the updated value (vicii-draw-cycle.c
-        // combined update_cregs + apply step; managed collapses the two VICE
-        // cycles into one for AC-03 compatibility without changing frame output:
-        // pixel 0 of the 6569 path still uses the previous ring-buffer value).
-        if (_vic.VicLastColorRegWrite != 0xFF)
-        {
-            Cregs[_vic.VicLastColorRegWrite] = _vic.VicLastColorValueWrite;
-        }
         // Apply local LastColorReg (transferred from chip pending in the
         // PREVIOUS cycle's update_cregs; vicii-draw-cycle.c:636-638).
         if (LastColorReg != 0xFF)
@@ -672,35 +516,25 @@ internal sealed class PixelSequencer
 
         if (_vic.ColorLatencyEnabled)
         {
-            // draw_colors_6569 (vicii-draw-cycle.c:592-604): one-pixel ring delay.
-            // lookup_index=(i+1)&7 resolves NEXT pixel's code; outputs CURRENT
-            // pixel's previously-resolved ring value; loads render_buffer[i].
+            // draw_colors_6569 resolves the next ring entry before emitting this pixel.
             for (int i = 0; i < 8; i++)
             {
                 int lookupIndex = (i + 1) & 7;
                 PixelBuffer[lookupIndex] = Cregs[PixelBuffer[lookupIndex]];
-                LineIndices[offs + i]    = PixelBuffer[i];
-                PixelBuffer[i]           = RenderBuffer[i];
+                LineIndices[offs + i] = PixelBuffer[i];
+                PixelBuffer[i] = RenderBuffer[i];
             }
         }
         else
         {
-            // draw_colors_8565 (vicii-draw-cycle.c:606-624): no ring delay.
-            // lookup_index=i; grey-dot at pixel 0 when pixel_buffer[0]==last_color_reg;
-            // resolve immediately and output.
-            for (int i = 0; i < 8; i++)
-            {
-                if (i == 0 && PixelBuffer[0] == LastColorReg)
-                {
-                    PixelBuffer[0] = 0x0F; // grey-dot (vicii-draw-cycle.c:614-615)
-                }
-                else
-                {
-                    PixelBuffer[i] = Cregs[PixelBuffer[i]];
-                }
-                LineIndices[offs + i] = PixelBuffer[i];
-                PixelBuffer[i]        = RenderBuffer[i];
-            }
+            // draw_colors_8565 resolves the current symbol, with a grey dot
+            // when the first pixel uses the register written in this draw.
+            Span<byte> output = LineIndices.AsSpan(offs, 8);
+            byte first = PixelBuffer[0];
+            output[0] = first == LastColorReg ? (byte)0x0F : Cregs[first];
+            for (int i = 1; i < output.Length; i++)
+                output[i] = Cregs[PixelBuffer[i]];
+            RenderBuffer.AsSpan().CopyTo(PixelBuffer);
         }
 
         DbufOffset += 8;
@@ -769,41 +603,7 @@ internal sealed class PixelSequencer
 
             if (_sbufReg[s] != 0 || _sbufPixelReg[s] != 0)
             {
-                if ((_spriteHaltBits & m) == 0)
-                {
-                    if ((_sbufExpxFlops & m) != 0)
-                    {
-                        if ((_spriteMcBits & m) != 0)
-                        {
-                            // MC sprite: fetch 2-bit pair when mc_flop is set.
-                            if ((_sbufMcFlops & m) != 0)
-                                _sbufPixelReg[s] = (int)((_sbufReg[s] >> 22) & 0x03);
-                            _sbufMcFlops ^= m;  // toggle MC clock every expx pixel
-                        }
-                        else
-                        {
-                            // Hires sprite: fetch 1 bit, shift to 0 or 2.
-                            _sbufPixelReg[s] = (int)(((_sbufReg[s] >> 23) & 0x01) << 1);
-                        }
-                    }
-
-                    // Shift sbuf only when expx_flop is set (VICE vicii-draw-cycle.c:377-379).
-                    if ((_sbufExpxFlops & m) != 0)
-                        _sbufReg[s] <<= 1;
-
-                    // Update expx_flop: toggle for expanded, set for non-expanded.
-                    if ((_spriteExpxBits & m) != 0)
-                        _sbufExpxFlops ^= m;
-                    else
-                        _sbufExpxFlops |= m;
-                }
-
-                // Accumulate collision if this sprite has a non-transparent pixel.
-                if (_sbufPixelReg[s] != 0)
-                {
-                    activeSpriteNum = s;
-                    collisionMask  |= m;
-                }
+                ApplyDrawSpritePixelPhase21(ref @activeSpriteNum, ref @collisionMask, ref @m, ref @s);
             }
             else
             {
@@ -889,8 +689,10 @@ internal sealed class PixelSequencer
     ///
     /// Writes SpriteSsCollisionThisCycle and SpriteSbCollisionThisCycle for Mos6569
     /// first-appearance IRQ gate (vicii-cycle.c:427-433).
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. When native
+    /// reset retains a draw word, take the X position and sprite selectors from that word.
     /// </summary>
-    internal void DrawSprites8(int flagsRasterX, byte spriteDisplayBits)
+    internal void DrawSprites8(int flagsRasterX, byte spriteDisplayBits, uint resetDrawCycleFlags = 0)
     {
         // xpos: cycle_get_xpos(cycle_flags) (vicii-chip-model.h:164-167)
         // returns the piped cycle's merged xpos, which the table build stores
@@ -915,75 +717,32 @@ internal sealed class PixelSequencer
         // piped cycle (vicii-draw-cycle.c:481-486 reading the passed flags);
         // audit M11: per-model tables matching the cycle_tab layouts.
         byte[] dma0Table = cyclesPerLine == Mos6569.NtscCyclesPerLine
-            ? s_ntscDmaCycle0
-            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDmaCycle0 : s_palDmaCycle0;
+            ? s_ntscDma.Pointer
+            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDma.Pointer : s_palDma.Pointer;
         byte[] dma2Table = cyclesPerLine == Mos6569.NtscCyclesPerLine
-            ? s_ntscDmaCycle2
-            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDmaCycle2 : s_palDmaCycle2;
+            ? s_ntscDma.Data
+            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDma.Data : s_palDma.Data;
         byte dmaCycle0 = (uint)flagsRasterX < (uint)dma0Table.Length ? dma0Table[flagsRasterX] : (byte)0;
         byte dmaCycle2 = (uint)flagsRasterX < (uint)dma2Table.Length ? dma2Table[flagsRasterX] : (byte)0;
+        if (resetDrawCycleFlags != 0)
+        {
+            // viciisc/vicii-chip-model.h defines these fields, read together by draw_sprites8.
+            const uint spriteCheckMask = 0x0E000000;
+            const uint checkSpriteDisplay = 0x04000000;
+            const uint phi1TypeMask = 0x00000E00;
+            const uint spritePointer = 0x00000600;
+            const uint spriteDma1 = 0x00000800;
+            xpos = (int)((resetDrawCycleFlags >> 16) & 0x3F) << 3;
+            sprEn = (resetDrawCycleFlags & spriteCheckMask) == checkSpriteDisplay;
+            var spriteBit = (byte)(1 << (int)((resetDrawCycleFlags >> 12) & 7));
+            uint phi1Type = resetDrawCycleFlags & phi1TypeMask;
+            dmaCycle0 = phi1Type == spritePointer ? spriteBit : (byte)0;
+            dmaCycle2 = phi1Type == spriteDma1 ? spriteBit : (byte)0;
+        }
 
         // get_trigger_candidates: coarse xpos window check (VICE vicii-draw-cycle.c:304-316).
         byte candidateBits = 0;
-        for (int s = 0; s < 8; s++)
-        {
-            if ((xpos & 0x1F8) == (_spriteXPipe[s] & 0x1F8))
-                candidateBits |= (byte)(1 << s);
-        }
-
-        SpriteSsCollisionThisCycle = 0;
-        SpriteSbCollisionThisCycle = 0;
-
-        // pixel 0
-        TriggerSprites(xpos + 0, candidateBits);
-        DrawSpritePixel(0);
-
-        // pixel 1
-        TriggerSprites(xpos + 1, candidateBits);
-        DrawSpritePixel(1);
-
-        // pixel 2: deactivate sprite under SprDma1 reload
-        _spriteActiveBits &= (byte)~dmaCycle2;
-        TriggerSprites(xpos + 2, candidateBits);
-        DrawSpritePixel(2);
-
-        // pixel 3: halt sprite under SprPtr
-        _spriteHaltBits |= dmaCycle0;
-        TriggerSprites(xpos + 3, candidateBits);
-        DrawSpritePixel(3);
-
-        // pixel 4: copy pending display bits when ChkSprDisp; reload sbuf from sprite data
-        if (sprEn)
-            _spritePendingBits = spriteDisplayBits;
-        if (dmaCycle2 != 0)
-        {
-            int sn = BitOperations.TrailingZeroCount((uint)dmaCycle2);
-            // VICE update_sprite_data (vicii-draw-cycle.c:451-457) gates on sprite_dma.
-            // Without the guard, the DMA2 table fires for sprite N at every cycle 58
-            // (even on lines where DMA is inactive), causing spurious fallback Mc increments.
-            if (_vic.IsSpriteDmaActive(sn))
-                _sbufReg[sn] = _vic.GetSpriteDataForRender(sn);
-        }
-        TriggerSprites(xpos + 4, candidateBits);
-        DrawSpritePixel(4);
-
-        // pixel 5
-        TriggerSprites(xpos + 5, candidateBits);
-        DrawSpritePixel(5);
-
-        // pixel 6: update MC bits (8565 path); latch pri_bits and expx_bits
-        if (!_vic.ColorLatencyEnabled)
-            UpdateSpriteMcBits8565();
-        _spritePriBits  = _regs[0x1B];
-        _spriteExpxBits = _regs[0x1D];
-        TriggerSprites(xpos + 6, candidateBits);
-        DrawSpritePixel(6);
-
-        // pixel 7: update MC bits (6569 path); release halt after SprDma1
-        if (_vic.ColorLatencyEnabled)
-            UpdateSpriteMcBits6569();
-        _spriteHaltBits &= (byte)~dmaCycle2;
-        TriggerSprites(xpos + 7, candidateBits);
+        ApplyDrawSprites8Phase34(ref @candidateBits, ref @dmaCycle0, ref @dmaCycle2, ref @sprEn, ref @spriteDisplayBits, ref @xpos);
         DrawSpritePixel(7);
 
         // update_sprite_xpos: latch x_pipe from live sprite X registers (vicii-draw-cycle.c:459-465).
@@ -1144,9 +903,6 @@ internal sealed class PixelSequencer
         state.PixelBuffer.AsSpan().CopyTo(PixelBuffer);
         state.RenderBuffer.AsSpan().CopyTo(RenderBuffer);
         state.PriBuffer.AsSpan().CopyTo(PriBuffer);
-        state.SpriteXPipe.AsSpan().CopyTo(_spriteXPipe);
-        state.SbufReg.AsSpan().CopyTo(_sbufReg);
-        state.SbufPixelReg.AsSpan().CopyTo(_sbufPixelReg);
         DbufOffset = state.DbufOffset;
         BorderState = state.BorderState;
         GbufPipe0Reg = state.GbufPipe0Reg;
@@ -1167,6 +923,15 @@ internal sealed class PixelSequencer
         Dmli = state.Dmli;
         LastColorReg = state.LastColorReg;
         LastColorValue = state.LastColorValue;
+        InjectSpriteDraw(state);
+    }
+
+    /// <summary>2026-11-27, ac-c64-native-vic-sprite-continuation. Restore the saved sprite part of the draw pipeline.</summary>
+    internal void InjectSpriteDraw(DrawReplay state)
+    {
+        state.SpriteXPipe.AsSpan().CopyTo(_spriteXPipe);
+        state.SbufReg.AsSpan().CopyTo(_sbufReg);
+        state.SbufPixelReg.AsSpan().CopyTo(_sbufPixelReg);
         _sbufMcFlops = state.SbufMcFlops;
         _sbufExpxFlops = state.SbufExpxFlops;
         _spriteActiveBits = state.SpriteActiveBits;
@@ -1175,5 +940,277 @@ internal sealed class PixelSequencer
         _spritePriBits = state.SpritePriBits;
         _spriteExpxBits = state.SpriteExpxBits;
         _spriteMcBits = state.SpriteMcBits;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered DrawGraphics8 operations and their original early-return boundary.</summary>
+    private void ApplyDrawGraphics8Phase15()
+    {
+        DrawGraphics(2);
+        // --- Pixel 3 ---
+        DrawGraphics(3);
+
+        // After pixel 3, before pixel 4: sample MCM and ECM+BMM edges
+        // (vicii-draw-cycle.c:243-247).
+        Vmode16Pipe = (byte)((_regs[D016] & 0x10) >> 2);
+        if (_vic.ColorLatencyEnabled)
+        {
+            // 6569: rising edge - OR in ECM/BMM bits (color_latency=1).
+            Vmode11Pipe |= (byte)((_regs[D011] & 0x60) >> 2);
+        }
+
+        // --- Pixel 4 ---
+        DrawGraphics(4);
+        // --- Pixel 5 ---
+        DrawGraphics(5);
+
+        // After pixel 5, before pixel 6: falling edge for color-latency chips
+        // (vicii-draw-cycle.c:252-255).
+        if (_vic.ColorLatencyEnabled)
+        {
+            Vmode11Pipe &= (byte)((_regs[D011] & 0x60) >> 2);
+        }
+
+        // --- Pixel 6 ---
+        DrawGraphics(6);
+
+        // After pixel 6, before pixel 7: Vmode16Pipe2 transition (lines 258-261).
+        if (Vmode16Pipe != 0 && Vmode16Pipe2 == 0)
+            GbufMcFlop = 0;
+        Vmode16Pipe2 = Vmode16Pipe;
+
+        // --- Pixel 7 ---
+        DrawGraphics(7);
+
+        // Without color latency (8565/8562): update Vmode11Pipe from live register
+        // (vicii-draw-cycle.c:264-266).
+        if (!_vic.ColorLatencyEnabled)
+        {
+            Vmode11Pipe = (byte)((_regs[D011] & 0x60) >> 2);
+        }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered DrawSprites8 operations and their original early-return boundary.</summary>
+    private void ApplyDrawSprites8Phase16(ref byte @candidateBits, ref byte @dmaCycle0, ref byte @dmaCycle2, ref bool @sprEn, ref byte @spriteDisplayBits, ref int @xpos)
+    {
+        DrawSpritePixel(1);
+
+        // pixel 2: deactivate sprite under SprDma1 reload
+        _spriteActiveBits &= (byte)~dmaCycle2;
+        TriggerSprites(xpos + 2, candidateBits);
+        DrawSpritePixel(2);
+
+        // pixel 3: halt sprite under SprPtr
+        _spriteHaltBits |= dmaCycle0;
+        TriggerSprites(xpos + 3, candidateBits);
+        DrawSpritePixel(3);
+
+        // pixel 4: copy pending display bits when ChkSprDisp; reload sbuf from sprite data
+        if (sprEn)
+            _spritePendingBits = spriteDisplayBits;
+        if (dmaCycle2 != 0)
+        {
+            int sn = BitOperations.TrailingZeroCount((uint)dmaCycle2);
+            // 2026-11-27, ac-c64-native-vic-sprite-continuation. VICE copies the
+            // fetched data even for an inactive sprite. The standalone memory
+            // fallback only supplies data for active DMA.
+            if (_vic.CompletePhi2Memory is not null || _vic.IsSpriteDmaActive(sn))
+                _sbufReg[sn] = _vic.GetSpriteDataForRender(sn);
+        }
+        TriggerSprites(xpos + 4, candidateBits);
+        DrawSpritePixel(4);
+
+        // pixel 5
+        TriggerSprites(xpos + 5, candidateBits);
+        DrawSpritePixel(5);
+
+        // pixel 6: update MC bits (8565 path); latch pri_bits and expx_bits
+        if (!_vic.ColorLatencyEnabled)
+            UpdateSpriteMcBits8565();
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered DrawSpritePixel operations and their original early-return boundary.</summary>
+    private void ApplyDrawSpritePixelPhase21(ref int @activeSpriteNum, ref byte @collisionMask, ref byte @m, ref int @s)
+    {
+        if ((_spriteHaltBits & m) == 0)
+                {
+                    if ((_sbufExpxFlops & m) != 0)
+                    {
+                        if ((_spriteMcBits & m) != 0)
+                        {
+                            // MC sprite: fetch 2-bit pair when mc_flop is set.
+                            if ((_sbufMcFlops & m) != 0)
+                                _sbufPixelReg[s] = (int)((_sbufReg[s] >> 22) & 0x03);
+                            _sbufMcFlops ^= m;  // toggle MC clock every expx pixel
+                        }
+                        else
+                        {
+                            // Hires sprite: fetch 1 bit, shift to 0 or 2.
+                            _sbufPixelReg[s] = (int)(((_sbufReg[s] >> 23) & 0x01) << 1);
+                        }
+                    }
+
+                    // Shift sbuf only when expx_flop is set (VICE vicii-draw-cycle.c:377-379).
+                    if ((_sbufExpxFlops & m) != 0)
+                        _sbufReg[s] <<= 1;
+
+                    // Update expx_flop: toggle for expanded, set for non-expanded.
+                    if ((_spriteExpxBits & m) != 0)
+                        _sbufExpxFlops ^= m;
+                    else
+                        _sbufExpxFlops |= m;
+                }
+
+                // Accumulate collision if this sprite has a non-transparent pixel.
+                if (_sbufPixelReg[s] != 0)
+                {
+                    activeSpriteNum = s;
+                    collisionMask  |= m;
+                }
+    }
+
+
+    /// <summary>Write the pixel priority and the color code used by the palette pipeline.</summary>
+    /// <remarks>
+    /// 2026-12-12, FR-VIC-010: preserve the ordered DrawGraphics operations and their original early-return boundary.
+    /// 2026-12-15, FR-VIC-002/ac-ecm-background-color-lookup: preserve the selected ECM register code
+    /// so its lookup follows the model's color timing, as in VICE vicii-draw-cycle.c.
+    /// </remarks>
+    private byte CompleteDrawGraphicsPhase22(ref int @i, ref byte @px)
+    {
+        GbufMcFlop ^= 1;
+
+        // Determine priority and symbolic color (lines 195-197).
+        byte vmode    = (byte)(Vmode11Pipe | Vmode16Pipe);
+        byte pixelPri = (byte)(px & 0x2);
+        byte cc       = Colors[vmode | px];
+
+        // Expand indirect color selectors (vicii-draw-cycle.c:200-221).
+        switch (cc)
+        {
+            case ColNone:
+                cc = 0;
+                break;
+            case ColVbufL:
+                cc = (byte)(VbufReg & 0x0F);
+                break;
+            case ColVbufH:
+                cc = (byte)(VbufReg >> 4);
+                break;
+            case ColCbuf:
+                cc = (byte)(CbufReg & 0x0F);
+                break;
+            case ColCbufMc:
+                cc = (byte)(CbufReg & 0x07);
+                break;
+            case ColD02xExt:
+                cc = (byte)(D021 + (VbufReg >> 6));
+                break;
+            default:
+                // V4: leave symbolic codes 0x21-0x2E unresolved in RenderBuffer.
+                // draw_colors8 (DrawColors8) resolves them via Cregs[], allowing
+                // the one-pixel ring delay (6569) and mid-line cregs updates.
+                // vicii-draw-cycle.c draw_graphics lines 200-221: symbolic codes
+                // 0x21-0x2E pass through to render_buffer unchanged; draw_colors8
+                // resolves via cregs[]. Direct resolution via live _regs[] was V3.
+                break;
+        }
+
+        RenderBuffer[i] = cc;
+        PriBuffer[i]    = pixelPri;
+        return pixelPri;
+    }
+
+
+    /// <summary>
+    /// 2026-12-12, FR-VIC-010: preserve the ordered sprite draw and collision operations.
+    /// 2026-12-16, FR-VIC-010/ac-04 and ac-06: compare positions for sprites that
+    /// can be pending before or after the current cycle's pixel-four display latch.
+    /// </summary>
+    private void ApplyDrawSprites8Phase34(ref byte @candidateBits, ref byte @dmaCycle0, ref byte @dmaCycle2, ref bool @sprEn, ref byte @spriteDisplayBits, ref int @xpos)
+    {
+        uint possible = _spritePendingBits;
+        if (sprEn)
+            possible |= spriteDisplayBits;
+
+        int coarseX = xpos & 0x1F8;
+        while (possible != 0)
+        {
+            int sprite = BitOperations.TrailingZeroCount(possible);
+            if (coarseX == (_spriteXPipe[sprite] & 0x1F8))
+                candidateBits |= (byte)(1 << sprite);
+            possible &= possible - 1;
+        }
+
+        SpriteSsCollisionThisCycle = 0;
+        SpriteSbCollisionThisCycle = 0;
+
+        // pixel 0
+        TriggerSprites(xpos + 0, candidateBits);
+        DrawSpritePixel(0);
+
+        // pixel 1
+        TriggerSprites(xpos + 1, candidateBits);
+        ApplyDrawSprites8Phase16(ref @candidateBits, ref @dmaCycle0, ref @dmaCycle2, ref @sprEn, ref @spriteDisplayBits, ref @xpos);
+        _spritePriBits  = _regs[0x1B];
+        _spriteExpxBits = _regs[0x1D];
+        TriggerSprites(xpos + 6, candidateBits);
+        DrawSpritePixel(6);
+
+        // pixel 7: update MC bits (6569 path); release halt after SprDma1
+        if (_vic.ColorLatencyEnabled)
+            UpdateSpriteMcBits6569();
+        _spriteHaltBits &= (byte)~dmaCycle2;
+        TriggerSprites(xpos + 7, candidateBits);
+    }
+
+
+    /// <summary>
+    /// 2026-12-12, FR-VIC-010: preserve the ordered graphics input advance.
+    /// 2026-12-16, FR-VIC-002/ac-01 and ac-02: advance after either pixel draw path.
+    /// </summary>
+    private void ApplyDrawGraphics8Phase40(ref byte @gbuf, ref bool @idleState, ref bool @vborder, ref bool @visEn)
+    {
+        // Advance the 2-stage pipeline: pipe1 <- pipe0 (lines 269-271).
+        VbufPipe1Reg = VbufPipe0Reg;
+        CbufPipe1Reg = CbufPipe0Reg;
+        GbufPipe1Reg = GbufPipe0Reg;
+
+        // Load pipe0 from this cycle's data (lines 274-294).
+        // FR-VIC-DRAW-GFX AC-15: gbuf is forced 0 outside the visible area.
+        if (visEn && !vborder)
+        {
+            GbufPipe0Reg = gbuf;
+            // FR-VIC-XSCROLL AC-01: xscroll_pipe sampled each display cycle.
+            XscrollPipe = (byte)(_regs[D016] & 0x07);
+        }
+        else
+        {
+            GbufPipe0Reg = 0;
+        }
+
+        if (visEn && !vborder)
+        {
+            if (!idleState)
+            {
+                // FR-VIC-DRAW-GFX AC-15: advance dmli and latch vbuf/cbuf from display matrix.
+                VbufPipe0Reg = (Dmli < 40) ? _vbuf[Dmli] : (byte)0;
+                CbufPipe0Reg = (Dmli < 40) ? _cbuf[Dmli] : (byte)0;
+                if (Dmli < 40) Dmli++;
+            }
+            else
+            {
+                // Idle state: vbuf/cbuf pipe0 forced to 0.
+                VbufPipe0Reg = 0;
+                CbufPipe0Reg = 0;
+            }
+        }
+        else
+        {
+            // Outside visible area: reset dmli to 0 (lines 293-294).
+            Dmli = 0;
+        }
     }
 }

@@ -71,6 +71,7 @@ using ViceSharp.Protocol;
 /// added without changing the constructor shape.
 /// </para>
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-SYSBTN-004/ac-01. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class AppCommandDispatcher
 {
     /// <summary>
@@ -202,6 +203,19 @@ public sealed class AppCommandDispatcher
                 // Local-only: no host or settings call - the caller flips its config.
                 return AppCommandDispatchResult.SwapPorts;
 
+            default:
+                DispatchUiCommand(command);
+                break;
+        }
+
+        return AppCommandDispatchResult.None;
+    }
+
+    /// <summary>Routes callbacks and neutral intents without a host interaction.</summary>
+    private void DispatchUiCommand(AppCommand command)
+    {
+        switch (command)
+        {
             case AppCommand.RequestExit:
                 _onExit();
                 break;
@@ -249,7 +263,6 @@ public sealed class AppCommandDispatcher
                 break;
         }
 
-        return AppCommandDispatchResult.None;
     }
 
     private async ValueTask QuickSaveAsync(string sessionId, CancellationToken cancellationToken)

@@ -17,13 +17,14 @@ namespace ViceSharp.Avalonia.Views;
 public partial class FlashCartBuilderView : UserControl
 {
     /// <summary>Initializes the picker and its host-composed builder.</summary>
+    /// <remarks>2026-12-12: FR-FLASHCART-001/desktop-entry. Initialize the existing builder and retain ordinal profile selection and fallback order.</remarks>
     public FlashCartBuilderView()
     {
         InitializeComponent();
         DataContext ??= FlashCartBuilderComposition.Create();
         if (this.FindControl<ComboBox>("ProfileBox") is { } box && ViewModel is not null)
         {
-            box.SelectedItem = ViewModel.Profiles.FirstOrDefault(p => p.Id == ViewModel.SelectedProfileId)
+            box.SelectedItem = ViewModel.Profiles.FirstOrDefault(p => string.Equals(p.Id, ViewModel.SelectedProfileId, StringComparison.Ordinal))
                 ?? ViewModel.Profiles.FirstOrDefault();
         }
     }
@@ -42,6 +43,10 @@ public partial class FlashCartBuilderView : UserControl
             ViewModel.SelectedProfileId = profile.Id;
     }
 
+    /// <summary>Keep picker, stream acquisition, copy, import and disposal on the original captured UI context.</summary>
+    /// <param name="sender">The original UI event source.</param>
+    /// <param name="e">The original event arguments.</param>
+    /// <remarks>2026-12-12: FR-FLASHCART-001/portable-bank-builder. Keep picker, stream acquisition, copy, import and disposal on the original captured UI context.</remarks>
     private async void OnImport(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is null || TopLevel.GetTopLevel(this) is not { } top)
@@ -55,20 +60,27 @@ public partial class FlashCartBuilderView : UserControl
             [
                 new FilePickerFileType("Cart data") { Patterns = ["*.prg", "*.bin", "*.rom", "*.*"] },
             ],
-        });
+        }).ConfigureAwait(true);
         if (files.Count == 0)
             return;
+        var stream = await files[0].OpenReadAsync().ConfigureAwait(true);
+        await using (stream.ConfigureAwait(true))
+        {
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms).ConfigureAwait(true);
+            ViewModel.ImportBank(ms.ToArray(), files[0].Name);
 
-        await using var stream = await files[0].OpenReadAsync();
-        using var ms = new MemoryStream();
-        await stream.CopyToAsync(ms);
-        ViewModel.ImportBank(ms.ToArray(), files[0].Name);
+        }
     }
 
     private void OnClearBank(object? sender, RoutedEventArgs e) => ViewModel?.ClearSelectedBank();
 
     private void OnClearAll(object? sender, RoutedEventArgs e) => ViewModel?.ClearAllBanks();
 
+    /// <summary>Keep picker, local/storage save and disposal on the original UI context and retain catch behavior.</summary>
+    /// <param name="sender">The original UI event source.</param>
+    /// <param name="e">The original event arguments.</param>
+    /// <remarks>2026-12-12: FR-FLASHCART-001/portable-bank-builder. Keep picker, local/storage save and disposal on the original UI context and retain catch behavior.</remarks>
     private async void OnSave(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is null || TopLevel.GetTopLevel(this) is not { } top)
@@ -82,7 +94,7 @@ public partial class FlashCartBuilderView : UserControl
             [
                 new FilePickerFileType("Binary cart image") { Patterns = ["*.bin"] },
             ],
-        });
+        }).ConfigureAwait(true);
         if (file is null)
             return;
 
@@ -92,13 +104,17 @@ public partial class FlashCartBuilderView : UserControl
             // Prefer write through storage API when path is not local.
             if (file.TryGetLocalPath() is { } local)
             {
-                await ViewModel.SaveAsync(local);
+                await ViewModel.SaveAsync(local).ConfigureAwait(true);
             }
             else
             {
                 var bytes = ViewModel.Build();
-                await using var stream = await file.OpenWriteAsync();
-                await stream.WriteAsync(bytes);
+                var stream = await file.OpenWriteAsync().ConfigureAwait(true);
+                await using (stream.ConfigureAwait(true))
+                {
+                    await stream.WriteAsync(bytes).ConfigureAwait(true);
+
+                }
             }
         }
         catch (Exception ex)

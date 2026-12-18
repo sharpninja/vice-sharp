@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 2026-12-13: FR-ROMM-AVUI-001/ac-01 and FR-ROMM-LAUNCH-001/ac-5, ac-06 retain actual desktop/filesystem bindings in a separate integration assembly. Shared unattributed scenarios are source links; there is no test-assembly reference. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ViceSharp.Avalonia\ViceSharp.Avalonia.csproj" />
+    <ProjectReference Include="..\..\src\ViceSharp.Xbox\ViceSharp.Xbox.csproj" />
+    <ProjectReference Include="..\..\src\ViceSharp.Library.ViewModels\ViceSharp.Library.ViewModels.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../ViceSharp.Heads.Tests/Contracts/*.cs" Link="Contracts/%(Filename)%(Extension)" />
+    <Compile Include="../ViceSharp.Heads.Tests/DesktopContractApp.cs" Link="DesktopContractApp.cs" />
+  </ItemGroup>
+</Project>

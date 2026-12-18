@@ -14,6 +14,7 @@ using Xunit;
 /// instruction-completed + bus memory-write events) feeds the session's
 /// <see cref="TickHistoryRecorder"/> as the emulation pump advances a running session.
 /// </summary>
+/// <remarks>2026-12-12: FR-TICKHIST-001; TEST-TICKHIST-001; TR-TICKHIST-CAPTURE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class TickHistoryCaptureTests
 {
     /// <summary>
@@ -207,6 +208,9 @@ public sealed class TickHistoryCaptureTests
         Assert.Equal(RpcStatusCode.InvalidArgument, response.Status.Code);
     }
 
+    /// <summary>Runs the existing CreateRunningSessionAsync contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-TICKHIST-001; TEST-TICKHIST-001; TEST-TICKHIST-002; TR-TICKHIST-CAPTURE-001; TR-TICKHIST-PERF-001; TR-TICKHIST-RPC-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static async Task<(EmulatorRuntimeRegistry Registry, string SessionId)> CreateRunningSessionAsync()
     {
         var registry = new EmulatorRuntimeRegistry();
@@ -218,10 +222,10 @@ public sealed class TickHistoryCaptureTests
 
         var created = await emulatorHost.CreateSessionAsync(
             new CreateEmulatorSessionRequest(),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
         await emulatorHost.ResumeAsync(
             new SessionRequest(created.SessionId),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         return (registry, created.SessionId);
     }

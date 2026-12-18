@@ -75,9 +75,9 @@ public sealed class CiaFlagPinTests
     /// Use case: With IMR bit 4 enabled (write $90 to $DC0D: bit 7 = set
     /// mode, bit 4 = FLG enable), a FLAG transition must assert the IRQ
     /// output line.
-    /// Acceptance: After enabling FLG and calling TriggerFlagPin, the
-    /// IRQ line reports IsAsserted = true and reading the ICR returns
-    /// the IR master bit ($80) plus the FLG bit ($10) = $90.
+    /// Acceptance: The external edge latches $10 on its own gate. IRQ
+    /// appears two gates later and the ICR read returns $90.
+    /// 2026-11-24, FR-CIA-007 ac-02/ac-04/ac-06. Pinned c64 gate 100 FLG stimulus.
     /// </summary>
     [Fact]
     public void FlagIrq_AssertsWhenIcrBit4Enabled()
@@ -85,8 +85,13 @@ public sealed class CiaFlagPinTests
         var (cia, irq) = BuildCiaWithIrq();
 
         cia.Write(0xDC0D, 0x90);
+        cia.Tick();
 
         cia.TriggerFlagPin();
+        cia.Peek(0xDC0D).Should().Be(0x10);
+        irq.IsAsserted.Should().BeFalse();
+        cia.Tick();
+        irq.IsAsserted.Should().BeFalse();
         cia.Tick();
 
         irq.IsAsserted.Should().BeTrue("FLG IRQ enable + FLG transition must drive the IRQ output");

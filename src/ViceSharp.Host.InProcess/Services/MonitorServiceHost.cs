@@ -5,6 +5,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles monitor requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class MonitorServiceHost : IMonitorService
 {
     private const int AddressSpaceSize = 0x10000;
@@ -32,6 +37,11 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), string.Empty, null));
+
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new MonitorCommandResponse(rejection, string.Empty, null));
             var monitor = new ViceSharp.Monitor.Monitor(session.Machine);
             var output = monitor.ExecuteCommand(request.Command);
             return ValueTask.FromResult(new MonitorCommandResponse(RpcStatus.Ok(), output, HostProtocolMapper.ToStatusDto(session)));
@@ -49,6 +59,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorRegistersResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null, null));
+
             var state = session.Machine.GetState();
             return ValueTask.FromResult(new MonitorRegistersResponse(
                 RpcStatus.Ok(),
@@ -72,6 +85,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorDisassemblyResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
+
             var monitor = new ViceSharp.Monitor.Monitor(session.Machine);
             var lines = monitor.Disassemble((ushort)request.Address, request.Count)
                 .Select(entry => new MonitorDisassemblyLineDto(
@@ -100,6 +116,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorBreakpointsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
+
             return ValueTask.FromResult(new MonitorBreakpointsResponse(
                 RpcStatus.Ok(),
                 ToBreakpointDtos(session),
@@ -122,6 +141,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorBreakpointsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
+
             session.Breakpoints.Add((ushort)request.Address);
             return ValueTask.FromResult(new MonitorBreakpointsResponse(
                 RpcStatus.Ok(),
@@ -145,6 +167,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorBreakpointsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
+
             session.Breakpoints.Remove((ushort)request.Address);
             return ValueTask.FromResult(new MonitorBreakpointsResponse(
                 RpcStatus.Ok(),
@@ -168,6 +193,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorMemoryResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), request.Address, [], null));
+
             var data = new byte[request.Length];
             for (var offset = 0; offset < data.Length; offset++)
                 data[offset] = session.Machine.Bus.Peek((ushort)(request.Address + offset));
@@ -204,6 +232,11 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorMemoryWriteResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), request.Address, 0, null));
+
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new MonitorMemoryWriteResponse(rejection, request.Address, 0, null));
             for (var offset = 0; offset < request.Data.Length; offset++)
                 session.Machine.Bus.Write((ushort)(request.Address + offset), request.Data[offset]);
 
@@ -227,7 +260,13 @@ public sealed class MonitorServiceHost : IMonitorService
         // BUG-TICKHIST-PERF-001: opening / refreshing the History panel arms the opt-in
         // recorder so subsequent emulation begins capturing. Until this point the recorder
         // stays unsubscribed and emulation runs at full speed.
-        session.HistoryRecordingEnabled = true;
+        lock (session.SyncRoot)
+        {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new GetTickHistoryResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
+
+            session.HistoryRecordingEnabled = true;
+        }
 
         var ticks = session.TickHistory.Snapshot();
         var dtos = new TickHistoryEntryDto[ticks.Count];
@@ -261,6 +300,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new MonitorMemoryResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), request.Address, [], null));
+
             var ticks = session.TickHistory.Snapshot();
             if (request.TickIndex < 0 || request.TickIndex >= ticks.Count)
                 return ValueTask.FromResult(new MonitorMemoryResponse(
@@ -299,6 +341,9 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new GetChipStateAtTickResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
+
             var ticks = session.TickHistory.Snapshot();
             if (request.TickIndex < 0 || request.TickIndex >= ticks.Count)
                 return ValueTask.FromResult(new GetChipStateAtTickResponse(

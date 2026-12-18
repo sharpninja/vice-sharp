@@ -22,15 +22,18 @@ using Xunit;
 /// not require C64 ROM assets on disk and run in roughly the same
 /// time as the rest of the host-boundary suite.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-HOST-DIAG-001, TEST-HOST-DIAG-001, TR-HOST-DIAG-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, FR-HOST-DIAG-001/ac-02, TEST-HOST-001, TEST-HOST-DIAG-001. Scope: CRUD/concurrency checks are session-ownership foundation tests, not lifecycle-command serialization proof. Snapshot_ReturnsAllSessionsWithoutMutatingRegistry directly checks read-only enumeration. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class EmulatorRuntimeRegistryTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller adds a session, then asks the registry to
     /// resolve it.
     /// Acceptance: TryGet returns true and yields the exact same
     /// session reference that was added (no clone, no wrapping).
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Add_ThenTryGet_ReturnsSameSession()
     {
@@ -44,13 +47,14 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller asks the registry to resolve a session id
     /// that was never added.
     /// Acceptance: TryGet returns false and emits a null session,
     /// which is the contract every service host relies on to translate
     /// into the standard missing-session NotFound RPC status.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void TryGet_UnknownId_ReturnsFalseAndNull()
     {
@@ -63,13 +67,15 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller passes a null, empty, or whitespace session
     /// id to TryGet (bug in upstream code).
     /// Acceptance: TryGet short-circuits and returns false with a null
     /// session, so the host RPC translates it into NotFound rather
     /// than crashing with an internal exception.
     /// </summary>
+    /// <param name="sessionId">The existing sessionId input to TryGet_NullOrWhitespaceId_ReturnsFalse; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -85,13 +91,14 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller resolves a session by an id that differs
     /// from the stored id only by letter case (the factory mints lower
     /// case ids; callers may upper-case it).
     /// Acceptance: TryGet succeeds for any case variant because the
     /// underlying dictionary is OrdinalIgnoreCase.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void TryGet_IsCaseInsensitive()
     {
@@ -106,12 +113,13 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: Defensive caller passes a null session to Add (bug).
     /// Acceptance: Add throws <see cref="ArgumentNullException"/>
     /// immediately, surfacing the misuse rather than registering a
     /// null entry that would later NRE inside an RPC handler.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Add_NullSession_Throws()
     {
@@ -121,7 +129,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller adds two sessions sharing the same id (bug
     /// in id minting or accidental re-Create with a constant id).
     /// Acceptance: Add throws <see cref="ArgumentException"/> on the
@@ -129,6 +137,7 @@ public sealed class EmulatorRuntimeRegistryTests
     /// is the documented behaviour: Add is non-replacing; callers that
     /// want overwrite semantics must use Replace.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Add_DuplicateId_ThrowsAndPreservesOriginal()
     {
@@ -145,13 +154,14 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller intentionally replaces an existing session
     /// (e.g. on reset-and-rebuild flow where the session id is
     /// preserved but the underlying machine is swapped).
     /// Acceptance: Replace overwrites the existing entry; the second
     /// session is the one TryGet returns afterwards.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Replace_ExistingId_OverwritesSession()
     {
@@ -167,13 +177,14 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller invokes Replace for an id that has not been
     /// added yet (effectively upsert).
     /// Acceptance: Replace inserts the session and TryGet resolves it,
     /// matching the Dictionary indexer semantics on which Replace is
     /// built.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Replace_MissingId_InsertsSession()
     {
@@ -187,11 +198,12 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller passes a null session to Replace (bug).
     /// Acceptance: Replace throws <see cref="ArgumentNullException"/>
     /// immediately, mirroring Add's guard.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Replace_NullSession_Throws()
     {
@@ -201,7 +213,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller closes a session via Remove and then asks
     /// the registry to resolve it again.
     /// Acceptance: Remove returns true on the first call, subsequent
@@ -209,6 +221,7 @@ public sealed class EmulatorRuntimeRegistryTests
     /// EmulatorHostService.CloseSessionAsync relies on to make the
     /// session "vanish" from every downstream service host.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Remove_ExistingId_RemovesSession()
     {
@@ -223,11 +236,12 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller invokes Remove for an unknown session id.
     /// Acceptance: Remove returns false and the registry remains
     /// unchanged (no side effect on other sessions).
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Remove_UnknownId_ReturnsFalse()
     {
@@ -243,12 +257,14 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: A caller passes a null, empty, or whitespace id to
     /// Remove.
     /// Acceptance: Remove returns false without consulting or mutating
     /// the dictionary, mirroring the TryGet guard.
     /// </summary>
+    /// <param name="sessionId">The existing sessionId input to Remove_NullOrWhitespaceId_ReturnsFalse; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -263,7 +279,7 @@ public sealed class EmulatorRuntimeRegistryTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 RuntimeRegistry).
+    /// FR/TR: FR-HOST-001 (BACKFILL-HOSTUI-001 RuntimeRegistry).
     /// Use case: Many host threads concurrently Add, TryGet, and
     /// Remove sessions (worst case under heavy multi-client gRPC
     /// load). The registry is documented thread-safe via an internal
@@ -273,6 +289,8 @@ public sealed class EmulatorRuntimeRegistryTests
     /// resolvable, and no exception escaped to a worker thread (which
     /// would otherwise mark the test as failed).
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-001/ac-01, TEST-HOST-001. Scope: Registry membership/lookup/concurrency foundation only; does not prove host lifecycle-command serialization or full UI-free session creation. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task Concurrent_AddTryGetRemove_DoesNotCorruptState()
     {
@@ -341,6 +359,8 @@ public sealed class EmulatorRuntimeRegistryTests
     /// Acceptance: Snapshot returns all sessions present at the time it is
     /// called, and later registry removals do not mutate the returned array.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-HOST-DIAG-001, TEST-HOST-DIAG-001, TR-HOST-DIAG-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify session registry membership, case-insensitive lookup, duplicate/replace/remove behavior, concurrent access and an independent read-only session snapshot. Current effective canonical context: FR-HOST-DIAG-001/ac-02, TEST-HOST-DIAG-001. Scope: CRUD/concurrency checks are session-ownership foundation tests, not lifecycle-command serialization proof. Snapshot_ReturnsAllSessionsWithoutMutatingRegistry directly checks read-only enumeration. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Snapshot_ReturnsAllSessionsWithoutMutatingRegistry()
     {
@@ -351,10 +371,10 @@ public sealed class EmulatorRuntimeRegistryTests
         registry.Add(second);
 
         var snapshot = registry.Snapshot();
-        Assert.Equal(["diag-first", "diag-second"], snapshot.Select(session => session.SessionId).Order());
+        Assert.Equal(["diag-first", "diag-second"], snapshot.Select(session => session.SessionId).Order(global::System.Collections.Generic.Comparer<string>.Default), global::System.StringComparer.Ordinal);
 
         Assert.True(registry.Remove(first.SessionId));
-        Assert.Equal(["diag-first", "diag-second"], snapshot.Select(session => session.SessionId).Order());
+        Assert.Equal(["diag-first", "diag-second"], snapshot.Select(session => session.SessionId).Order(global::System.Collections.Generic.Comparer<string>.Default), global::System.StringComparer.Ordinal);
         Assert.False(registry.TryGet(first.SessionId, out _));
         Assert.True(registry.TryGet(second.SessionId, out _));
     }

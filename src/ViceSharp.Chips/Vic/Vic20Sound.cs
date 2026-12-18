@@ -22,6 +22,9 @@ public sealed class Vic20Sound
     private byte _noiseLfsr0Old;
     private bool _initialized;
 
+    /// <summary>Existing per-channel VIC-I sound state.</summary>
+    /// <remarks>2026-12-12, FR-VIC20-SOUND-001/ac-02: explicitly retain the measured Sequential layout and oscillator fields for deterministic PCM.</remarks>
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct Channel
     {
         public byte Out;
@@ -69,6 +72,35 @@ public sealed class Vic20Sound
         _highpassBuf = 0f;
         _noiseLfsr = 0;
         _noiseLfsr0Old = 0;
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Reopen the VIC-I oscillator
+    /// from its saved registers, using the host's existing sample cadence.
+    /// </summary>
+    internal void RestartFromNativeRegisters(int sampleRate, int cyclesPerSecond, ReadOnlySpan<byte> registers)
+    {
+        var cadence = _cyclesPerSample;
+        Init(sampleRate, cyclesPerSecond);
+        _cyclesPerSample = cadence;
+        for (ushort register = 0x0A; register <= 0x0E; register++)
+            Store(register, registers[register]);
+    }
+
+    /// <summary>2026-11-27, TR-LOCKSTEP-VSF-001 ac-03. Retain the exact oscillator, filter and sample phase.</summary>
+    internal Action CaptureNativeSnapshotRollback()
+    {
+        var channels = _ch.ToArray();
+        var mixer = (_volume, _accum, _accumCycles, _leftoverCycles, _highpassBuf, _lowpassBuf);
+        var timing = (_baseCyclesPerSample, _cyclesPerSample, _highpassBeta, _lowpassBeta, _speed, _initialized);
+        var noise = (_noiseLfsr, _noiseLfsr0Old);
+        return () =>
+        {
+            channels.CopyTo(_ch, 0);
+            (_volume, _accum, _accumCycles, _leftoverCycles, _highpassBuf, _lowpassBuf) = mixer;
+            (_baseCyclesPerSample, _cyclesPerSample, _highpassBeta, _lowpassBeta, _speed, _initialized) = timing;
+            (_noiseLfsr, _noiseLfsr0Old) = noise;
+        };
     }
 
     /// <summary>
@@ -134,40 +166,7 @@ public sealed class Vic20Sound
             {
                 for (var i = cycles; i > 0; i--)
                 {
-                    _ch[j].Ctr--;
-                    if (_ch[j].Ctr <= 0)
-                    {
-                        var a = (~_ch[j].Reg) & 127;
-                        a = a != 0 ? a : 128;
-                        _ch[j].Ctr = (short)(_ch[j].Ctr + (a << channelSpeed));
-                        var enabled = (_ch[j].Reg & 128) >> 7;
-                        var edgeTrigger = (_noiseLfsr & 1) & (~_noiseLfsr0Old & 1);
-
-                        if (j != 3 || edgeTrigger != 0)
-                        {
-                            var shift = _ch[j].Shift;
-                            shift = (byte)((shift << 1) | (((((shift & 128) >> 7)) ^ 1) & enabled));
-                            _ch[j].Shift = shift;
-                        }
-
-                        if (j == 3)
-                        {
-                            var bit3 = (_noiseLfsr >> 3) & 1;
-                            var bit12 = (_noiseLfsr >> 12) & 1;
-                            var bit14 = (_noiseLfsr >> 14) & 1;
-                            var bit15 = (_noiseLfsr >> 15) & 1;
-                            var gate1 = bit3 ^ bit12;
-                            var gate2 = bit14 ^ bit15;
-                            var gate3 = (gate1 ^ gate2) ^ 1;
-                            var gate4 = (gate3 & enabled) ^ 1;
-                            _noiseLfsr0Old = (byte)(_noiseLfsr & 1);
-                            _noiseLfsr = (ushort)((_noiseLfsr << 1) | gate4);
-                        }
-
-                        _ch[j].Out = (byte)(_ch[j].Shift & (j == 3 ? enabled : 1));
-                    }
-
-                    _accum += _ch[j].Out;
+                    ApplyClockPhase33(ref @channelSpeed, ref @j);
                 }
             }
         }
@@ -225,5 +224,45 @@ public sealed class Vic20Sound
         }
 
         return s;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Clock operations and their original early-return boundary.</summary>
+    private void ApplyClockPhase33(ref int @channelSpeed, ref int @j)
+    {
+        _ch[j].Ctr--;
+                    if (_ch[j].Ctr <= 0)
+                    {
+                        var a = (~_ch[j].Reg) & 127;
+                        a = a != 0 ? a : 128;
+                        _ch[j].Ctr = (short)(_ch[j].Ctr + (a << channelSpeed));
+                        var enabled = (_ch[j].Reg & 128) >> 7;
+                        var edgeTrigger = (_noiseLfsr & 1) & (~_noiseLfsr0Old & 1);
+
+                        if (j != 3 || edgeTrigger != 0)
+                        {
+                            var shift = _ch[j].Shift;
+                            shift = (byte)((shift << 1) | (((((shift & 128) >> 7)) ^ 1) & enabled));
+                            _ch[j].Shift = shift;
+                        }
+
+                        if (j == 3)
+                        {
+                            var bit3 = (_noiseLfsr >> 3) & 1;
+                            var bit12 = (_noiseLfsr >> 12) & 1;
+                            var bit14 = (_noiseLfsr >> 14) & 1;
+                            var bit15 = (_noiseLfsr >> 15) & 1;
+                            var gate1 = bit3 ^ bit12;
+                            var gate2 = bit14 ^ bit15;
+                            var gate3 = (gate1 ^ gate2) ^ 1;
+                            var gate4 = (gate3 & enabled) ^ 1;
+                            _noiseLfsr0Old = (byte)(_noiseLfsr & 1);
+                            _noiseLfsr = (ushort)((_noiseLfsr << 1) | gate4);
+                        }
+
+                        _ch[j].Out = (byte)(_ch[j].Shift & (j == 3 ? enabled : 1));
+                    }
+
+                    _accum += _ch[j].Out;
     }
 }

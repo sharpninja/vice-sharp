@@ -4,6 +4,7 @@ using System.Text.Json;
 using ViceSharp.Build.Completion;
 using Xunit;
 
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class CompletionTestManifestTests
 {
     private const string InvocationId = "completion-20260907-001";
@@ -42,7 +43,7 @@ public sealed class CompletionTestManifestTests
         var manifest = fixture.Manifest with
         {
             Projects = fixture.Manifest.Projects
-                .Where(project => project.ProjectPath != CliProject)
+                .Where(project => !string.Equals(project.ProjectPath, CliProject, global::System.StringComparison.Ordinal))
                 .ToArray(),
         };
 
@@ -57,7 +58,7 @@ public sealed class CompletionTestManifestTests
         {
             Partitions = Replace(
                 fixture.Manifest.Partitions,
-                partition => partition.Id == CliPartition,
+                partition => string.Equals(partition.Id, CliPartition, global::System.StringComparison.Ordinal),
                 partition => partition with
                 {
                     Selector = partition.Selector with { RequiredCategory = "NeverSelected" },
@@ -110,7 +111,7 @@ public sealed class CompletionTestManifestTests
         {
             Partitions = Replace(
                 fixture.Manifest.Partitions,
-                partition => partition.Id == CliPartition,
+                partition => string.Equals(partition.Id, CliPartition, global::System.StringComparison.Ordinal),
                 partition => partition with { FixedExpectedCount = 6 }),
         };
 
@@ -121,12 +122,12 @@ public sealed class CompletionTestManifestTests
     public void Validate_AcceptsNewCliCaseThroughDiscoveryBasedPartition()
     {
         var fixture = CompleteFixture();
-        var discovery = fixture.Run.Discoveries.Single(item => item.ProjectPath == CliProject);
+        var discovery = fixture.Run.Discoveries.Single(item => string.Equals(item.ProjectPath, CliProject, global::System.StringComparison.Ordinal));
         var addedCase = TestCase(
             "ViceSharp.RemoteControlCli.Tests.GrpcRemoteControlClientTests.GetCapabilities_UsesGrpc",
             CliProject);
         var updatedDiscovery = discovery with { Cases = [.. discovery.Cases, addedCase] };
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == CliPartition);
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, CliPartition, global::System.StringComparison.Ordinal));
         var updatedExecution = WithExecutedCases(
             execution,
             [.. execution.ExecutedCaseIdentities, addedCase.Identity]);
@@ -135,11 +136,11 @@ public sealed class CompletionTestManifestTests
         {
             Discoveries = Replace(
                 fixture.Run.Discoveries,
-                item => item.ProjectPath == CliProject,
+                item => string.Equals(item.ProjectPath, CliProject, global::System.StringComparison.Ordinal),
                 _ => updatedDiscovery),
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == CliPartition,
+                item => string.Equals(item.PartitionId, CliPartition, global::System.StringComparison.Ordinal),
                 _ => updatedExecution),
         };
 
@@ -154,7 +155,7 @@ public sealed class CompletionTestManifestTests
         {
             Partitions = Replace(
                 fixture.Manifest.Partitions,
-                partition => partition.Id == "ai-contract",
+                partition => string.Equals(partition.Id, "ai-contract", global::System.StringComparison.Ordinal),
                 partition => partition with
                 {
                     Selector = partition.Selector with
@@ -175,7 +176,7 @@ public sealed class CompletionTestManifestTests
         {
             Partitions = Replace(
                 fixture.Manifest.Partitions,
-                partition => partition.Id == "ai-contract",
+                partition => string.Equals(partition.Id, "ai-contract", global::System.StringComparison.Ordinal),
                 partition => partition with
                 {
                     Selector = partition.Selector with { ExcludedCategories = [] },
@@ -204,7 +205,7 @@ public sealed class CompletionTestManifestTests
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == execution.PartitionId,
+                item => string.Equals(item.PartitionId, execution.PartitionId, global::System.StringComparison.Ordinal),
                 item => item with { Trx = trx }),
         };
 
@@ -220,7 +221,7 @@ public sealed class CompletionTestManifestTests
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == execution.PartitionId,
+                item => string.Equals(item.PartitionId, execution.PartitionId, global::System.StringComparison.Ordinal),
                 item => item with
                 {
                     Counters = new CompletionTestCounters(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
@@ -291,7 +292,7 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenPaidPartitionIsSelectedTwiceInOneInvocation()
     {
         var fixture = CompleteFixture();
-        var paid = fixture.Run.TestPartitions.Single(item => item.PartitionId == PaidAiPartition);
+        var paid = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, PaidAiPartition, global::System.StringComparison.Ordinal));
         var run = fixture.Run with
         {
             TestPartitions = [.. fixture.Run.TestPartitions, paid],
@@ -339,7 +340,7 @@ public sealed class CompletionTestManifestTests
     {
         var fixture = CompleteFixture();
         var identity = $"ViceSharp.TestHarness.{category}Tests.Unresolved";
-        var discovery = fixture.Run.Discoveries.Single(item => item.ProjectPath == HarnessProject);
+        var discovery = fixture.Run.Discoveries.Single(item => string.Equals(item.ProjectPath, HarnessProject, global::System.StringComparison.Ordinal));
         var unresolvedCase = TestCase(identity, HarnessProject, category);
         var disposition = new CompletionMethodDisposition(
             identity,
@@ -351,7 +352,7 @@ public sealed class CompletionTestManifestTests
         {
             Discoveries = Replace(
                 fixture.Run.Discoveries,
-                item => item.ProjectPath == HarnessProject,
+                item => string.Equals(item.ProjectPath, HarnessProject, global::System.StringComparison.Ordinal),
                 item => item with { Cases = [.. item.Cases, unresolvedCase] }),
         };
         var manifest = fixture.Manifest with
@@ -371,7 +372,7 @@ public sealed class CompletionTestManifestTests
         var run = WithFinalFile(
             fixture.Run,
             "native/vice_x64.dll",
-            file => state == "missing"
+            file => string.Equals(state, "missing", global::System.StringComparison.Ordinal)
                 ? file with { Exists = false }
                 : file with { Length = 0 });
 
@@ -387,7 +388,7 @@ public sealed class CompletionTestManifestTests
         var run = WithFinalFile(
             fixture.Run,
             "native/vice_xvic.dll",
-            file => state == "missing"
+            file => string.Equals(state, "missing", global::System.StringComparison.Ordinal)
                 ? file with { Exists = false }
                 : file with { Length = 0 });
 
@@ -415,7 +416,7 @@ public sealed class CompletionTestManifestTests
         {
             Commands = Replace(
                 fixture.Run.Commands,
-                command => command.Id == commandId,
+                command => string.Equals(command.Id, commandId, global::System.StringComparison.Ordinal),
                 command => command with
                 {
                     OutputArtifact = command.OutputArtifact! with { Exists = false },
@@ -433,7 +434,7 @@ public sealed class CompletionTestManifestTests
         {
             Commands = Replace(
                 fixture.Run.Commands,
-                command => command.Id == "release-build",
+                command => string.Equals(command.Id, "release-build", global::System.StringComparison.Ordinal),
                 command => command with
                 {
                     TestCounters = new CompletionTestCounters(1, 1, 1, 0, 0, 0, 0, 0, 0, 0),
@@ -452,7 +453,7 @@ public sealed class CompletionTestManifestTests
         {
             LiveRuntimePasses = Replace(
                 fixture.Run.LiveRuntimePasses,
-                item => item.Id == live.Id,
+                item => string.Equals(item.Id, live.Id, global::System.StringComparison.Ordinal),
                 item => item with { HasRuntimeObservedEffects = false }),
         };
 
@@ -481,7 +482,7 @@ public sealed class CompletionTestManifestTests
         {
             AiReviews = Replace(
                 fixture.Run.AiReviews,
-                item => item.Id == review.Id,
+                item => string.Equals(item.Id, review.Id, global::System.StringComparison.Ordinal),
                 _ => changed),
         };
 
@@ -492,23 +493,23 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenSnapshotRunLogTheoryHasNoDiscoveredData()
     {
         var fixture = CompleteFixture();
-        var discovery = fixture.Run.Discoveries.Single(item => item.ProjectPath == HarnessProject);
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == ManagedPartition);
+        var discovery = fixture.Run.Discoveries.Single(item => string.Equals(item.ProjectPath, HarnessProject, global::System.StringComparison.Ordinal));
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal));
         var run = fixture.Run with
         {
             Discoveries = Replace(
                 fixture.Run.Discoveries,
-                item => item.ProjectPath == HarnessProject,
+                item => string.Equals(item.ProjectPath, HarnessProject, global::System.StringComparison.Ordinal),
                 item => item with
                 {
-                    Cases = item.Cases.Where(test => test.Identity != SnapshotCase).ToArray(),
+                    Cases = item.Cases.Where(test => !string.Equals(test.Identity, SnapshotCase, global::System.StringComparison.Ordinal)).ToArray(),
                 }),
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == ManagedPartition,
+                item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => WithExecutedCases(
                     item,
-                    item.ExecutedCaseIdentities.Where(identity => identity != SnapshotCase).ToArray())),
+                    item.ExecutedCaseIdentities.Where(identity => !string.Equals(identity, SnapshotCase, global::System.StringComparison.Ordinal)).ToArray())),
         };
 
         AssertIssue("required_case_missing", fixture.Manifest, run);
@@ -518,12 +519,12 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenTrxOmitsDiscoveredExpectedCase()
     {
         var fixture = CompleteFixture();
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == ManagedPartition);
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal));
         var run = fixture.Run with
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == ManagedPartition,
+                item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => WithExecutedCases(item, item.ExecutedCaseIdentities.Skip(1).ToArray())),
         };
 
@@ -534,12 +535,12 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenTrxContainsUnexpectedCase()
     {
         var fixture = CompleteFixture();
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == ManagedPartition);
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal));
         var run = fixture.Run with
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == ManagedPartition,
+                item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => WithExecutedCases(
                     item,
                     [.. item.ExecutedCaseIdentities, "ViceSharp.TestHarness.UnexpectedTests.Extra"])),
@@ -552,13 +553,13 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenTrxContainsExcessDuplicateCase()
     {
         var fixture = CompleteFixture();
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == ManagedPartition);
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal));
         var duplicate = execution.ExecutedCaseIdentities.First();
         var run = fixture.Run with
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == ManagedPartition,
+                item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => WithExecutedCases(item, [.. item.ExecutedCaseIdentities, duplicate])),
         };
 
@@ -569,13 +570,13 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenTrxCaseMultiplicityDiffersFromDiscovery()
     {
         var fixture = CompleteFixture();
-        var discovery = fixture.Run.Discoveries.Single(item => item.ProjectPath == HeadsProject);
+        var discovery = fixture.Run.Discoveries.Single(item => string.Equals(item.ProjectPath, HeadsProject, global::System.StringComparison.Ordinal));
         var duplicate = discovery.Cases.Single();
         var run = fixture.Run with
         {
             Discoveries = Replace(
                 fixture.Run.Discoveries,
-                item => item.ProjectPath == HeadsProject,
+                item => string.Equals(item.ProjectPath, HeadsProject, global::System.StringComparison.Ordinal),
                 item => item with { Cases = [.. item.Cases, duplicate] }),
         };
 
@@ -591,7 +592,7 @@ public sealed class CompletionTestManifestTests
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == execution.PartitionId,
+                item => string.Equals(item.PartitionId, execution.PartitionId, global::System.StringComparison.Ordinal),
                 item => item with { InvocationId = "different-invocation" }),
         };
 
@@ -607,7 +608,7 @@ public sealed class CompletionTestManifestTests
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == execution.PartitionId,
+                item => string.Equals(item.PartitionId, execution.PartitionId, global::System.StringComparison.Ordinal),
                 item => item with { TestAssemblyHash = "sha256-stale-test-assembly" }),
         };
 
@@ -623,7 +624,7 @@ public sealed class CompletionTestManifestTests
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == execution.PartitionId,
+                item => string.Equals(item.PartitionId, execution.PartitionId, global::System.StringComparison.Ordinal),
                 item => item with { ProductBinaryHash = "sha256-stale-product" }),
         };
 
@@ -650,23 +651,22 @@ public sealed class CompletionTestManifestTests
             partition => Assert.Equal(expected, partition.NativeLibraryHashes["vice_xvic"]));
         Assert.Contains(
             fixture.Run.FinalArtifacts.Files,
-            file => file.Path == "native/vice_xvic.dll" && file.Hash == expected);
+            file => string.Equals(file.Path, "native/vice_xvic.dll", global::System.StringComparison.Ordinal) && string.Equals(file.Hash, expected, global::System.StringComparison.Ordinal));
     }
 
     [Fact]
     public void Validate_FailsWhenEvidenceUsesNonFinalNativeLibraryHash()
     {
         var fixture = CompleteFixture();
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == ManagedPartition);
-        var staleHashes = new Dictionary<string, string>(execution.NativeLibraryHashes)
-        {
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal));
+        var staleHashes = new Dictionary<string, string>(execution.NativeLibraryHashes, global::System.StringComparer.Ordinal) {
             ["vice_xvic"] = "sha256-stale-xvic",
         };
         var run = fixture.Run with
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == ManagedPartition,
+                item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => item with { NativeLibraryHashes = staleHashes }),
         };
 
@@ -679,29 +679,29 @@ public sealed class CompletionTestManifestTests
         var fixture = CompleteFixture();
         var identity =
             "ViceSharp.TestHarness.LiveDeployedAppSettingsBisectTests.DeployedApp_SettingsBisect_ReportsPhaseSpeeds";
-        var managed = fixture.Manifest.Partitions.Single(item => item.Id == ManagedPartition);
+        var managed = fixture.Manifest.Partitions.Single(item => string.Equals(item.Id, ManagedPartition, global::System.StringComparison.Ordinal));
         var selector = managed.Selector with
         {
             ExcludedIdentities = managed.Selector.ExcludedIdentities!
-                .Where(item => item != identity)
+                .Where(item => !string.Equals(item, identity, global::System.StringComparison.Ordinal))
                 .ToArray(),
         };
         var manifest = fixture.Manifest with
         {
             Partitions = Replace(
                 fixture.Manifest.Partitions,
-                item => item.Id == ManagedPartition,
+                item => string.Equals(item.Id, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => item with { Selector = selector }),
             MethodDispositions = fixture.Manifest.MethodDispositions
-                .Where(item => item.TestIdentity != identity)
+                .Where(item => !string.Equals(item.TestIdentity, identity, global::System.StringComparison.Ordinal))
                 .ToArray(),
         };
-        var execution = fixture.Run.TestPartitions.Single(item => item.PartitionId == ManagedPartition);
+        var execution = fixture.Run.TestPartitions.Single(item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal));
         var run = fixture.Run with
         {
             TestPartitions = Replace(
                 fixture.Run.TestPartitions,
-                item => item.PartitionId == ManagedPartition,
+                item => string.Equals(item.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 item => WithExecutedCases(item, [.. item.ExecutedCaseIdentities, identity])),
         };
 
@@ -717,7 +717,7 @@ public sealed class CompletionTestManifestTests
         {
             MethodDispositions = Replace(
                 fixture.Manifest.MethodDispositions,
-                item => item.TestIdentity == disposition.TestIdentity,
+                item => string.Equals(item.TestIdentity, disposition.TestIdentity, global::System.StringComparison.Ordinal),
                 item => item with
                 {
                     TestIdentity = "ViceSharp.TestHarness.CaptureRunLogUtilityTests.*",
@@ -771,7 +771,7 @@ public sealed class CompletionTestManifestTests
             "invocation" => discovery with { InvocationId = "old-run" },
             "assembly" => discovery with { TestAssemblyHash = "old-assembly" },
             "product" => discovery with { ProductBinaryHash = "old-product" },
-            _ => discovery with { NativeLibraryHashes = new Dictionary<string, string>() },
+            _ => discovery with { NativeLibraryHashes = new Dictionary<string, string>(global::System.StringComparer.Ordinal) },
         };
         var run = fixture.Run with { Discoveries = [changed, .. fixture.Run.Discoveries.Skip(1)] };
 
@@ -864,10 +864,10 @@ public sealed class CompletionTestManifestTests
     public void Validate_FailsWhenCommandCitesAnotherCommandsArtifact(string commandId, string wrongPath)
     {
         var fixture = CompleteFixture();
-        var wrongArtifact = fixture.Run.FinalArtifacts.Files.Single(file => file.Path == wrongPath);
+        var wrongArtifact = fixture.Run.FinalArtifacts.Files.Single(file => string.Equals(file.Path, wrongPath, global::System.StringComparison.Ordinal));
         var run = fixture.Run with
         {
-            Commands = Replace(fixture.Run.Commands, command => command.Id == commandId,
+            Commands = Replace(fixture.Run.Commands, command => string.Equals(command.Id, commandId, global::System.StringComparison.Ordinal),
                 command => command with { OutputArtifact = wrongArtifact }),
         };
 
@@ -881,15 +881,15 @@ public sealed class CompletionTestManifestTests
         string lookalike = SnapshotCase.Replace("(case-1)", "Extra(case-1)", StringComparison.Ordinal);
         var run = fixture.Run with
         {
-            Discoveries = Replace(fixture.Run.Discoveries, discovery => discovery.ProjectPath == HarnessProject,
+            Discoveries = Replace(fixture.Run.Discoveries, discovery => string.Equals(discovery.ProjectPath, HarnessProject, global::System.StringComparison.Ordinal),
                 discovery => discovery with
                 {
-                    Cases = Replace(discovery.Cases, test => test.Identity == SnapshotCase,
+                    Cases = Replace(discovery.Cases, test => string.Equals(test.Identity, SnapshotCase, global::System.StringComparison.Ordinal),
                         test => test with { Identity = lookalike }),
                 }),
-            TestPartitions = Replace(fixture.Run.TestPartitions, execution => execution.PartitionId == ManagedPartition,
+            TestPartitions = Replace(fixture.Run.TestPartitions, execution => string.Equals(execution.PartitionId, ManagedPartition, global::System.StringComparison.Ordinal),
                 execution => WithExecutedCases(execution,
-                    execution.ExecutedCaseIdentities.Select(identity => identity == SnapshotCase ? lookalike : identity).ToArray())),
+                    execution.ExecutedCaseIdentities.Select(identity => string.Equals(identity, SnapshotCase, global::System.StringComparison.Ordinal) ? lookalike : identity).ToArray())),
         };
 
         AssertIssue("required_case_missing", fixture.Manifest, run);
@@ -905,7 +905,7 @@ public sealed class CompletionTestManifestTests
         var second = fixture.Run.TestPartitions[1];
         var run = fixture.Run with
         {
-            TestPartitions = Replace(fixture.Run.TestPartitions, execution => execution.PartitionId == second.PartitionId,
+            TestPartitions = Replace(fixture.Run.TestPartitions, execution => string.Equals(execution.PartitionId, second.PartitionId, global::System.StringComparison.Ordinal),
                 execution => execution with
                 {
                     Trx = copiedToDifferentPath
@@ -924,7 +924,7 @@ public sealed class CompletionTestManifestTests
     {
         var result = CompletionTestManifestValidator.Validate(manifest, run);
 
-        Assert.Contains(result.Issues, issue => issue.Code == expectedCode);
+        Assert.Contains(result.Issues, issue => string.Equals(issue.Code, expectedCode, StringComparison.Ordinal));
     }
 
     private static void AssertValid(
@@ -940,16 +940,7 @@ public sealed class CompletionTestManifestTests
 
     private static CompletionFixture CompleteFixture()
     {
-        var projects = new CompletionProjectExpectation[]
-        {
-            new(HeadsProject, CompletionProjectKind.Test),
-            new(LibraryProject, CompletionProjectKind.Test),
-            new(HarnessProject, CompletionProjectKind.Test),
-            new(IntegrationProject, CompletionProjectKind.Test),
-            new(AiProject, CompletionProjectKind.Test),
-            new(CliProject, CompletionProjectKind.Test),
-            new(BenchmarksProject, CompletionProjectKind.NonTest),
-        };
+        var projects = CompleteFixtureCreateProjects();
 
         var managedSelector = new CompletionTestSelector(
             "Category!=Determinism&Category!=Parity&Category!=ParityPending&Category!=ParityLegacy&Category!=Xbox"
@@ -957,40 +948,7 @@ public sealed class CompletionTestManifestTests
             ExcludedCategories: ["Determinism", "Parity", "ParityPending", "ParityLegacy", "Xbox"],
             ExcludedIdentities: ManualMethods);
 
-        var partitions = new CompletionPartitionExpectation[]
-        {
-            new("heads", HeadsProject, new CompletionTestSelector(string.Empty)),
-            new("library", LibraryProject, new CompletionTestSelector(string.Empty)),
-            new(ManagedPartition, HarnessProject, managedSelector),
-            new(
-                "test-harness-determinism",
-                HarnessProject,
-                new CompletionTestSelector("Category=Determinism", RequiredCategory: "Determinism")),
-            new(
-                "test-harness-parity",
-                HarnessProject,
-                new CompletionTestSelector(
-                    "Category=Parity&Category!=ParityPending&Category!=ParityLegacy",
-                    RequiredCategory: "Parity",
-                    ExcludedCategories: ["ParityPending", "ParityLegacy"])),
-            new(
-                "test-harness-xbox",
-                HarnessProject,
-                new CompletionTestSelector("Category=Xbox", RequiredCategory: "Xbox")),
-            new("romm-csdb-integration", IntegrationProject, new CompletionTestSelector(string.Empty)),
-            new(
-                "ai-contract",
-                AiProject,
-                new CompletionTestSelector(
-                    "Category!=AiReview",
-                    ExcludedCategories: ["AiReview"])),
-            new(
-                PaidAiPartition,
-                AiProject,
-                new CompletionTestSelector("Category=AiReview", RequiredCategory: "AiReview"),
-                IsPaid: true),
-            new(CliPartition, CliProject, new CompletionTestSelector(string.Empty)),
-        };
+        var partitions = CompleteFixtureCreatePartitions(managedSelector);
 
         var dispositions = ManualMethods
             .Select(identity => new CompletionMethodDisposition(
@@ -1000,72 +958,10 @@ public sealed class CompletionTestManifestTests
                 "Verified operator/manual or unconditional-report diagnostic."))
             .ToArray();
 
-        var manifest = new CompletionManifest(
-            projects,
-            partitions,
-            dispositions,
-            [new CompletionCaseRequirement(
-                "ViceSharp.TestHarness.SnapshotRunLogParityTests.SnapshotRun_MatchesViceRunLog",
-                MinimumDiscoveredCases: 1)],
-            [
-                new CompletionArtifactRequirement("native-x64", "native/vice_x64.dll", true, true),
-                new CompletionArtifactRequirement("native-xvic", "native/vice_xvic.dll", true, true),
-                new CompletionArtifactRequirement("release-product", "artifacts/release/ViceSharp.dll", true, false),
-                new CompletionArtifactRequirement("xbox-publish", "artifacts/xbox/ViceSharp.Xbox.exe", true, false),
-            ],
-            [
-                new CompletionEvidenceRequirement("release-build", CompletionEvidenceKind.Command),
-                new CompletionEvidenceRequirement("native-build", CompletionEvidenceKind.Command),
-                new CompletionEvidenceRequirement("xbox-publish", CompletionEvidenceKind.Command),
-                new CompletionEvidenceRequirement("traceability", CompletionEvidenceKind.Command),
-                new CompletionEvidenceRequirement("diff-check", CompletionEvidenceKind.Command),
-                new CompletionEvidenceRequirement("live-disabled", CompletionEvidenceKind.LiveRuntime),
-                new CompletionEvidenceRequirement("live-enabled", CompletionEvidenceKind.LiveRuntime),
-                new CompletionEvidenceRequirement("ai-code-review", CompletionEvidenceKind.AiReview),
-                new CompletionEvidenceRequirement("ai-project-review", CompletionEvidenceKind.AiReview),
-            ]);
+        var manifest = CompleteFixtureCreateManifest(projects, partitions, dispositions);
 
         CompletionDiscoveredTestCase[] cases =
-        [
-            TestCase("ViceSharp.Heads.Tests.HeadContractTests.Builds", HeadsProject),
-            TestCase("ViceSharp.Library.Tests.LibraryContractTests.Passes", LibraryProject),
-            TestCase("ViceSharp.TestHarness.ManagedTests.RequiredBehavior", HarnessProject),
-            TestCase(
-                "ViceSharp.TestHarness.SidDeterminismTests.Deterministic",
-                HarnessProject,
-                "Determinism"),
-            TestCase("ViceSharp.TestHarness.ParityTests.Active", HarnessProject, "Parity"),
-            TestCase("ViceSharp.TestHarness.Xbox.XboxTests.Required", HarnessProject, "Xbox"),
-            TestCase(SnapshotCase, HarnessProject),
-            TestCase(
-                "ViceSharp.TestHarness.LiveDeployedAppSpeedProbeTests.DeployedApp_Demo_Sustains_RealTime",
-                HarnessProject),
-            .. ManualMethods.Select(identity => TestCase(identity, HarnessProject)),
-            .. Enumerable.Range(1, 7).Select(index => TestCase(
-                $"ViceSharp.Library.IntegrationTests.RommLiveE2ETests.Case{index}",
-                IntegrationProject,
-                "Integration")),
-            TestCase(
-                "ViceSharp.AiReview.Tests.ReviewLogTests.Write_CreatesTimestampedMarkdown",
-                AiProject),
-            TestCase(
-                "ViceSharp.AiReview.Tests.ProviderRoutingTests.AstraXhigh_IsSelected",
-                AiProject),
-            TestCase(
-                "ViceSharp.AiReview.Tests.AiReviewTests.AiCodeReview",
-                AiProject,
-                "AiReview"),
-            TestCase(
-                "ViceSharp.AiReview.Tests.AiReviewTests.AiProjectReview",
-                AiProject,
-                "AiReview"),
-            TestCase(
-                "ViceSharp.RemoteControlCli.Tests.RemoteControlCommandFactoryTests.Create_Caps",
-                CliProject),
-            TestCase(
-                "ViceSharp.RemoteControlCli.Tests.GrpcRemoteControlClientTests.GetCapabilities_UsesGrpc",
-                CliProject),
-        ];
+        CompleteFixtureCreateCases();
 
         var testAssemblyHashes = projects
             .Where(project => project.Kind == CompletionProjectKind.Test)
@@ -1080,78 +976,21 @@ public sealed class CompletionTestManifestTests
             ["vice_xvic"] = XvicHash,
         };
 
-        var discoveries = projects
-            .Where(project => project.Kind == CompletionProjectKind.Test)
-            .Select(project => new CompletionDiscoveryEvidence(
-                project.ProjectPath,
-                InvocationId,
-                testAssemblyHashes[project.ProjectPath],
-                ProductHash,
-                nativeHashes,
-                cases.Where(test => test.ProjectPath == project.ProjectPath).ToArray()))
-            .ToArray();
+        var discoveries = CompleteFixtureCreateDiscoveries(projects, cases, testAssemblyHashes, nativeHashes);
 
-        var testEvidence = partitions
-            .Select(partition =>
-            {
-                var selected = cases
-                    .Where(test => test.ProjectPath == partition.ProjectPath)
-                    .Where(test => Matches(partition.Selector, test))
-                    .Select(test => test.Identity)
-                    .ToArray();
+        var testEvidence = CompleteFixtureCreateTestEvidence(partitions, cases, testAssemblyHashes, nativeHashes);
 
-                return SuccessfulTestEvidence(
-                    partition.Id,
-                    testAssemblyHashes[partition.ProjectPath],
-                    nativeHashes,
-                    selected);
-            })
-            .ToArray();
+        var finalFiles = CompleteFixtureCreateFinalFiles();
 
-        var finalFiles = new CompletionFileEvidence[]
-        {
-            File("native/vice_x64.dll", X64Hash, loadable: true),
-            File("native/vice_xvic.dll", XvicHash, loadable: true),
-            File("artifacts/release/ViceSharp.dll", ProductHash),
-            File("artifacts/xbox/ViceSharp.Xbox.exe", "sha256-xbox-final"),
-        };
+        var finalArtifacts = CompleteFixtureCreateFinalArtifacts(testAssemblyHashes, nativeHashes, finalFiles);
 
-        var finalArtifacts = new CompletionFinalArtifacts(
-            ProductHash,
-            testAssemblyHashes,
-            nativeHashes,
-            finalFiles);
+        var commands = CompleteFixtureCreateCommands(finalFiles);
 
-        var commands = new CompletionCommandEvidence[]
-        {
-            Command("release-build", finalFiles[2]),
-            Command("native-build", finalFiles[0]),
-            Command("xbox-publish", finalFiles[3]),
-            Command("traceability", null),
-            Command("diff-check", null),
-        };
+        var livePasses = CompleteFixtureCreateLivePasses();
 
-        var livePasses = new CompletionLiveRuntimeEvidence[]
-        {
-            Live("live-disabled"),
-            Live("live-enabled"),
-        };
+        var aiReviews = CompleteFixtureCreateAiReviews();
 
-        var aiReviews = new CompletionAiReviewEvidence[]
-        {
-            AiReview("ai-code-review"),
-            AiReview("ai-project-review"),
-        };
-
-        var run = new CompletionRunEvidence(
-            InvocationId,
-            finalArtifacts,
-            discoveries,
-            testEvidence,
-            commands,
-            livePasses,
-            aiReviews,
-            []);
+        var run = CompleteFixtureCreateRun(finalArtifacts, discoveries, testEvidence, commands, livePasses, aiReviews);
 
         return new CompletionFixture(manifest, run);
     }
@@ -1204,7 +1043,7 @@ public sealed class CompletionTestManifestTests
         {
             TestPartitions = Replace(
                 run.TestPartitions,
-                item => item.PartitionId == partitionId,
+                item => string.Equals(item.PartitionId, partitionId, global::System.StringComparison.Ordinal),
                 item => item with { Counters = change(item.Counters) }),
         };
     }
@@ -1220,7 +1059,7 @@ public sealed class CompletionTestManifestTests
             {
                 Files = Replace(
                     run.FinalArtifacts.Files,
-                    file => file.Path == path,
+                    file => string.Equals(file.Path, path, global::System.StringComparison.Ordinal),
                     change),
             },
         };
@@ -1319,4 +1158,201 @@ public sealed class CompletionTestManifestTests
     private sealed record CompletionFixture(
         CompletionManifest Manifest,
         CompletionRunEvidence Run);
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionProjectExpectation[] CompleteFixtureCreateProjects() => new CompletionProjectExpectation[]
+        {
+            new(HeadsProject, CompletionProjectKind.Test),
+            new(LibraryProject, CompletionProjectKind.Test),
+            new(HarnessProject, CompletionProjectKind.Test),
+            new(IntegrationProject, CompletionProjectKind.Test),
+            new(AiProject, CompletionProjectKind.Test),
+            new(CliProject, CompletionProjectKind.Test),
+            new(BenchmarksProject, CompletionProjectKind.NonTest),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionPartitionExpectation[] CompleteFixtureCreatePartitions(CompletionTestSelector managedSelector) => new CompletionPartitionExpectation[]
+        {
+            new("heads", HeadsProject, new CompletionTestSelector(string.Empty)),
+            new("library", LibraryProject, new CompletionTestSelector(string.Empty)),
+            new(ManagedPartition, HarnessProject, managedSelector),
+            new(
+                "test-harness-determinism",
+                HarnessProject,
+                new CompletionTestSelector("Category=Determinism", RequiredCategory: "Determinism")),
+            new(
+                "test-harness-parity",
+                HarnessProject,
+                new CompletionTestSelector(
+                    "Category=Parity&Category!=ParityPending&Category!=ParityLegacy",
+                    RequiredCategory: "Parity",
+                    ExcludedCategories: ["ParityPending", "ParityLegacy"])),
+            new(
+                "test-harness-xbox",
+                HarnessProject,
+                new CompletionTestSelector("Category=Xbox", RequiredCategory: "Xbox")),
+            new("romm-csdb-integration", IntegrationProject, new CompletionTestSelector(string.Empty)),
+            new(
+                "ai-contract",
+                AiProject,
+                new CompletionTestSelector(
+                    "Category!=AiReview",
+                    ExcludedCategories: ["AiReview"])),
+            new(
+                PaidAiPartition,
+                AiProject,
+                new CompletionTestSelector("Category=AiReview", RequiredCategory: "AiReview"),
+                IsPaid: true),
+            new(CliPartition, CliProject, new CompletionTestSelector(string.Empty)),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionManifest CompleteFixtureCreateManifest(CompletionProjectExpectation[] projects, CompletionPartitionExpectation[] partitions, CompletionMethodDisposition[] dispositions) => new CompletionManifest(
+            projects,
+            partitions,
+            dispositions,
+            [new CompletionCaseRequirement(
+                "ViceSharp.TestHarness.SnapshotRunLogParityTests.SnapshotRun_MatchesViceRunLog",
+                MinimumDiscoveredCases: 1)],
+            [
+                new CompletionArtifactRequirement("native-x64", "native/vice_x64.dll", true, true),
+                new CompletionArtifactRequirement("native-xvic", "native/vice_xvic.dll", true, true),
+                new CompletionArtifactRequirement("release-product", "artifacts/release/ViceSharp.dll", true, false),
+                new CompletionArtifactRequirement("xbox-publish", "artifacts/xbox/ViceSharp.Xbox.exe", true, false),
+            ],
+            [
+                new CompletionEvidenceRequirement("release-build", CompletionEvidenceKind.Command),
+                new CompletionEvidenceRequirement("native-build", CompletionEvidenceKind.Command),
+                new CompletionEvidenceRequirement("xbox-publish", CompletionEvidenceKind.Command),
+                new CompletionEvidenceRequirement("traceability", CompletionEvidenceKind.Command),
+                new CompletionEvidenceRequirement("diff-check", CompletionEvidenceKind.Command),
+                new CompletionEvidenceRequirement("live-disabled", CompletionEvidenceKind.LiveRuntime),
+                new CompletionEvidenceRequirement("live-enabled", CompletionEvidenceKind.LiveRuntime),
+                new CompletionEvidenceRequirement("ai-code-review", CompletionEvidenceKind.AiReview),
+                new CompletionEvidenceRequirement("ai-project-review", CompletionEvidenceKind.AiReview),
+            ]);
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionDiscoveredTestCase[] CompleteFixtureCreateCases() => [
+            TestCase("ViceSharp.Heads.Tests.HeadContractTests.Builds", HeadsProject),
+            TestCase("ViceSharp.Library.Tests.LibraryContractTests.Passes", LibraryProject),
+            TestCase("ViceSharp.TestHarness.ManagedTests.RequiredBehavior", HarnessProject),
+            TestCase(
+                "ViceSharp.TestHarness.SidDeterminismTests.Deterministic",
+                HarnessProject,
+                "Determinism"),
+            TestCase("ViceSharp.TestHarness.ParityTests.Active", HarnessProject, "Parity"),
+            TestCase("ViceSharp.TestHarness.Xbox.XboxTests.Required", HarnessProject, "Xbox"),
+            TestCase(SnapshotCase, HarnessProject),
+            TestCase(
+                "ViceSharp.TestHarness.LiveDeployedAppSpeedProbeTests.DeployedApp_Demo_Sustains_RealTime",
+                HarnessProject),
+            .. ManualMethods.Select(identity => TestCase(identity, HarnessProject)),
+            .. Enumerable.Range(1, 7).Select(index => TestCase(
+                $"ViceSharp.Library.IntegrationTests.RommLiveE2ETests.Case{index}",
+                IntegrationProject,
+                "Integration")),
+            TestCase(
+                "ViceSharp.AiReview.Tests.ReviewLogTests.Write_CreatesTimestampedMarkdown",
+                AiProject),
+            TestCase(
+                "ViceSharp.AiReview.Tests.ProviderRoutingTests.AstraXhigh_IsSelected",
+                AiProject),
+            TestCase(
+                "ViceSharp.AiReview.Tests.AiReviewTests.AiCodeReview",
+                AiProject,
+                "AiReview"),
+            TestCase(
+                "ViceSharp.AiReview.Tests.AiReviewTests.AiProjectReview",
+                AiProject,
+                "AiReview"),
+            TestCase(
+                "ViceSharp.RemoteControlCli.Tests.RemoteControlCommandFactoryTests.Create_Caps",
+                CliProject),
+            TestCase(
+                "ViceSharp.RemoteControlCli.Tests.GrpcRemoteControlClientTests.GetCapabilities_UsesGrpc",
+                CliProject),
+        ];
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionDiscoveryEvidence[] CompleteFixtureCreateDiscoveries(CompletionProjectExpectation[] projects, CompletionDiscoveredTestCase[] cases, Dictionary<string, string> testAssemblyHashes, Dictionary<string, string> nativeHashes) => projects
+            .Where(project => project.Kind == CompletionProjectKind.Test)
+            .Select(project => new CompletionDiscoveryEvidence(
+                project.ProjectPath,
+                InvocationId,
+                testAssemblyHashes[project.ProjectPath],
+                ProductHash,
+                nativeHashes,
+                cases.Where(test => string.Equals(test.ProjectPath, project.ProjectPath, global::System.StringComparison.Ordinal)).ToArray()))
+            .ToArray();
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionTestPartitionEvidence[] CompleteFixtureCreateTestEvidence(CompletionPartitionExpectation[] partitions, CompletionDiscoveredTestCase[] cases, Dictionary<string, string> testAssemblyHashes, Dictionary<string, string> nativeHashes) => partitions
+            .Select(partition =>
+            {
+                var selected = cases
+                    .Where(test => string.Equals(test.ProjectPath, partition.ProjectPath, global::System.StringComparison.Ordinal))
+                    .Where(test => Matches(partition.Selector, test))
+                    .Select(test => test.Identity)
+                    .ToArray();
+
+                return SuccessfulTestEvidence(
+                    partition.Id,
+                    testAssemblyHashes[partition.ProjectPath],
+                    nativeHashes,
+                    selected);
+            })
+            .ToArray();
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionFileEvidence[] CompleteFixtureCreateFinalFiles() => new CompletionFileEvidence[]
+        {
+            File("native/vice_x64.dll", X64Hash, loadable: true),
+            File("native/vice_xvic.dll", XvicHash, loadable: true),
+            File("artifacts/release/ViceSharp.dll", ProductHash),
+            File("artifacts/xbox/ViceSharp.Xbox.exe", "sha256-xbox-final"),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionCommandEvidence[] CompleteFixtureCreateCommands(CompletionFileEvidence[] finalFiles) => new CompletionCommandEvidence[]
+        {
+            Command("release-build", finalFiles[2]),
+            Command("native-build", finalFiles[0]),
+            Command("xbox-publish", finalFiles[3]),
+            Command("traceability", null),
+            Command("diff-check", null),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionFinalArtifacts CompleteFixtureCreateFinalArtifacts(Dictionary<string, string> testAssemblyHashes, Dictionary<string, string> nativeHashes, CompletionFileEvidence[] finalFiles) => new CompletionFinalArtifacts(
+            ProductHash,
+            testAssemblyHashes,
+            nativeHashes,
+            finalFiles);
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionLiveRuntimeEvidence[] CompleteFixtureCreateLivePasses() => new CompletionLiveRuntimeEvidence[]
+        {
+            Live("live-disabled"),
+            Live("live-enabled"),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionAiReviewEvidence[] CompleteFixtureCreateAiReviews() => new CompletionAiReviewEvidence[]
+        {
+            AiReview("ai-code-review"),
+            AiReview("ai-project-review"),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static CompletionRunEvidence CompleteFixtureCreateRun(CompletionFinalArtifacts finalArtifacts, CompletionDiscoveryEvidence[] discoveries, CompletionTestPartitionEvidence[] testEvidence, CompletionCommandEvidence[] commands, CompletionLiveRuntimeEvidence[] livePasses, CompletionAiReviewEvidence[] aiReviews) => new CompletionRunEvidence(
+            InvocationId,
+            finalArtifacts,
+            discoveries,
+            testEvidence,
+            commands,
+            livePasses,
+            aiReviews,
+            []);
 }

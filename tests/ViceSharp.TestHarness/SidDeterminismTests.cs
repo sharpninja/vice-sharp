@@ -23,6 +23,7 @@ using Xunit;
 /// would manifest as divergent sample hashes between two otherwise-
 /// identical runs.
 /// </summary>
+/// <remarks>2026-12-12: TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Trait("Category", "Determinism")]
 public sealed class SidDeterminismTests
 {
@@ -244,6 +245,7 @@ public sealed class SidDeterminismTests
     /// Acceptance: Hash(samples-A) == Hash(samples-B) across the entire
     /// 10000-tick stimulus.
     /// </summary>
+    /// <remarks>2026-12-12: FR-SID-003; FR-SID-006; FR-SID-008; TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void CombinedWaveformsAndAdsrChanges_AreDeterministicAcrossRuns()
     {
@@ -286,6 +288,21 @@ public sealed class SidDeterminismTests
         var samplesB = new float[Total / Every];
         stimulus(sidA);
         stimulus(sidB);
+        BanachSampleCombinedSidStimulus(sidA, sidB, Total, Every, samplesA, samplesB);
+
+        samplesA.Should().Equal(samplesB);
+        HashSamples(samplesA).Should().Equal(HashSamples(samplesB));
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="sidA">The existing sidA input.</param>
+    /// <param name="sidB">The existing sidB input.</param>
+    /// <param name="Total">The existing Total input.</param>
+    /// <param name="Every">The existing Every input.</param>
+    /// <param name="samplesA">The existing samplesA input.</param>
+    /// <param name="samplesB">The existing samplesB input.</param>
+    /// <remarks>2026-12-12: FR-SID-003; FR-SID-006; FR-SID-008; FR-SID-010; TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static void BanachSampleCombinedSidStimulus(Sid6581 sidA, Sid6581 sidB, int Total, int Every, float[] samplesA, float[] samplesB) {
 
         int idx = 0;
         for (int t = 0; t < Total; t++)
@@ -323,7 +340,5 @@ public sealed class SidDeterminismTests
             }
         }
 
-        samplesA.Should().Equal(samplesB);
-        HashSamples(samplesA).Should().Equal(HashSamples(samplesB));
     }
 }

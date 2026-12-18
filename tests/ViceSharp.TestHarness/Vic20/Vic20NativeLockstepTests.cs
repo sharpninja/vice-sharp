@@ -7,7 +7,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// TR-VIC20-LOCKSTEP-001 / Criterion 3.
+/// Criterion 3.
 /// Use case: multi-cycle native xvic vs managed Vic20 lockstep on CPU, dual VIA,
 /// and basic VIC-I register samples (production create/step/peek path).
 /// Acceptance: when <c>vice_xvic.dll</c> is present, after equal cycle counts

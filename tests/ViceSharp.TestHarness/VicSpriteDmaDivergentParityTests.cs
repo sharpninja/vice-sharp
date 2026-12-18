@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 slice V5 / TR-PARITY-GATE-001: DIVERGENT (red-now
+/// PLAN-VICEPARITY-001 slice V5: DIVERGENT (red-now
 /// remediation target) parity tests for FR-VIC-SPRITE-DMA from
 /// artifacts/vice-parity-requirements/requirements.yaml (14 ACs).
 ///

@@ -6,6 +6,7 @@ namespace ViceSharp.Core;
 /// <summary>
 /// Deterministic standard C64 cartridge ROM image.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-CRT-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class StandardCartridgeImage : IAddressSpace
 {
     public const int RomBankSize = 0x2000;
@@ -73,6 +74,20 @@ public sealed class StandardCartridgeImage : IAddressSpace
         var offset = headerLength;
         while (offset < image.Length)
         {
+            offset += ApplyCrtChip(image, offset, rom, ref hasLow, ref hasHigh);
+        }
+
+        if (!hasLow)
+            throw new ArgumentException("Standard CRT cartridges must contain ROML data at $8000.", nameof(image));
+
+        return hasHigh
+            ? FromRawBytes(rom)
+            : FromRawBytes(rom.AsSpan(0, RomBankSize));
+    }
+
+    /// <summary>2026-12-12: retain packet validation, copy order and image parameter diagnostics while factoring CRT loading.</summary>
+    private static int ApplyCrtChip(ReadOnlySpan<byte> image, int offset, byte[] rom, ref bool hasLow, ref bool hasHigh)
+    {
             if (image.Length - offset < CrtChipHeaderSize)
                 throw new ArgumentException("CRT cartridge CHIP packet is truncated.", nameof(image));
 
@@ -116,15 +131,7 @@ public sealed class StandardCartridgeImage : IAddressSpace
                 throw new ArgumentException("Standard CRT cartridges must contain 8K ROM data at $8000 and optional 8K ROM data at $A000.", nameof(image));
             }
 
-            offset += packetLength;
-        }
-
-        if (!hasLow)
-            throw new ArgumentException("Standard CRT cartridges must contain ROML data at $8000.", nameof(image));
-
-        return hasHigh
-            ? FromRawBytes(rom)
-            : FromRawBytes(rom.AsSpan(0, RomBankSize));
+        return packetLength;
     }
 
     public byte Read(ushort address)
@@ -155,7 +162,7 @@ public sealed class StandardCartridgeImage : IAddressSpace
     {
         var result = BinaryPrimitives.ReadUInt32BigEndian(value);
         return result > int.MaxValue
-            ? throw new ArgumentException("CRT cartridge length field is too large.")
+            ? throw new ArgumentException("CRT cartridge length field is too large.", paramName: null)
             : (int)result;
     }
 

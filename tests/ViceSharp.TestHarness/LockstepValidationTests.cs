@@ -33,7 +33,7 @@ public sealed class LockstepValidationTests : IDisposable
     }
 
     /// <summary>
-    /// FR: FR-Validation-Lockstep, TR: TR-LOCKSTEP-100.
+    /// FR: FR-Validation-Lockstep.
     /// Use case: Smallest cycle window that proves the very first opcode
     /// fetch and dispatch path matches the native VICE reference; cheap
     /// enough to run on every CI build and the first to fail when the CPU

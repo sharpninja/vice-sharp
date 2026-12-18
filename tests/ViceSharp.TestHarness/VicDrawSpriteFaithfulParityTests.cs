@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001: FAITHFUL (green-now regression
+/// PLAN-VICEPARITY-001 P0-8: FAITHFUL (green-now regression
 /// lock) parity tests for the VIC-II draw and sprite FRs in
 /// artifacts/vice-parity-requirements/requirements.yaml:
 /// FR-VIC-DRAW-GFX (AC-05, AC-07..AC-13), FR-VIC-DISPLAYMODE (AC-01, AC-02,
@@ -23,6 +23,7 @@ using Xunit;
 /// per-cycle PixelSequencer rewrite. Deliberately NOT tagged ParityLegacy.
 /// VICE citations refer to native/vice/vice/src/viciisc/.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: FR-VIC-002/ac-01, FR-VIC-003/ac-01, FR-VIC-003/ac-02. This source maintenance does not authorize acceptance.</para></remarks>
 public sealed class VicDrawSpriteFaithfulParityTests
 {
     private const byte BorderBlue = 0x06;
@@ -679,70 +680,15 @@ public sealed class VicDrawSpriteFaithfulParityTests
     /// Acceptance: Every sampled pixel matches the exact palette entry of its
     /// colors[] table cell as listed in the asserts below.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-VIC-002/ac-01, FR-VIC-003/ac-01, FR-VIC-003/ac-02. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     [ParityAc("TEST-VIC-DISPLAYMODE-08", ParityTag.Faithful)]
     public void ColorsTableContentsPerModeRowMatchViceDrawCycleTable()
     {
-        // Row ECM=0 BMM=0 MCM=0: {D021, D021, CBUF, CBUF}.
-        {
-            var (vic, ram, renderer) = CreateRenderMachine(0x1B, 0x08, 0x15);
-            vic.Write(0xD021, BorderBlue);
-            int line = FirstVisibleBadLine(vic);
-            int x = vic.LeftBorderPixel;
-            ConfigureCharacterCell(ram, vic, x, line, charCode: 0x01, color: 0x0E, charByte: 0x80);
-            renderer.RenderFullFrame();
-            int y = VideoRenderer.RasterLineToFrameY(line);
-            Assert.Equal(ToBgra(0x0E), ReadPixel(renderer.FrameBuffer, x, y));
-            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x + 1, y));
-        }
-
-        // Row ECM=0 BMM=0 MCM=1: {D021, D022, D023, CBUF_MC} plus the
-        // hires-in-mc cell (cbuf bit 3 clear) whose set bit is CBUF_MC.
-        {
-            var (vic, ram, renderer) = CreateRenderMachine(0x1B, 0x18, 0x15);
-            vic.Write(0xD021, BorderBlue);
-            vic.Write(0xD022, 0x02);
-            vic.Write(0xD023, 0x04);
-            int line = FirstVisibleBadLine(vic);
-            int x = vic.LeftBorderPixel;
-            ConfigureCharacterCell(ram, vic, x, line, charCode: 0x01, color: 0x0F, charByte: 0x1B);
-            ConfigureCharacterCell(ram, vic, x + 8, line, charCode: 0x02, color: 0x05, charByte: 0x80);
-            renderer.RenderFullFrame();
-            int y = VideoRenderer.RasterLineToFrameY(line);
-            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x, y));
-            Assert.Equal(ToBgra(0x02), ReadPixel(renderer.FrameBuffer, x + 2, y));
-            Assert.Equal(ToBgra(0x04), ReadPixel(renderer.FrameBuffer, x + 4, y));
-            Assert.Equal(ToBgra(0x07), ReadPixel(renderer.FrameBuffer, x + 6, y));
-            Assert.Equal(ToBgra(0x05), ReadPixel(renderer.FrameBuffer, x + 8, y));
-            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x + 9, y));
-        }
-
-        // Row ECM=0 BMM=1 MCM=0: {VBUF_L, VBUF_L, VBUF_H, VBUF_H}.
-        {
-            var (vic, ram, renderer) = CreateRenderMachine(0x3B, 0x08, 0x18);
-            int line = FirstVisibleBadLine(vic);
-            int x = vic.LeftBorderPixel;
-            ConfigureBitmapCell(ram, vic, x, line, screenByte: 0xA5, colorRam: 0x00, bitmapByte: 0x80);
-            renderer.RenderFullFrame();
-            int y = VideoRenderer.RasterLineToFrameY(line);
-            Assert.Equal(ToBgra(0x0A), ReadPixel(renderer.FrameBuffer, x, y));
-            Assert.Equal(ToBgra(0x05), ReadPixel(renderer.FrameBuffer, x + 1, y));
-        }
-
-        // Row ECM=0 BMM=1 MCM=1: {D021, VBUF_H, VBUF_L, CBUF}.
-        {
-            var (vic, ram, renderer) = CreateRenderMachine(0x3B, 0x18, 0x18);
-            vic.Write(0xD021, BorderBlue);
-            int line = FirstVisibleBadLine(vic);
-            int x = vic.LeftBorderPixel;
-            ConfigureBitmapCell(ram, vic, x, line, screenByte: 0xA5, colorRam: 0x0E, bitmapByte: 0x1B);
-            renderer.RenderFullFrame();
-            int y = VideoRenderer.RasterLineToFrameY(line);
-            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x, y));
-            Assert.Equal(ToBgra(0x0A), ReadPixel(renderer.FrameBuffer, x + 2, y));
-            Assert.Equal(ToBgra(0x05), ReadPixel(renderer.FrameBuffer, x + 4, y));
-            Assert.Equal(ToBgra(0x0E), ReadPixel(renderer.FrameBuffer, x + 6, y));
-        }
+        CheckStandardCharacterTableRow();
+        CheckMulticolorCharacterTableRow();
+        CheckStandardBitmapTableRow();
+        CheckMulticolorBitmapTableRow();
 
         // Row ECM=1 BMM=0 MCM=0: {D02X_EXT, D02X_EXT, CBUF, CBUF}.
         {
@@ -781,6 +727,90 @@ public sealed class VicDrawSpriteFaithfulParityTests
             int y = VideoRenderer.RasterLineToFrameY(line);
             Assert.Equal(ToBgra(0x00), ReadPixel(renderer.FrameBuffer, x, y));
             Assert.Equal(ToBgra(0x00), ReadPixel(renderer.FrameBuffer, x + 1, y));
+        }
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckStandardCharacterTableRow sequence for ColorsTableContentsPerModeRowMatchViceDrawCycleTable.</summary>
+    /// <remarks>2026-12-12: FR-VIC-002/ac-01. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckStandardCharacterTableRow()
+    {
+        // Row ECM=0 BMM=0 MCM=0: {D021, D021, CBUF, CBUF}.
+        {
+            var (vic, ram, renderer) = CreateRenderMachine(0x1B, 0x08, 0x15);
+            vic.Write(0xD021, BorderBlue);
+            int line = FirstVisibleBadLine(vic);
+            int x = vic.LeftBorderPixel;
+            ConfigureCharacterCell(ram, vic, x, line, charCode: 0x01, color: 0x0E, charByte: 0x80);
+            renderer.RenderFullFrame();
+            int y = VideoRenderer.RasterLineToFrameY(line);
+            Assert.Equal(ToBgra(0x0E), ReadPixel(renderer.FrameBuffer, x, y));
+            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x + 1, y));
+        }
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckMulticolorCharacterTableRow sequence for ColorsTableContentsPerModeRowMatchViceDrawCycleTable.</summary>
+    /// <remarks>2026-12-12: FR-VIC-002/ac-01. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckMulticolorCharacterTableRow()
+    {
+
+        // Row ECM=0 BMM=0 MCM=1: {D021, D022, D023, CBUF_MC} plus the
+        // hires-in-mc cell (cbuf bit 3 clear) whose set bit is CBUF_MC.
+        {
+            var (vic, ram, renderer) = CreateRenderMachine(0x1B, 0x18, 0x15);
+            vic.Write(0xD021, BorderBlue);
+            vic.Write(0xD022, 0x02);
+            vic.Write(0xD023, 0x04);
+            int line = FirstVisibleBadLine(vic);
+            int x = vic.LeftBorderPixel;
+            ConfigureCharacterCell(ram, vic, x, line, charCode: 0x01, color: 0x0F, charByte: 0x1B);
+            ConfigureCharacterCell(ram, vic, x + 8, line, charCode: 0x02, color: 0x05, charByte: 0x80);
+            renderer.RenderFullFrame();
+            int y = VideoRenderer.RasterLineToFrameY(line);
+            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x, y));
+            Assert.Equal(ToBgra(0x02), ReadPixel(renderer.FrameBuffer, x + 2, y));
+            Assert.Equal(ToBgra(0x04), ReadPixel(renderer.FrameBuffer, x + 4, y));
+            Assert.Equal(ToBgra(0x07), ReadPixel(renderer.FrameBuffer, x + 6, y));
+            Assert.Equal(ToBgra(0x05), ReadPixel(renderer.FrameBuffer, x + 8, y));
+            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x + 9, y));
+        }
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckStandardBitmapTableRow sequence for ColorsTableContentsPerModeRowMatchViceDrawCycleTable.</summary>
+    /// <remarks>2026-12-12: FR-VIC-003/ac-01. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckStandardBitmapTableRow()
+    {
+
+        // Row ECM=0 BMM=1 MCM=0: {VBUF_L, VBUF_L, VBUF_H, VBUF_H}.
+        {
+            var (vic, ram, renderer) = CreateRenderMachine(0x3B, 0x08, 0x18);
+            int line = FirstVisibleBadLine(vic);
+            int x = vic.LeftBorderPixel;
+            ConfigureBitmapCell(ram, vic, x, line, screenByte: 0xA5, colorRam: 0x00, bitmapByte: 0x80);
+            renderer.RenderFullFrame();
+            int y = VideoRenderer.RasterLineToFrameY(line);
+            Assert.Equal(ToBgra(0x0A), ReadPixel(renderer.FrameBuffer, x, y));
+            Assert.Equal(ToBgra(0x05), ReadPixel(renderer.FrameBuffer, x + 1, y));
+        }
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckMulticolorBitmapTableRow sequence for ColorsTableContentsPerModeRowMatchViceDrawCycleTable.</summary>
+    /// <remarks>2026-12-12: FR-VIC-003/ac-02. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckMulticolorBitmapTableRow()
+    {
+
+        // Row ECM=0 BMM=1 MCM=1: {D021, VBUF_H, VBUF_L, CBUF}.
+        {
+            var (vic, ram, renderer) = CreateRenderMachine(0x3B, 0x18, 0x18);
+            vic.Write(0xD021, BorderBlue);
+            int line = FirstVisibleBadLine(vic);
+            int x = vic.LeftBorderPixel;
+            ConfigureBitmapCell(ram, vic, x, line, screenByte: 0xA5, colorRam: 0x0E, bitmapByte: 0x1B);
+            renderer.RenderFullFrame();
+            int y = VideoRenderer.RasterLineToFrameY(line);
+            Assert.Equal(ToBgra(BorderBlue), ReadPixel(renderer.FrameBuffer, x, y));
+            Assert.Equal(ToBgra(0x0A), ReadPixel(renderer.FrameBuffer, x + 2, y));
+            Assert.Equal(ToBgra(0x05), ReadPixel(renderer.FrameBuffer, x + 4, y));
+            Assert.Equal(ToBgra(0x0E), ReadPixel(renderer.FrameBuffer, x + 6, y));
         }
     }
 

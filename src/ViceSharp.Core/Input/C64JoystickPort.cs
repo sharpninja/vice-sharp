@@ -2,18 +2,7 @@ using ViceSharp.Abstractions;
 
 namespace ViceSharp.Core.Input;
 
-/// <summary>
-/// C64 Digital Joystick Port implementation.
-/// </summary>
-/// <summary>
-/// FR-INP-003. A mouse port accepts host pointer deltas.
-/// </summary>
-public interface IMousePort
-{
-    /// <summary>Apply host pointer deltas to the pot position.</summary>
-    void ApplyDelta(int deltaX, int deltaY);
-}
-
+/// <remarks>Analyzer repair context (2026-12-12): FR-INP-006 ac-7. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class C64JoystickPort : IInputSource, IMousePort
 {
     [Flags]
@@ -29,7 +18,10 @@ public sealed class C64JoystickPort : IInputSource, IMousePort
 
     public DeviceId Id => new DeviceId(0x0009);
     public string Name => "C64 Joystick Port";
-    public bool IsConnected => true;
+    /// <summary>2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-joyport-selectors.
+    /// The slot is present even when its snapshot selected no digital device.
+    /// </summary>
+    public bool IsConnected { get; internal set; } = true;
 
     public JoystickButtons State { get; set; }
 
@@ -57,11 +49,12 @@ public sealed class C64JoystickPort : IInputSource, IMousePort
 
     /// <summary>
     /// Read joystick state for CIA port (active low, VICE-style)
+    /// 2026-11-27, ac-c64-native-joyport-selectors. A port with no selected device has all lines high.
     /// </summary>
     public byte ReadPortState()
     {
         // C64 joystick is active low: 0 = pressed
-        return (byte)(0xE0 | ((byte)~(byte)State & 0x1F));
+        return IsConnected ? (byte)(0xE0 | ((byte)~(byte)State & 0x1F)) : (byte)0xFF;
     }
     
     // VICE-style: POT X/Y for paddles (255 = not pressed).
@@ -110,9 +103,9 @@ public sealed class C64JoystickPort : IInputSource, IMousePort
         _potY = (byte)((_mouseY & 0x7F) + 0x40);
     }
     
-    public bool Up => (State & JoystickButtons.Up) != 0;
-    public bool Down => (State & JoystickButtons.Down) != 0;
-    public bool Left => (State & JoystickButtons.Left) != 0;
-    public bool Right => (State & JoystickButtons.Right) != 0;
-    public bool Fire => (State & JoystickButtons.Fire) != 0;
+    public bool Up => (State & JoystickButtons.Up) != JoystickButtons.None;
+    public bool Down => (State & JoystickButtons.Down) != JoystickButtons.None;
+    public bool Left => (State & JoystickButtons.Left) != JoystickButtons.None;
+    public bool Right => (State & JoystickButtons.Right) != JoystickButtons.None;
+    public bool Fire => (State & JoystickButtons.Fire) != JoystickButtons.None;
 }

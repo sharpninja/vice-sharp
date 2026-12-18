@@ -1,6 +1,5 @@
 namespace ViceSharp.TestHarness;
 
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -23,6 +22,9 @@ using Xunit;
 /// time to force zero violations regardless of the ratchet baseline.
 /// QA-XMLDOCS-001 is closed when <see cref="ExpectedMaxViolations"/> remains 0.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+/// <remarks>2026-12-13, MEMORY-BESTPRACTICE-100 section 4: retain the original repository source convention in separate integration ownership, with its original assertions and configured regex policy.</remarks>
+[global::Xunit.Trait("Category", "Integration")]
 public sealed class XmlDocsConventionTests
 {
     /// <summary>
@@ -35,6 +37,9 @@ public sealed class XmlDocsConventionTests
     // carry FR/TR + Use case + Acceptance markers. Adhoc + Benchmark
     // tests retrofitted in this same merge to keep the count from drifting.
 
+    /// <summary>Retain the existing TestMethodPattern regex policy and source checks.</summary>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "TestMethodPattern: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     private static readonly Regex TestMethodPattern = new(
         @"(?<doc>(?:^[ \t]*///[^\n]*\n)+)?[ \t]*\[(?:Xunit\.)?(?<attr>Fact|Theory|ViceFact|ViceTheory)(?:Attribute)?(?:\([^)]*\))?\][^\n]*\n(?:[ \t]*\[[^\]]+\][^\n]*\n)*[ \t]*public\s+(?:async\s+)?(?:Task|ValueTask|void)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(",
         RegexOptions.Multiline | RegexOptions.Compiled);
@@ -125,30 +130,6 @@ public sealed class XmlDocsConventionTests
 
     private static string ResolveSourceDirectory()
     {
-        var metadata = typeof(XmlDocsConventionTests)
-            .Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => string.Equals(
-                a.Key,
-                "TestHarnessSourceDirectory",
-                StringComparison.Ordinal));
-
-        if (metadata?.Value is { Length: > 0 } recordedPath && Directory.Exists(recordedPath))
-            return recordedPath;
-
-        // Fallback: walk up from the test assembly's bin/ until we find this file.
-        var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current is not null)
-        {
-            var candidate = Path.Combine(current.FullName, "ViceSharp.TestHarness.csproj");
-            if (File.Exists(candidate))
-                return current.FullName;
-
-            current = current.Parent;
-        }
-
-        throw new InvalidOperationException(
-            "Unable to resolve ViceSharp.TestHarness source directory for XMLDOCS scan. "
-            + "Ensure the TestHarnessSourceDirectory AssemblyMetadata attribute is set in the csproj.");
+        return TestHarnessSource.FindDirectory();
     }
 }

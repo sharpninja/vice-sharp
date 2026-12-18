@@ -58,6 +58,12 @@ public sealed class LiveHandlerTraceTests
         }
     }
 
+    /// <summary>Finds the original VSF module data offset using ordinal module-name equality.</summary>
+    /// <param name="b">Original snapshot bytes and framing.</param>
+    /// <param name="name">The module name matched with the original ordinal semantics.</param>
+    /// <returns>The original module data offset.</returns>
+    /// <exception cref="InvalidOperationException">The original module walk cannot find the requested name.</exception>
+    /// <remarks>2026-12-13, FR-MON-001/ac-01 and TEST-MON-001. Make the existing string operator's ordinal semantics explicit while preserving module order, bytes, bounds, returned lengths and errors. Supplementary monitor evidence only; no acceptance change.</remarks>
     private static int FindModuleData(byte[] b, string name)
     {
         int pos = 58;
@@ -65,7 +71,7 @@ public sealed class LiveHandlerTraceTests
         {
             var moduleName = Encoding.ASCII.GetString(b, pos, 16).TrimEnd('\0', ' ');
             uint size = BitConverter.ToUInt32(b, pos + 18);
-            if (moduleName == name) return pos + 22;
+            if (string.Equals(moduleName, name, StringComparison.Ordinal)) return pos + 22;
             if (size < 22 || pos + (int)size > b.Length) break;
             pos += (int)size;
         }

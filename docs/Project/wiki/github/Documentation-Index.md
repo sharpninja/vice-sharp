@@ -44,14 +44,17 @@ The current plans are the controlling forward-looking documents. Historical iter
 
 ## Lockstep receipts (durable)
 
-- [receipts-lockstep-10s-2026-08-06.txt](receipts-lockstep-10s-2026-08-06.txt) - VIC-20 PAL 10 s every-cycle A/X/Y/S/P/PC vs xvic
-- [receipts-lockstep-10s-ntsc-2026-08-06.txt](receipts-lockstep-10s-ntsc-2026-08-06.txt) - VIC-20 NTSC 10 s (soft-BIT / VIA bus-visible realign)
-- [receipts-lockstep-vice-realign-2026-08-06.txt](receipts-lockstep-vice-realign-2026-08-06.txt) - VICE realign notes (V-bus, color RAM, order)
+The historical lockstep receipts are linked below. Local copies of the three lockstep text files are under `docs/receipts/legacy-docs-root/` in the checkout that retained them.
+
+- [receipts-lockstep-10s-2026-08-06.txt](https://github.com/sharpninja/vice-sharp/blob/74eafc9e72ad6f45dfce68832ab234ac22024a92/docs/receipts-lockstep-10s-2026-08-06.txt) - VIC-20 PAL 10 s every-cycle A/X/Y/S/P/PC vs xvic
+- [receipts-lockstep-10s-ntsc-2026-08-06.txt](https://github.com/sharpninja/vice-sharp/blob/74eafc9e72ad6f45dfce68832ab234ac22024a92/docs/receipts-lockstep-10s-ntsc-2026-08-06.txt) - VIC-20 NTSC 10 s (soft-BIT / VIA bus-visible realign)
+- [receipts-lockstep-vice-realign-2026-08-06.txt](https://github.com/sharpninja/vice-sharp/blob/74eafc9e72ad6f45dfce68832ab234ac22024a92/docs/receipts-lockstep-vice-realign-2026-08-06.txt) - VICE realign notes (V-bus, color RAM, order)
 - [audit-vic20-vs-vice-2026-08-07.md](audit-vic20-vs-vice-2026-08-07.md) - VIC-20 vs xvic Exact/Partial/Missing matrix (rebaselined 2026-08-08)
-- [receipts/hostile-validator-20260808T094911Z.md](receipts/hostile-validator-20260808T094911Z.md) - hostile AGREE: READY first_x borders
-- [receipts/hostile-validator-20260808T103211Z.md](receipts/hostile-validator-20260808T103211Z.md) - hostile AGREE: flash cart builder
-- [receipts/wrapup-fe3-flash040-pixel-fb-20260811.txt](receipts/wrapup-fe3-flash040-pixel-fb-20260811.txt) - FE3 flash040 + xvic pixel FB focused gate
-Ephemeral intermediate probe logs (`docs/*-focused-*.log`, `docs/2s-*.log`, `docs/10s-*.log`, `docs/xvic-*` captures from debug slices) are not wiki content; prefer durable receipts above.
+- [receipts/hostile-validator-20260808T094911Z.md](https://github.com/sharpninja/vice-sharp/blob/109a4118459179ebe4aac7241c44d5546345e5af/docs/receipts/hostile-validator-20260808T094911Z.md) - hostile AGREE: READY first_x borders
+- [receipts/hostile-validator-20260808T103211Z.md](https://github.com/sharpninja/vice-sharp/blob/109a4118459179ebe4aac7241c44d5546345e5af/docs/receipts/hostile-validator-20260808T103211Z.md) - hostile AGREE: flash cart builder
+- [receipts/wrapup-fe3-flash040-pixel-fb-20260811.txt](https://github.com/sharpninja/vice-sharp/blob/109a4118459179ebe4aac7241c44d5546345e5af/docs/receipts/wrapup-fe3-flash040-pixel-fb-20260811.txt) - FE3 flash040 + xvic pixel FB focused gate
+
+Intermediate probe logs from the former top level of `docs/` were moved to the same local archive.
 
 ## Continuity
 

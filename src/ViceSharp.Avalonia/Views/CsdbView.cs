@@ -28,6 +28,7 @@ public sealed class CsdbView : UserControl
 
     /// <summary>Creates the view.</summary>
     /// <param name="host">The shared RomM library host view-model.</param>
+    /// <remarks>2026-12-12: FR-CSDB-001/ac-01. Create the discovery view and retain default UI context capture on both event callbacks.</remarks>
     public CsdbView(RomMLibraryViewModel host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -39,7 +40,7 @@ public sealed class CsdbView : UserControl
         _sid = new CheckBox { Content = "SID", IsChecked = true };
 
         var searchButton = new Button { Content = "Search" };
-        searchButton.Click += async (_, _) => await SearchAsync();
+        searchButton.Click += async (_, _) => await SearchAsync().ConfigureAwait(true);
 
         var searchRow = new StackPanel
         {
@@ -58,7 +59,7 @@ public sealed class CsdbView : UserControl
         };
 
         var ingest = new Button { Content = "Ingest + scan" };
-        ingest.Click += async (_, _) => await IngestAsync();
+        ingest.Click += async (_, _) => await IngestAsync().ConfigureAwait(true);
 
         _status = new TextBlock
         {
@@ -89,9 +90,13 @@ public sealed class CsdbView : UserControl
         Bind();
     }
 
+    /// <summary>Retain null-safe ordinal host notification matching and the existing Bind call.</summary>
+    /// <param name="sender">The original UI event source.</param>
+    /// <param name="e">The original event arguments.</param>
+    /// <remarks>2026-12-12: FR-CSDB-001/ac-01. Retain null-safe ordinal host notification matching and the existing Bind call.</remarks>
     private void OnHostChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(RomMLibraryViewModel.Csdb))
+        if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.Csdb), StringComparison.Ordinal))
         {
             Bind();
         }
@@ -105,6 +110,9 @@ public sealed class CsdbView : UserControl
             : "Search CSDb, select releases, then Ingest + scan.";
     }
 
+    /// <summary>Forward the existing query and kind selection and resume on the original UI context.</summary>
+    /// <returns>A task representing the existing search operation.</returns>
+    /// <remarks>2026-12-12: FR-CSDB-001/ac-01. Forward the existing query and kind selection and resume on the original UI context.</remarks>
     private async Task SearchAsync()
     {
         if (_host.Csdb is null)
@@ -129,9 +137,12 @@ public sealed class CsdbView : UserControl
             _host.Csdb.Kinds.Add(CsdbKind.Sid);
         }
 
-        await _host.Csdb.SearchAsync();
+        await _host.Csdb.SearchAsync().ConfigureAwait(true);
     }
 
+    /// <summary>Forward selected releases and update the existing status after resuming on the UI context.</summary>
+    /// <returns>A task representing the existing ingest operation and status update.</returns>
+    /// <remarks>2026-12-12: FR-CSDB-001/ac-02. Forward selected releases and update the existing status after resuming on the UI context.</remarks>
     private async Task IngestAsync()
     {
         if (_host.Csdb is null)
@@ -150,7 +161,7 @@ public sealed class CsdbView : UserControl
             return;
         }
 
-        await _host.Csdb.IngestAsync(selections, force: false);
+        await _host.Csdb.IngestAsync(selections, force: false).ConfigureAwait(true);
         _status.Text = _host.Csdb.LastResult is { } result
             ? $"Ingested {result.Ingested}, skipped {result.Skipped}, failed {result.Failed}; scanned={result.Scanned}."
             : "Ingest requested.";

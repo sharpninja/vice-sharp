@@ -11,7 +11,7 @@ using ViceSharp.Host.Audio;
 using Xunit;
 
 /// <summary>
-/// FR/TR: FR-SIDAUDIO-001 / TEST-SIDAUDIO-002.
+/// FR: FR-SIDAUDIO-001, FR-SID-013.
 /// End-to-end proof that live SID audio actually flows: a real C64 built with an
 /// audio backend, driven for several frames with a voice gated, must deliver a
 /// continuous ~44.1 kHz stream of TIME-VARYING samples to the backend (not the

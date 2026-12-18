@@ -21,6 +21,8 @@ using Xunit;
 /// PropertyChanged notifications, slot-level state transitions, and
 /// limiter clamping at the view-model layer. BACKFILL-HOSTUI-001.
 /// </summary>
+/// <remarks>2026-12-12: FR-AUDIOOUT-001; FR-CFG-006; FR-CPUTICK-001; FR-DRVLED-001; FR-DRVTRUE-001; FR-HOST-006; FR-IECLOAD-001; FR-INP-001; FR-PACESEL-001; FR-ROMM-LAUNCH-001; FR-SIDEBARUI-001; FR-UI-002; FR-UI-003; FR-UIFLYOUT-001; FR-UIPERIPHERAL-001; FR-UISETTINGS-001; FR-VIC20-002; FR-WARP-001; TEST-AUDIOOUT-001; TEST-CPUTICK-001; TEST-DRVLED-001; TEST-DRVTRUE-001; TEST-PACESEL-001; TEST-SIDEBARUI-001; TEST-UI-001; TEST-UIFLYOUT-001; TEST-UIPERIPHERAL-001; TEST-UISET-001; TEST-UISET-002; TEST-UISETTINGS-001; TR-AUDIOOUT-MASTER-001; TR-CPU-TICK-001; TR-MVVM-001; TR-PACESEL-STRAT-001; TR-SIDEBARUI-LAYOUT-001; TR-UI-SHELL-001; TR-UIAXAML-VIEWS-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+/// <remarks>2026-12-13: FR-UIPERIPHERAL-001/ac-01. Use relative synthetic fixture paths without machine roots; preserve assertions, case identities, path aliases and mock controls. No new criterion or acceptance claim.</remarks>
 public sealed class AttachPanelViewModelTests
 {
     /// <summary>
@@ -31,6 +33,10 @@ public sealed class AttachPanelViewModelTests
     /// requested, keyboard automation is queued on that rig. The test firmware exercises
     /// wiring only.
     /// </summary>
+    /// <param name="autostart">The existing autostart input.</param>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001; FR-ROMM-LAUNCH-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -38,21 +44,7 @@ public sealed class AttachPanelViewModelTests
     {
         var ct = TestContext.Current.CancellationToken;
         byte[] program = [0x0c, 0x08, 0x0a, 0x00, 0x99, 0x22, 0x54, 0x36, 0x34, 0x22, 0x00, 0x00, 0x00];
-        var source = new byte[96 + program.Length];
-        "C64S tape image file"u8.CopyTo(source);
-        source[0x20] = 1;
-        source[0x21] = 1;
-        source[0x22] = 1;
-        source[0x24] = 1;
-        source[0x40] = 1;
-        source[0x41] = 0x82;
-        source[0x42] = 0x01;
-        source[0x43] = 0x08;
-        source[0x44] = (byte)(1 + program.Length);
-        source[0x45] = 0x08;
-        source[0x48] = 96;
-        "SYNTHETIC"u8.CopyTo(source.AsSpan(0x50));
-        program.CopyTo(source.AsSpan(96));
+        var source = BanachCreateSyntheticTape(program);
         var sourcePath = Path.Combine(Path.GetTempPath(), $"synthetic-{Guid.NewGuid():N}.t64");
         await File.WriteAllBytesAsync(sourcePath, source, ct);
         string? convertedPath = null;
@@ -74,10 +66,10 @@ public sealed class AttachPanelViewModelTests
             Assert.True(slot.TrueDrive);
             Assert.True(slot.IsAttached);
             Assert.Equal(sourcePath, Assert.Single(slot.RecentFiles));
-            Assert.NotEqual(sourcePath, convertedPath);
+            Assert.NotEqual(sourcePath, convertedPath, global::System.StringComparer.Ordinal);
             Assert.Equal(".d64", Path.GetExtension(convertedPath));
             Assert.NotEmpty(client.SessionId);
-            Assert.NotEqual(originalSessionId, client.SessionId);
+            Assert.NotEqual(originalSessionId, client.SessionId, global::System.StringComparer.Ordinal);
             Assert.False(host.Registry.TryGet(originalSessionId, out _));
             Assert.True(host.Registry.TryGet(client.SessionId, out var session));
             Assert.IsType<CoordinatorMachine>(session.Machine);
@@ -94,7 +86,7 @@ public sealed class AttachPanelViewModelTests
         }
         finally
         {
-            if (!string.IsNullOrEmpty(convertedPath) && convertedPath != sourcePath)
+            if (!string.IsNullOrEmpty(convertedPath) && !string.Equals(convertedPath, sourcePath, global::System.StringComparison.Ordinal))
                 File.Delete(convertedPath);
             File.Delete(sourcePath);
         }
@@ -168,7 +160,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: A freshly constructed attach panel must expose a
     /// deterministic default state so the UI binds against known
@@ -204,7 +196,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: The view-model must reject a null host client at
     /// construction so the UI fails fast rather than crashing later
@@ -219,7 +211,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: Toggling the dock side via DockLeft/DockRight is a
     /// pure view-model state change and MUST raise a PropertyChanged
@@ -228,6 +220,8 @@ public sealed class AttachPanelViewModelTests
     /// DockSide becomes Right; DockLeft raises the same notification
     /// and DockSide becomes Left.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void DockSideToggle_RaisesPropertyChanged()
     {
@@ -236,16 +230,16 @@ public sealed class AttachPanelViewModelTests
 
         viewModel.DockRight();
         Assert.Equal(AttachDockSide.Right, viewModel.DockSide);
-        Assert.Contains(nameof(viewModel.DockSide), changes);
+        Assert.Contains(nameof(viewModel.DockSide), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         viewModel.DockLeft();
         Assert.Equal(AttachDockSide.Left, viewModel.DockSide);
-        Assert.Contains(nameof(viewModel.DockSide), changes);
+        Assert.Contains(nameof(viewModel.DockSide), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: The sidebar tab selection (Peripherals/Settings/
     /// Monitor) is a UI-only navigation concern and must drive
@@ -254,6 +248,8 @@ public sealed class AttachPanelViewModelTests
     /// raise PropertyChanged("ActiveTab"); ShowPeripherals restores
     /// the default tab.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void ActiveTabNavigation_RaisesPropertyChanged()
     {
@@ -262,21 +258,21 @@ public sealed class AttachPanelViewModelTests
 
         viewModel.ShowSettings();
         Assert.Equal(SidebarTab.Settings, viewModel.ActiveTab);
-        Assert.Contains(nameof(viewModel.ActiveTab), changes);
+        Assert.Contains(nameof(viewModel.ActiveTab), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         viewModel.ShowMonitor();
         Assert.Equal(SidebarTab.Monitor, viewModel.ActiveTab);
-        Assert.Contains(nameof(viewModel.ActiveTab), changes);
+        Assert.Contains(nameof(viewModel.ActiveTab), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         viewModel.ShowPeripherals();
         Assert.Equal(SidebarTab.Peripherals, viewModel.ActiveTab);
-        Assert.Contains(nameof(viewModel.ActiveTab), changes);
+        Assert.Contains(nameof(viewModel.ActiveTab), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: Limiter rate is a bounded percentage; values outside
     /// the [LimiterMinimumPercent, LimiterMaximumPercent] range must be
@@ -287,6 +283,8 @@ public sealed class AttachPanelViewModelTests
     /// LimiterMinimumPercent; both clamped values mark
     /// HasPendingSettingsChanges true and raise PropertyChanged.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void LimiterRatePercent_ClampsOutOfRangeValues()
     {
@@ -295,17 +293,17 @@ public sealed class AttachPanelViewModelTests
 
         viewModel.LimiterRatePercent = 9_999;
         Assert.Equal(AttachPanelViewModel.LimiterMaximumPercent, viewModel.LimiterRatePercent);
-        Assert.Contains(nameof(viewModel.LimiterRatePercent), changes);
+        Assert.Contains(nameof(viewModel.LimiterRatePercent), changes, global::System.StringComparer.Ordinal);
         Assert.True(viewModel.HasPendingSettingsChanges);
 
         changes.Clear();
         viewModel.LimiterRatePercent = -50;
         Assert.Equal(AttachPanelViewModel.LimiterMinimumPercent, viewModel.LimiterRatePercent);
-        Assert.Contains(nameof(viewModel.LimiterRatePercent), changes);
+        Assert.Contains(nameof(viewModel.LimiterRatePercent), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachPanelViewModel).
     /// Use case: Changing a settings field whose change requires a
     /// session restart must surface the RequiresRestart flag so the UI
@@ -314,6 +312,8 @@ public sealed class AttachPanelViewModelTests
     /// marks both HasPendingSettingsChanges and RequiresRestart true
     /// and emits PropertyChanged for both flags.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void RestartRelevantSettingChange_FlagsRequiresRestart()
     {
@@ -324,18 +324,20 @@ public sealed class AttachPanelViewModelTests
 
         Assert.True(viewModel.HasPendingSettingsChanges);
         Assert.True(viewModel.RequiresRestart);
-        Assert.Contains(nameof(viewModel.HasPendingSettingsChanges), changes);
-        Assert.Contains(nameof(viewModel.RequiresRestart), changes);
+        Assert.Contains(nameof(viewModel.HasPendingSettingsChanges), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.RequiresRestart), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001.
+    /// FR: FR-UI-001, TR: TR-MVVM-001.
     /// Use case: Avalonia ComboBox can briefly push null while its ItemsSource is
     /// being replaced from host settings; the view-model must keep a valid profile
     /// so startup/debug refresh cannot fault while recomputing settings state.
     /// Acceptance: Setting SelectedMachineProfile to null is ignored, does not mark
     /// settings dirty, and persistence capture still has the original profile id.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void SelectedMachineProfile_TransientNullSelection_IsIgnored()
     {
@@ -348,7 +350,7 @@ public sealed class AttachPanelViewModelTests
         Assert.Same(selectedProfile, viewModel.SelectedMachineProfile);
         Assert.False(viewModel.HasPendingSettingsChanges);
         Assert.False(viewModel.RequiresRestart);
-        Assert.DoesNotContain(nameof(viewModel.SelectedMachineProfile), changes);
+        Assert.DoesNotContain(nameof(viewModel.SelectedMachineProfile), changes, global::System.StringComparer.Ordinal);
         Assert.Equal(selectedProfile.Id, viewModel.CapturePersistedSettings().MachineProfileId);
     }
 
@@ -359,6 +361,9 @@ public sealed class AttachPanelViewModelTests
     /// Acceptance: The visibility binding updates immediately. Unchanged and null
     /// selections do not trigger it.
     /// </summary>
+    /// <param name="profileId">The existing profileId input.</param>
+    /// <remarks>2026-12-12: FR-UI-003; FR-VIC20-002; TEST-UISET-001; TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Theory]
     [InlineData("vic20")]
     [InlineData("vic20ntsc")]
@@ -366,24 +371,24 @@ public sealed class AttachPanelViewModelTests
     {
         var viewModel = new AttachPanelViewModel(new DisconnectedHostProtocolClient());
         var c64 = viewModel.SelectedMachineProfile;
-        var vic20 = viewModel.MachineProfiles.Single(profile => profile.Id == profileId);
+        var vic20 = viewModel.MachineProfiles.Single(profile => string.Equals(profile.Id, profileId, global::System.StringComparison.Ordinal));
         var changes = TrackPropertyChanges(viewModel);
 
         viewModel.SelectedMachineProfile = vic20;
 
         Assert.True(viewModel.IsVic20Selected);
-        Assert.Contains(nameof(viewModel.IsVic20Selected), changes);
+        Assert.Contains(nameof(viewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
         Assert.True(viewModel.RequiresRestart);
         changes.Clear();
 
         viewModel.SelectedMachineProfile = vic20;
         viewModel.SelectedMachineProfile = null!;
 
-        Assert.DoesNotContain(nameof(viewModel.IsVic20Selected), changes);
+        Assert.DoesNotContain(nameof(viewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
         viewModel.SelectedMachineProfile = c64;
 
         Assert.False(viewModel.IsVic20Selected);
-        Assert.Contains(nameof(viewModel.IsVic20Selected), changes);
+        Assert.Contains(nameof(viewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -411,6 +416,8 @@ public sealed class AttachPanelViewModelTests
     /// Acceptance: anchored Left gives SplitterDock Right; anchored Right gives Dock Left;
     ///   switching anchors raises PropertyChanged for SplitterDock.
     /// </summary>
+    /// <remarks>2026-12-12: FR-SIDEBARUI-001; TEST-SIDEBARUI-001; TR-SIDEBARUI-LAYOUT-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void Splitter_Dock_TracksAnchorSide()
     {
@@ -423,7 +430,7 @@ public sealed class AttachPanelViewModelTests
         viewModel.DockRight();
 
         Assert.Equal(global::Avalonia.Controls.Dock.Left, viewModel.SplitterDock);
-        Assert.Contains(nameof(viewModel.SplitterDock), changes);
+        Assert.Contains(nameof(viewModel.SplitterDock), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -493,7 +500,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: A freshly constructed attach slot exposes the
     /// canonical identifiers (Slot, Title, MediaKind, FilePatterns)
@@ -523,7 +530,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: When the host reports a successful attachment the
     /// slot view-model must reflect the attached state, capture the
@@ -534,6 +541,8 @@ public sealed class AttachPanelViewModelTests
     /// FilePath matches the host-returned path, StatusText shows the
     /// display name, and RecentFiles contains the picker path.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void AttachSlotViewModel_ApplyAttachmentReflectsHostState()
     {
@@ -542,27 +551,27 @@ public sealed class AttachPanelViewModelTests
 
         var attachment = new MediaAttachmentDto(
             MediaSlot.Drive8,
-            @"C:\host\managed\demo.d64",
+            @"host/managed/demo.d64",
             "demo.d64",
             true,
             true,
             true);
 
-        slot.ApplyAttachment(attachment, @"C:\picker\demo.d64");
+        slot.ApplyAttachment(attachment, @"picker/demo.d64");
 
         Assert.True(slot.IsAttached);
         Assert.True(slot.IsReadOnly);
-        Assert.Equal(@"C:\host\managed\demo.d64", slot.FilePath);
+        Assert.Equal(@"host/managed/demo.d64", slot.FilePath);
         Assert.Equal("demo.d64", slot.StatusText);
         Assert.False(slot.HasValidationError);
-        Assert.Contains(@"C:\picker\demo.d64", slot.RecentFiles);
-        Assert.Contains(nameof(slot.IsAttached), changes);
-        Assert.Contains(nameof(slot.FilePath), changes);
-        Assert.Contains(nameof(slot.StatusText), changes);
+        Assert.Contains(@"picker/demo.d64", slot.RecentFiles, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(slot.IsAttached), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(slot.FilePath), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(slot.StatusText), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: A staged attachment (AppliedToRuntime=false) must be
     /// distinguished from an applied attachment so the UI can mark it
@@ -578,7 +587,7 @@ public sealed class AttachPanelViewModelTests
 
         slot.ApplyAttachment(new MediaAttachmentDto(
             MediaSlot.Drive8,
-            @"C:\host\managed\demo.d64",
+            @"host/managed/demo.d64",
             "demo.d64",
             true,
             false,
@@ -589,7 +598,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: MarkEmpty must reset the slot to its empty state and
     /// MarkError must surface the host's failure message so the UI
@@ -599,13 +608,15 @@ public sealed class AttachPanelViewModelTests
     /// stores the message in ValidationError, flips HasValidationError
     /// to true, and sets StatusText to "Error".
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void AttachSlotViewModel_MarkEmptyAndMarkErrorTransitionsAreVisible()
     {
         var slot = new AttachSlotViewModel(MediaSlot.Drive8, "Drive 8", "Disk", new[] { "*.d64" });
         slot.ApplyAttachment(new MediaAttachmentDto(
             MediaSlot.Drive8,
-            @"C:\host\managed\demo.d64",
+            @"host/managed/demo.d64",
             "demo.d64",
             true,
             false,
@@ -619,19 +630,19 @@ public sealed class AttachPanelViewModelTests
         Assert.Equal("Empty", slot.StatusText);
         Assert.Equal(string.Empty, slot.ValidationError);
         Assert.False(slot.HasValidationError);
-        Assert.Contains(nameof(slot.IsAttached), changes);
+        Assert.Contains(nameof(slot.IsAttached), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         slot.MarkError("Disk image unreadable.");
         Assert.True(slot.HasValidationError);
         Assert.Equal("Disk image unreadable.", slot.ValidationError);
         Assert.Equal("Error", slot.StatusText);
-        Assert.Contains(nameof(slot.ValidationError), changes);
-        Assert.Contains(nameof(slot.StatusText), changes);
+        Assert.Contains(nameof(slot.ValidationError), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(slot.StatusText), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: AddRecentFile must build a most-recent-first MRU list
     /// without duplicates and capped at six entries so the UI can show
@@ -670,7 +681,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 AttachSlotViewModel).
     /// Use case: The slot's IsReadOnly property is user-controlled
     /// (the only public setter on the slot view-model) so the UI can
@@ -695,7 +706,7 @@ public sealed class AttachPanelViewModelTests
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 + Warp Mode addition).
     /// Use case: The UI must be able to toggle the limiter on/off to
     /// enter "Warp" (uncapped) mode for profiling or fast-forward.
@@ -703,6 +714,8 @@ public sealed class AttachPanelViewModelTests
     /// both LimiterEnabled and HasPendingSettingsChanges, and the
     /// value is reflected immediately.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void LimiterEnabled_ToggleRaisesPropertyChanged()
     {
@@ -713,17 +726,17 @@ public sealed class AttachPanelViewModelTests
 
         viewModel.LimiterEnabled = false;
         Assert.False(viewModel.LimiterEnabled);
-        Assert.Contains(nameof(viewModel.LimiterEnabled), changes);
-        Assert.Contains(nameof(viewModel.HasPendingSettingsChanges), changes);
+        Assert.Contains(nameof(viewModel.LimiterEnabled), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.HasPendingSettingsChanges), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         viewModel.LimiterEnabled = true;
         Assert.True(viewModel.LimiterEnabled);
-        Assert.Contains(nameof(viewModel.LimiterEnabled), changes);
+        Assert.Contains(nameof(viewModel.LimiterEnabled), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 + Warp Mode addition).
     /// Use case: When the limiter is disabled this represents Warp
     /// (uncapped) mode, which is the intended fast path for
@@ -732,6 +745,8 @@ public sealed class AttachPanelViewModelTests
     /// Acceptance: With LimiterEnabled=false, changing the rate still
     /// clamps correctly and marks HasPendingSettingsChanges.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void Limiter_WhenDisabled_RateChangesStillClampAndMarkPending()
     {
@@ -742,12 +757,12 @@ public sealed class AttachPanelViewModelTests
 
         viewModel.LimiterRatePercent = 9999;
         Assert.Equal(AttachPanelViewModel.LimiterMaximumPercent, viewModel.LimiterRatePercent);
-        Assert.Contains(nameof(viewModel.LimiterRatePercent), changes);
+        Assert.Contains(nameof(viewModel.LimiterRatePercent), changes, global::System.StringComparer.Ordinal);
         Assert.True(viewModel.HasPendingSettingsChanges);
     }
 
     /// <summary>
-    /// FR: FR-Host-UI-Boundary, TR: TR-MVVM-001
+    /// FR: FR-UI-001, TR: TR-MVVM-001
     /// (BACKFILL-HOSTUI-001 + Warp Mode addition).
     /// Use case: The UI exposes "Warp Mode" as the inverse of the limiter.
     /// Toggling Warp Mode must correctly enable/disable the limiter so that
@@ -758,6 +773,8 @@ public sealed class AttachPanelViewModelTests
     /// sets LimiterEnabled = true and raises the notifications. The two
     /// properties remain perfect inverses.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void IsWarpMode_ToggleRemovesAndEnablesLimiter()
     {
@@ -772,8 +789,8 @@ public sealed class AttachPanelViewModelTests
         viewModel.IsWarpMode = true;
         Assert.False(viewModel.LimiterEnabled);
         Assert.True(viewModel.IsWarpMode);
-        Assert.Contains(nameof(viewModel.IsWarpMode), changes);
-        Assert.Contains(nameof(viewModel.LimiterEnabled), changes);
+        Assert.Contains(nameof(viewModel.IsWarpMode), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.LimiterEnabled), changes, global::System.StringComparer.Ordinal);
         Assert.True(viewModel.HasPendingSettingsChanges);
 
         // Turn Warp off → limiter must be re-enabled
@@ -781,8 +798,8 @@ public sealed class AttachPanelViewModelTests
         viewModel.IsWarpMode = false;
         Assert.True(viewModel.LimiterEnabled);
         Assert.False(viewModel.IsWarpMode);
-        Assert.Contains(nameof(viewModel.IsWarpMode), changes);
-        Assert.Contains(nameof(viewModel.LimiterEnabled), changes);
+        Assert.Contains(nameof(viewModel.IsWarpMode), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.LimiterEnabled), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -792,6 +809,8 @@ public sealed class AttachPanelViewModelTests
     /// Acceptance: applying a WarpModeEvent updates limiter fields and the derived Warp
     /// checkbox without staging a settings change.
     /// </summary>
+    /// <remarks>2026-12-12: FR-WARP-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void ApplyWarpMode_UpdatesLimiterFieldsWithoutMarkingSettingsPending()
     {
@@ -804,8 +823,8 @@ public sealed class AttachPanelViewModelTests
         Assert.True(viewModel.IsWarpMode);
         Assert.Equal(100, viewModel.LimiterRatePercent);
         Assert.False(viewModel.HasPendingSettingsChanges);
-        Assert.Contains(nameof(viewModel.LimiterEnabled), changes);
-        Assert.Contains(nameof(viewModel.IsWarpMode), changes);
+        Assert.Contains(nameof(viewModel.LimiterEnabled), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.IsWarpMode), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -985,6 +1004,8 @@ public sealed class AttachPanelViewModelTests
     /// a second call returns it to Left; each flip raises PropertyChanged for
     /// DockSide and the derived PanePlacement.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UIFLYOUT-001; TEST-UIFLYOUT-001; TR-UIAXAML-VIEWS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void ToggleDockSide_FlipsLeftRight()
     {
@@ -996,14 +1017,14 @@ public sealed class AttachPanelViewModelTests
         viewModel.ToggleDockSide();
         Assert.Equal(AttachDockSide.Right, viewModel.DockSide);
         Assert.Equal(global::Avalonia.Controls.SplitViewPanePlacement.Right, viewModel.PanePlacement);
-        Assert.Contains(nameof(viewModel.DockSide), changes);
-        Assert.Contains(nameof(viewModel.PanePlacement), changes);
+        Assert.Contains(nameof(viewModel.DockSide), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.PanePlacement), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         viewModel.ToggleDockSide();
         Assert.Equal(AttachDockSide.Left, viewModel.DockSide);
         Assert.Equal(global::Avalonia.Controls.SplitViewPanePlacement.Left, viewModel.PanePlacement);
-        Assert.Contains(nameof(viewModel.DockSide), changes);
+        Assert.Contains(nameof(viewModel.DockSide), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1014,6 +1035,8 @@ public sealed class AttachPanelViewModelTests
     /// Acceptance: IsPaneOpen defaults to true; ToggleSidebar flips it to false
     /// then back to true, raising PropertyChanged(IsPaneOpen) on each flip.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UIFLYOUT-001; TEST-UIFLYOUT-001; TR-UIAXAML-VIEWS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void ToggleSidebar_TogglesIsPaneOpen()
     {
@@ -1024,12 +1047,12 @@ public sealed class AttachPanelViewModelTests
 
         viewModel.ToggleSidebar();
         Assert.False(viewModel.IsPaneOpen);
-        Assert.Contains(nameof(viewModel.IsPaneOpen), changes);
+        Assert.Contains(nameof(viewModel.IsPaneOpen), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
         viewModel.ToggleSidebar();
         Assert.True(viewModel.IsPaneOpen);
-        Assert.Contains(nameof(viewModel.IsPaneOpen), changes);
+        Assert.Contains(nameof(viewModel.IsPaneOpen), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1062,6 +1085,8 @@ public sealed class AttachPanelViewModelTests
     /// and Cartridge report false; Drive 8 TrueDrive defaults true, Drive 9 defaults
     /// false, and toggling it raises PropertyChanged so the card checkbox stays in sync.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UIPERIPHERAL-001; TEST-UIPERIPHERAL-001; TR-UIAXAML-VIEWS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void PeripheralCard_BindingSurface_TrueDrivePerSlotKind()
     {
@@ -1081,7 +1106,7 @@ public sealed class AttachPanelViewModelTests
         var changes = TrackPropertyChanges(drive8);
         drive8.TrueDrive = false;
         Assert.False(drive8.TrueDrive);
-        Assert.Contains(nameof(drive8.TrueDrive), changes);
+        Assert.Contains(nameof(drive8.TrueDrive), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1108,7 +1133,7 @@ public sealed class AttachPanelViewModelTests
         viewModel.FilePicker = _ =>
         {
             pickerInvoked = true;
-            return Task.FromResult<string?>(@"C:\does-not-exist\demo.d64");
+            return Task.FromResult<string?>(@"does-not-exist/demo.d64");
         };
 
         await viewModel.AttachFromPickerAsync(drive8, TestContext.Current.CancellationToken);
@@ -1176,6 +1201,8 @@ public sealed class AttachPanelViewModelTests
     /// selections; RevertSettings restores the original values and clears the
     /// pending flag.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UISETTINGS-001; TEST-UISETTINGS-001; TR-UIAXAML-VIEWS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void SettingsSelections_StagePendingChange_AndRevertRestores()
     {
@@ -1190,8 +1217,8 @@ public sealed class AttachPanelViewModelTests
         Assert.Equal("Software", viewModel.SelectedRenderer);
         Assert.Equal("Amber", viewModel.SelectedPalette);
         Assert.True(viewModel.HasPendingSettingsChanges);
-        Assert.Contains(nameof(viewModel.SelectedRenderer), changes);
-        Assert.Contains(nameof(viewModel.SelectedPalette), changes);
+        Assert.Contains(nameof(viewModel.SelectedRenderer), changes, global::System.StringComparer.Ordinal);
+        Assert.Contains(nameof(viewModel.SelectedPalette), changes, global::System.StringComparer.Ordinal);
 
         viewModel.RevertSettings();
 
@@ -1210,6 +1237,8 @@ public sealed class AttachPanelViewModelTests
     /// PropertyChanged; the Tape slot never lights; SetDriveLed(true) lights a
     /// drive and is a no-op on a non-drive slot.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVLED-001; TEST-DRVLED-001; TR-UIAXAML-VIEWS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void DriveLed_LightsForDrivesOnly()
     {
@@ -1220,7 +1249,7 @@ public sealed class AttachPanelViewModelTests
 
         drive8.SetIecActivity(true);
         Assert.True(drive8.LedOn);
-        Assert.Contains(nameof(drive8.LedOn), changes);
+        Assert.Contains(nameof(drive8.LedOn), changes, global::System.StringComparer.Ordinal);
 
         drive8.SetIecActivity(false);
         Assert.False(drive8.LedOn);
@@ -1245,6 +1274,8 @@ public sealed class AttachPanelViewModelTests
     /// limiter, sets IsWarpMode back to false, and raises PropertyChanged for
     /// IsWarpMode so the bound checkbox refreshes.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UISETTINGS-001; TEST-UISETTINGS-001; TR-UIAXAML-VIEWS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-AUDIOOUT-001, FR-CFG-006, FR-CPUTICK-001, FR-DRVLED-001, FR-DRVTRUE-001, FR-HOST-006, FR-IECLOAD-001, FR-INP-001, FR-PACESEL-001, FR-ROMM-LAUNCH-001, FR-SIDEBARUI-001, FR-UI-002, FR-UI-003, FR-UIFLYOUT-001, FR-UIPERIPHERAL-001, FR-UISETTINGS-001, FR-VIC20-002, FR-WARP-001, TR-AUDIOOUT-MASTER-001, TR-CPU-TICK-001, TR-MVVM-001, TR-PACESEL-STRAT-001, TR-SIDEBARUI-LAYOUT-001, TR-UIAXAML-VIEWS-001, TR-UI-SHELL-001, TR-WARP-STATUS-001, TEST-AUDIOOUT-001, TEST-CPUTICK-001, TEST-DRVLED-001, TEST-DRVTRUE-001, TEST-PACESEL-001, TEST-SIDEBARUI-001, TEST-UI-001, TEST-UIFLYOUT-001, TEST-UIPERIPHERAL-001, TEST-UISET-001, TEST-UISET-002, TEST-UISETTINGS-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void RevertSettings_RaisesIsWarpModeNotification()
     {
@@ -1256,7 +1287,7 @@ public sealed class AttachPanelViewModelTests
         viewModel.RevertSettings();
 
         Assert.False(viewModel.IsWarpMode);
-        Assert.Contains(nameof(viewModel.IsWarpMode), changes);
+        Assert.Contains(nameof(viewModel.IsWarpMode), changes, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1471,6 +1502,9 @@ public sealed class AttachPanelViewModelTests
         new KeyboardMapDto("c64:keyrah", "GTK3 keyrah", "c64", "builtin", "", false, true),
     ];
 
+    /// <summary>Runs the existing CreateKeyboardMapHost contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-AUDIOOUT-001; FR-CFG-006; FR-CPUTICK-001; FR-DRVLED-001; FR-DRVTRUE-001; FR-HOST-006; FR-IECLOAD-001; FR-INP-001; FR-PACESEL-001; FR-ROMM-LAUNCH-001; FR-SIDEBARUI-001; FR-UI-002; FR-UI-003; FR-UIFLYOUT-001; FR-UIPERIPHERAL-001; FR-UISETTINGS-001; FR-VIC20-002; FR-WARP-001; TEST-AUDIOOUT-001; TEST-CPUTICK-001; TEST-DRVLED-001; TEST-DRVTRUE-001; TEST-PACESEL-001; TEST-SIDEBARUI-001; TEST-UI-001; TEST-UIFLYOUT-001; TEST-UIPERIPHERAL-001; TEST-UISET-001; TEST-UISET-002; TEST-UISETTINGS-001; TR-AUDIOOUT-MASTER-001; TR-CPU-TICK-001; TR-MVVM-001; TR-PACESEL-STRAT-001; TR-SIDEBARUI-LAYOUT-001; TR-UI-SHELL-001; TR-UIAXAML-VIEWS-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static IHostProtocolClient CreateKeyboardMapHost()
     {
         var host = Substitute.For<IHostProtocolClient>();
@@ -1499,7 +1533,7 @@ public sealed class AttachPanelViewModelTests
             .Returns(call =>
             {
                 var id = call.ArgAt<string>(0);
-                var template = maps.FirstOrDefault(map => map.Id == id) ?? maps[0];
+                var template = maps.FirstOrDefault(map => string.Equals(map.Id, id, global::System.StringComparison.Ordinal)) ?? maps[0];
                 return new ValueTask<KeyboardMapResponse>(new KeyboardMapResponse(
                     RpcStatus.Ok(),
                     new KeyboardMapDto(id, template.DisplayName, "c64", "builtin", "", true, true)));
@@ -1562,4 +1596,28 @@ public sealed class AttachPanelViewModelTests
             IecBusActive: iecActive,
             IecBusTransitionCount: transitionCount,
             IecBusActivityState: iecActive ? "Active" : "Idle");
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="program">The existing program input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-AUDIOOUT-001; FR-CFG-006; FR-CPUTICK-001; FR-DRVLED-001; FR-DRVTRUE-001; FR-HOST-006; FR-IECLOAD-001; FR-INP-001; FR-PACESEL-001; FR-ROMM-LAUNCH-001; FR-SIDEBARUI-001; FR-UI-002; FR-UI-003; FR-UIFLYOUT-001; FR-UIPERIPHERAL-001; FR-UISETTINGS-001; FR-VIC20-002; FR-WARP-001; TEST-AUDIOOUT-001; TEST-CPUTICK-001; TEST-DRVLED-001; TEST-DRVTRUE-001; TEST-PACESEL-001; TEST-SIDEBARUI-001; TEST-UI-001; TEST-UIFLYOUT-001; TEST-UIPERIPHERAL-001; TEST-UISET-001; TEST-UISET-002; TEST-UISETTINGS-001; TR-AUDIOOUT-MASTER-001; TR-CPU-TICK-001; TR-MVVM-001; TR-PACESEL-STRAT-001; TR-SIDEBARUI-LAYOUT-001; TR-UI-SHELL-001; TR-UIAXAML-VIEWS-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static byte[] BanachCreateSyntheticTape(byte[] program) {
+        var source = new byte[96 + program.Length];
+        "C64S tape image file"u8.CopyTo(source);
+        source[0x20] = 1;
+        source[0x21] = 1;
+        source[0x22] = 1;
+        source[0x24] = 1;
+        source[0x40] = 1;
+        source[0x41] = 0x82;
+        source[0x42] = 0x01;
+        source[0x43] = 0x08;
+        source[0x44] = (byte)(1 + program.Length);
+        source[0x45] = 0x08;
+        source[0x48] = 96;
+        "SYNTHETIC"u8.CopyTo(source.AsSpan(0x50));
+        program.CopyTo(source.AsSpan(96));
+
+        return source;
+    }
 }

@@ -6,14 +6,14 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// FR-CPU-004 acceptance tests for the 6510 port at $0000/$0001.
+/// FR-MOS6510-PORT-001 acceptance tests for the 6510 port at $0000/$0001.
 /// Iteration 0. These tests name the requirement under tests/ and assert
 /// the criteria already written in the requirement. They do not add criteria.
 /// </summary>
 public sealed class FrCpu004AcceptanceTests
 {
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Address $0000 is the data direction register. A bit written
     /// as 1 makes the matching $0001 bit an output. VICE stores the whole
     /// byte, including bits 6 and 7.
@@ -39,7 +39,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bits 0-2 of $0001 are LORAM, HIRAM, and CHAREN. Changing
     /// them changes PLA banking for the next CPU read, with no extra delay.
     /// Acceptance: Clearing LORAM makes $A000 read the RAM written under
@@ -55,6 +55,8 @@ public sealed class FrCpu004AcceptanceTests
         machine.Bus.Write(0xA000, 0x42);
         Assert.Equal(basicRomFirstByte, machine.Bus.Read(0xA000));
 
+        // 2026-11-25, FR-MOS6510-PORT-001 ac-02. Drive the pins before changing banking.
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x36);
 
         Assert.Equal(0x42, machine.Bus.Read(0xA000));
@@ -65,32 +67,44 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
-    /// Use case: The written criterion names bit 3. VICE c64pla.c drives
-    /// the cassette motor from bit 5: tapeport_set_motor runs when
-    /// ((dir &amp; data) &amp; 0x20) changes, and the motor is on when that
-    /// mask is 0. This fact follows x64sc.
-    /// Acceptance: With bit 5 configured as an output, a 0 turns the
-    /// datasette motor on and a 1 turns it off.
+    /// FR: FR-MOS6510-PORT-001.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-03.
+    /// Use case: VICE invokes the datasette callback on a change to the
+    /// DDR-masked bit 5 output.
+    /// Acceptance: Enabling output at the same low level leaves the
+    /// idle motor off. A high-to-low transition turns it on. The opposite
+    /// edge schedules the stop at the write's source clock plus 32,000.
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-c64-native-empty-datasette-motor-stop.
     /// </summary>
     [Fact]
-    public void PortBit3_ControlsTheCassetteMotorActiveLow()
+    public void PortBit5_ControlsTheCassetteMotorOnChangedEffectiveOutput()
     {
         var machine = MachineTestFactory.CreateC64Machine();
         var datasette = Assert.IsType<Datasette>(machine.Devices.GetAll<ITapeDevice>().Single());
+        // Keep the guest from rewriting the port while the motor alarm is pending.
+        machine.Bus.Write(0xC000, 0x4C);
+        machine.Bus.Write(0xC001, 0x00);
+        machine.Bus.Write(0xC002, 0xC0);
+        Assert.IsAssignableFrom<ICpu>(machine.PrimaryCpu).PC = 0xC000;
 
         machine.Bus.Write(0x0000, 0x2F);
         machine.Bus.Write(0x0001, 0x17);
+        Assert.False(datasette.MotorEnabled);
 
+        machine.Bus.Write(0x0001, 0x37);
+        machine.Bus.Write(0x0001, 0x17);
         Assert.True(datasette.MotorEnabled);
 
         machine.Bus.Write(0x0001, 0x37);
 
+        machine.Clock.Step(32_000);
+        Assert.True(datasette.MotorEnabled);
+        machine.Clock.Step();
         Assert.False(datasette.MotorEnabled);
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bit 4 reads the cassette switch sense and is active low.
     /// Acceptance: With bit 4 configured as an input, PLAY pressed makes
     /// $0001 bit 4 read 0. PLAY released makes bit 4 read 1.
@@ -113,7 +127,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: Bit 5 is unused on the C64. As an input it reads the
     /// external pull-up, not the data latch.
     /// Acceptance: After DDR bit 5 is cleared, writing the data latch does
@@ -132,7 +146,7 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: When a port bit changes from output to input, the pin
     /// keeps the level it was driving and decays toward the pull-up over
     /// approximately 350 microseconds.
@@ -156,34 +170,21 @@ public sealed class FrCpu004AcceptanceTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
-    /// Use case: Bits 6 and 7 float. When either bit changes from output
-    /// to input it keeps the level it was driving, then discharges.
-    /// Acceptance: Bit 6 driven high still reads 1 on the first sample
-    /// after it becomes an input. After VICE's falloff interval it reads 0.
-    /// Bit 5 is not this capacitor on a C64.
+    /// FR: FR-MOS6510-PORT-001 ac-06 and ac-floating-input-sequential-discharge.
+    /// Use case: Bits 6 and 7 float and retain their last driven levels.
+    /// Acceptance: With the pinned seed and writes, each charge clears on the
+    /// first data read past its own deadline on both PAL models.
+    /// 2026-11-27: use stock deadlines, mapped reads and the shared negative controls.
     /// </summary>
     [Fact]
     public void OutputToInput_Bits6And7HoldThenDischarge()
     {
-        var machine = MachineTestFactory.CreateC64Machine();
-
-        machine.Bus.Write(0x0000, 0xFF);
-        machine.Bus.Write(0x0001, 0x40);
-        Assert.Equal(0x40, machine.Bus.Read(0x0001) & 0x40);
-
-        machine.Bus.Write(0x0000, 0x3F);
-        Assert.Equal(0x40, machine.Bus.Read(0x0001) & 0x40);
-
-        machine.Clock.Step(350000 - 1);
-        Assert.Equal(0x40, machine.Bus.Read(0x0001) & 0x40);
-
-        machine.Clock.Step(1);
-        Assert.Equal(0x00, machine.Bus.Read(0x0001) & 0x40);
+        C64VicePortChargeTests.AssertPalInputDischargeSequence("c64");
+        C64VicePortChargeTests.AssertPalInputDischargeSequence("c64c");
     }
 
     /// <summary>
-    /// FR: FR-CPU-004.
+    /// FR: FR-MOS6510-PORT-001.
     /// Use case: The processor port is what the CPU sees at $0000 and $0001.
     /// The address decoder must not return the RAM byte underneath.
     /// Acceptance: After the RAM byte at $0000 is changed without a port

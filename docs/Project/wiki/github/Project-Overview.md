@@ -24,6 +24,8 @@ dotnet run --project src/ViceSharp.Console -- `
 
 Coming from classic VICE? The `ViceSharp.Launcher` library provides VICE-compatible argument parsing and topology generation for `x64`, `x64sc`, `xvic`, and `c1541`, including `-8`, `-9`, `-cart`, `+truedrive` / `-truedrive`. `ViceSharp.Console` still parses its process arguments as `x64sc`; use `--machine-yaml` for drive topologies because parsed disk/cartridge dispatch is not yet wired into the console. Standalone VICE-named binaries are not shipped. The generated `xvic` topology is not yet an end-to-end console path because the generic multi-system kind dispatcher recognizes only `C64` and `C1541`. See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [docs/VICE-MIGRATION.md](docs/VICE-MIGRATION.md).
 
+The console starts PRGs at their load address. For a BASIC PRG, let the desktop session reach `READY.`, then drop the file on the emulator screen so the host can queue BASIC `RUN`. When validating a BASIC test, verify execution reaches the intended entry point before using the debug-cartridge result.
+
 ## Install
 
 The current release is **v1.4.0**. The [GitHub release](https://github.com/sharpninja/vice-sharp/releases/tag/v1.4.0) includes the Windows MSI and NuGet packages.
@@ -138,7 +140,7 @@ build.cmd Compile     # Windows
 | `DeployUser` | Publish and activate a user-local Linux desktop release |
 | `DeployYay` | Compatibility alias for `DeployUser` |
 | `PackYay` | Build an Arch package without installing it |
-| `PublishWiki` | Legacy wiki target. Do not use it for requirements regeneration until it is migrated from direct REST to the supported MCP plugin `workflow.requirements.generateDocument` path. |
+| `PublishWiki` | Legacy target. For the current GitHub wiki workflow, see [Publishing documentation](#publishing-documentation). |
 | `PublishMsi` | Publish the self-contained desktop app and package `artifacts/installer/ViceSharp.msi` |
 | `InstallMsi` | Install the locally built MSI |
 | `PublishWinget` | Generate winget package metadata for the MSI |
@@ -146,6 +148,26 @@ build.cmd Compile     # Windows
 | `ParityTest` | Run the whole VICE-parity suite (`Category=Parity`), including quarantined `ParityPending` tests (remediation burn-down) |
 | `PackNuget` | Pack the `ViceSharp.Core` bundle and the individual NuGet packages into `artifacts/packages`, verifying package contents |
 | `PublishNuget` | Tag-gated release publish: pack from the tagged checkout and push to nuget.org; requires `NUGET_API_KEY` |
+
+## Publishing documentation
+
+[The GitHub wiki](https://github.com/sharpninja/vice-sharp/wiki) publishes the
+pages selected by `docs/wiki.yaml`. Refresh the requirements through the
+workspace MCP plugin with `workflow.requirements.generateDocument`, using
+`format: wiki` and `docType: all`. The export populates the GitHub wiki source
+under `docs/Project/wiki/github/`.
+
+Preview and publish an existing export with a GitHub credential that can write
+to the wiki:
+
+```powershell
+./tools/Publish-Wiki.ps1 -Target github -DryRun
+./tools/Publish-Wiki.ps1 -Target github
+```
+
+If QBrain is unavailable, use the checked-in export only for publication of
+already exported requirements or edits to regular project pages. Refresh the
+requirements export once QBrain is available.
 
 ## RomM desktop library
 

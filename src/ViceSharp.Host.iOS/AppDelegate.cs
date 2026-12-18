@@ -3,6 +3,7 @@ using global::Avalonia;
 using global::Avalonia.iOS;
 using global::Foundation;
 using global::UIKit;
+using ViceSharp.Abstractions;
 using SharedApp = global::ViceSharp.Avalonia.App;
 
 namespace ViceSharp.Host.iOSHost;
@@ -24,9 +25,11 @@ public sealed class AppDelegate : AvaloniaAppDelegate<SharedApp>
 
 internal static class EntryPoint
 {
+    /// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage for UIKit bootstrap.</summary>
     public static void Main(string[] args)
     {
-        UIApplication.Main(args, null, typeof(AppDelegate));
+        AppExceptionBoundary.Process.InstallProcessObservers();
+        AppExceptionBoundary.Process.Run("ios-entry", () => UIApplication.Main(args, null, typeof(AppDelegate)));
     }
 }
 #endif

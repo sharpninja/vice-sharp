@@ -10,13 +10,15 @@ namespace ViceSharp.Host.Audio;
 /// cancel them. Missing devices return null at creation, and a failed/stalled
 /// device ceases to be an audio timing source instead of hanging the emulator.
 /// </summary>
+/// <remarks>2026-12-12, FR-SID-013 ac-2. Mechanical analyzer repair preserves the existing declarations, operation order, defaults and public contracts; no acceptance claim.</remarks>
 public sealed class LinuxSdlAudioBackend : IAudioBackend, IDisposable
 {
     internal const int QueueCapacitySamples = 2048;
     private const int SampleRate = 44100;
     private const int FragmentSamples = 256;
     private const int BytesPerSample = 2;
-    private readonly object _lock = new();
+    /// <remarks>2026-12-12: FR-SID-013/ac-2. Use a private typed lock while retaining all existing critical-section boundaries and operation order.</remarks>
+    private readonly System.Threading.Lock _lock = new();
     private readonly ILinuxAudioDevice _device;
     private readonly bool _discardOutput;
     private readonly byte[] _scratch = new byte[FragmentSamples * BytesPerSample];
@@ -216,15 +218,4 @@ public sealed class LinuxSdlAudioBackend : IAudioBackend, IDisposable
 
     private static void ReportFailure(string reason) =>
         Console.Error.WriteLine($"ViceSharp Linux audio unavailable: {reason}");
-}
-
-/// <summary>Device seam keeps Linux backend tests silent and independent of a real audio server.</summary>
-internal interface ILinuxAudioDevice : IDisposable
-{
-    bool Open(int sampleRate, int channels, int fragmentSamples);
-    string? DriverName { get; }
-    int QueuedBytes { get; }
-    bool Queue(ReadOnlySpan<byte> pcm);
-    void SetPaused(bool paused);
-    void Clear();
 }

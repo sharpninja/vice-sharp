@@ -74,6 +74,7 @@ public sealed class EmulatorHostServiceTests
     /// Use case: Media creation raises a known argument, I/O, or access error.
     /// Acceptance: The RPC returns InvalidArgument with the original reason.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Theory]
     [InlineData("Argument")]
     [InlineData("IO")]
@@ -82,7 +83,7 @@ public sealed class EmulatorHostServiceTests
     {
         Exception failure = kind switch
         {
-            "Argument" => new ArgumentException("Synthetic invalid disk."),
+            "Argument" => new ArgumentException("Synthetic invalid disk.", paramName: null),
             "IO" => new IOException("Synthetic disk read failed."),
             _ => new UnauthorizedAccessException("Synthetic disk access denied."),
         };
@@ -103,6 +104,7 @@ public sealed class EmulatorHostServiceTests
     /// Use case: The media factory encounters an unexpected implementation error.
     /// Acceptance: The exception propagates with its original reason.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task CreateSessionAsync_UnexpectedFactoryFailure_RemainsException()
     {
@@ -110,11 +112,11 @@ public sealed class EmulatorHostServiceTests
             new FailingRuntimeFactory(new NotSupportedException("Synthetic unrelated failure.")));
 
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
-            await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), TestContext.Current.CancellationToken));
+            await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), TestContext.Current.CancellationToken).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client constructs <see cref="EmulatorHostService"/>
     /// without supplying a runtime registry (DI misconfiguration).
     /// Acceptance: Constructor throws <see cref="ArgumentNullException"/>
@@ -128,7 +130,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client constructs <see cref="EmulatorHostService"/>
     /// without supplying a runtime factory.
     /// Acceptance: Constructor throws <see cref="ArgumentNullException"/>
@@ -142,7 +144,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client requests a new session against the minimal
     /// architecture.
     /// Acceptance: RPC returns Ok with a non-empty session id, a
@@ -165,7 +167,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client requests a session for an architecture id
     /// that the host's factory does not recognise.
     /// Acceptance: RPC returns InvalidArgument (not Ok), an empty
@@ -187,7 +189,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client queries status for an unknown session id.
     /// Acceptance: RPC returns the standard missing-session NotFound
     /// status (carrying the unknown id) and a null status payload.
@@ -207,7 +209,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client queries status for a freshly created session.
     /// Acceptance: RPC returns Ok with a non-null status payload that
     /// reports RunState.Stopped (the initial state of a session that
@@ -229,7 +231,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client transitions a valid session through Start ->
     /// Pause -> Resume.
     /// Acceptance: Each call returns Ok and the reported RunState
@@ -256,7 +258,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes any run-state RPC against an unknown
     /// session id.
     /// Acceptance: Every run-state RPC (Start / Pause / Resume) returns
@@ -286,7 +288,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes a reset RPC against an unknown
     /// session id (cold and warm variants share the same dispatch).
     /// Acceptance: Both ColdResetAsync and WarmResetAsync return the
@@ -314,7 +316,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes ColdReset / WarmReset against a
     /// valid session id and expects the machine to reboot and keep
     /// running, exactly as a real C64 reset reboots into a running
@@ -347,7 +349,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes StepCycle / StepFrame with a
     /// non-positive count (zero or negative).
     /// Acceptance: The host returns InvalidArgument (not Ok or
@@ -371,7 +373,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes StepCycle for a session id that the
     /// host does not know about.
     /// Acceptance: The host returns the standard missing-session
@@ -393,7 +395,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes StepCycle for a valid session id
     /// with a positive cycle count.
     /// Acceptance: The host returns Ok with a non-null status payload
@@ -414,7 +416,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes RewindCycle for an unknown session.
     /// Acceptance: Missing-session resolution wins over the
     /// NotImplemented response that a valid session would receive, so
@@ -436,7 +438,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes RewindCycle / RewindFrame for a
     /// valid session.
     /// Acceptance: The host returns the well-known NotImplemented
@@ -468,7 +470,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes SetLimiterRate with an
     /// out-of-bounds rate (negative, above the ceiling, or NaN).
     /// Acceptance: The host returns InvalidArgument with a null
@@ -493,7 +495,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes SetLimiterRate against a valid
     /// session with a positive rate inside the legal range.
     /// Acceptance: The host returns Ok with a non-null status payload
@@ -544,7 +546,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes CloseSession against an unknown
     /// session id.
     /// Acceptance: The host returns the standard missing-session
@@ -566,7 +568,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client invokes CloseSession against a valid
     /// session id, then immediately retries GetStatus against the
     /// same id.
@@ -593,7 +595,7 @@ public sealed class EmulatorHostServiceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 EmulatorHostService).
+    /// FR/TR: TR-GRPC-BOUNDARY-001 (BACKFILL-HOSTUI-001 EmulatorHostService).
     /// Use case: A client cancels each major RPC entry point before
     /// the host has a chance to service it (pre-cancelled token).
     /// Acceptance: Each RPC observes the token and throws
@@ -601,6 +603,7 @@ public sealed class EmulatorHostServiceTests
     /// any registry lookup or state mutation occurs. This is the
     /// shared cancellation contract for the host-RPC boundary.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Theory]
     [InlineData("CreateSession")]
     [InlineData("GetStatus")]
@@ -621,25 +624,25 @@ public sealed class EmulatorHostServiceTests
             switch (method)
             {
                 case "CreateSession":
-                    await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), cts.Token);
+                    await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), cts.Token).ConfigureAwait(true);
                     break;
                 case "GetStatus":
-                    await service.GetStatusAsync(sessionRequest, cts.Token);
+                    await service.GetStatusAsync(sessionRequest, cts.Token).ConfigureAwait(true);
                     break;
                 case "Start":
-                    await service.StartAsync(sessionRequest, cts.Token);
+                    await service.StartAsync(sessionRequest, cts.Token).ConfigureAwait(true);
                     break;
                 case "StepCycle":
-                    await service.StepCycleAsync(new StepCycleRequest("anything", 1), cts.Token);
+                    await service.StepCycleAsync(new StepCycleRequest("anything", 1), cts.Token).ConfigureAwait(true);
                     break;
                 case "RewindFrame":
-                    await service.RewindFrameAsync(new RewindFrameRequest("anything", 1), cts.Token);
+                    await service.RewindFrameAsync(new RewindFrameRequest("anything", 1), cts.Token).ConfigureAwait(true);
                     break;
                 case "SetLimiterRate":
-                    await service.SetLimiterRateAsync(new SetLimiterRateRequest("anything", 100), cts.Token);
+                    await service.SetLimiterRateAsync(new SetLimiterRateRequest("anything", 100), cts.Token).ConfigureAwait(true);
                     break;
                 case "CloseSession":
-                    await service.CloseSessionAsync(sessionRequest, cts.Token);
+                    await service.CloseSessionAsync(sessionRequest, cts.Token).ConfigureAwait(true);
                     break;
                 default:
                     throw new InvalidOperationException(method);
@@ -661,11 +664,12 @@ public sealed class EmulatorHostServiceTests
         public EmulatorRuntimeSession Create(CreateEmulatorSessionRequest request) => throw failure;
     }
 
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     private static async Task<string> CreateSessionAsync(EmulatorHostService service)
     {
         var response = await service.CreateSessionAsync(
             new CreateEmulatorSessionRequest(MinimalHostArchitectureDescriptor.ArchitectureId),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.Equal(RpcStatusCode.Ok, response.Status.Code);
         return response.SessionId;
     }

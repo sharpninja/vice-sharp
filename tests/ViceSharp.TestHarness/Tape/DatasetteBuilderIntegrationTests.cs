@@ -3,6 +3,7 @@ namespace ViceSharp.TestHarness.Tape;
 using FluentAssertions;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Cia;
+using ViceSharp.Chips.IEC;
 using ViceSharp.Chips.Tape;
 using ViceSharp.Core;
 using ViceSharp.Core.Wiring;
@@ -23,10 +24,76 @@ using Xunit;
 /// pulse's cycle budget latches CIA1 ICR bit 4; with no tape inserted
 /// even long Step runs leave CIA1 FLAG quiet.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: FR-RUNTIME-TAPE-002/ac-02, FR-RUNTIME-TAPE-002/ac-vic20-pcr-motor-and-ca1. This source maintenance does not authorize acceptance.</para></remarks>
 [Collection("NativeVice")]
 public sealed class DatasetteBuilderIntegrationTests
 {
     private const string Signature = "C64-TAPE-RAW";
+
+    /// <summary>
+    /// 2026-11-27, FR-RUNTIME-TAPE-002 ac-02/ac-07 and ac-vic20-pcr-motor-and-ca1.
+    /// Verify the cassette signals through the stock VIA registers on both VIC-20 models.
+    /// </summary>
+    /// <param name="model">The original model test or fixture input; values and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-RUNTIME-TAPE-002/ac-02, FR-RUNTIME-TAPE-002/ac-vic20-pcr-motor-and-ca1. This source maintenance does not authorize acceptance.</para></remarks>
+    [Theory]
+    [InlineData("vic20")]
+    [InlineData("vic20ntsc")]
+    public void Vic20_Datasette_Follows_Pcr_Sense_And_Falling_Ca1(string model)
+    {
+        var machine = MachineTestFactory.CreateVic20Machine(model);
+        var tape = Assert.Single(machine.Devices.GetAll<Datasette>());
+        var readWire = Assert.Single(machine.Devices.GetAll<DatasetteReadBinding>());
+        var via1 = Assert.IsType<Via6522>(machine.Devices.GetByRole(DeviceRole.Via1));
+        var via2 = Assert.IsType<Via6522>(machine.Devices.GetByRole(DeviceRole.Via2));
+        var bus = machine.Bus;
+
+        Assert.Equal(0x40, bus.Peek(0x911F) & 0x40);
+        tape.PlayPressed = true;
+        Assert.Equal(0, bus.Peek(0x911F) & 0x40);
+        bus.Write(0x9113, 0x40);
+        bus.Write(0x911F, 0x40);
+        Assert.Equal(0x40, bus.Peek(0x911F) & 0x40);
+        Assert.Equal(0, bus.Peek(0x912D) & 0x02);
+
+        bus.Write(0x911C, 0x00);
+        Assert.False(tape.MotorEnabled);
+        bus.Write(0x911C, 0x08);
+        Assert.True(via1.Ca2State);
+        Assert.True(tape.MotorEnabled);
+        Assert.Equal(32000UL, tape.MotorTiming.AlarmClock);
+        machine.Clock.Step();
+        bus.Write(0x911C, 0x0A);
+        Assert.Equal(32001UL, tape.MotorTiming.StopClock);
+        machine.Clock.Step();
+        bus.Write(0x911C, 0x0A);
+        Assert.Equal(32001UL, tape.MotorTiming.StopClock);
+        bus.Write(0x911C, 0x08);
+        Assert.Equal(0UL, tape.MotorTiming.StopClock);
+        Assert.Equal(32000UL, tape.MotorTiming.AlarmClock);
+        PrimeDatasettePulseFixture(tape);
+        via2.Write(0x912C, 0x01);
+        readWire.RestorePulse(1, havePendingPulse: true);
+        readWire.Tick();
+        Assert.Equal(0, via2.Peek(0x912D) & 0x02);
+        via2.Write(0x912C, 0x00);
+        readWire.RestorePulse(1, havePendingPulse: true);
+        readWire.Tick();
+        Assert.Equal(0x02, via2.Peek(0x912D) & 0x02);
+        Assert.Equal(0, via1.Peek(0x911D) & 0x02);
+    }
+
+    /// <summary>Performs the unchanged contiguous PrimeDatasettePulseFixture sequence for Vic20_Datasette_Follows_Pcr_Sense_And_Falling_Ca1.</summary>
+    /// <param name="tape">The original tape fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-RUNTIME-TAPE-002/ac-vic20-pcr-motor-and-ca1. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void PrimeDatasettePulseFixture(Datasette tape)
+    {
+
+        tape.InsertTape(BuildTapImage(version: 0, pulseData: [0x04]));
+        tape.MotorEnabled = true;
+        tape.MotorTiming = default;
+        tape.PlayPressed = true;
+    }
 
     private static byte[] BuildTapImage(byte version, byte[] pulseData)
     {

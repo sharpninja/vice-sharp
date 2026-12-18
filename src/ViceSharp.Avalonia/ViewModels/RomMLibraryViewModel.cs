@@ -173,27 +173,24 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
         await AutoConnectCoreAsync(forceScan: true, cancellationToken).ConfigureAwait(true);
     }
 
+    /// <summary>Keep every original await and exception boundary while factoring synchronous result application.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: Keep every original await and exception boundary while factoring synchronous result application. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="forceScan">Whether to use the existing forced-network-scan path.</param>
+    /// <param name="cancellationToken">Original cancellation token forwarded to the existing requests.</param>
+    /// <returns>A task completing after the original host operations and UI updates.</returns>
     private async Task AutoConnectCoreAsync(bool forceScan, CancellationToken cancellationToken)
     {
-        IsBusy = true;
-        DiscoveredServers.Clear();
+        BeginConnectionDiscovery();
         try
         {
             Uri? baseUrl = null;
             RomMConnection? saved = null;
-
             if (!forceScan)
             {
                 Status = "Looking for a remembered RomM server...";
                 var locator = new RomMServerLocator(_connectionStore, new RomMHeartbeatProbe(), new RomMSubnetDiscovery());
                 RomMLocateResult located = await locator.LocateAsync(cancellationToken: cancellationToken).ConfigureAwait(true);
-                Status = located.StatusMessage;
-                baseUrl = located.BaseUrl;
-                saved = located.SavedConnection;
-                if (located.ScannedNetwork && baseUrl is not null)
-                {
-                    DiscoveredServers.Add(new DiscoveredRomM(baseUrl, null, null));
-                }
+                ApplyLocatedServer(located, out baseUrl, out saved);
             }
             else
             {
@@ -201,56 +198,37 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
                 IReadOnlyList<DiscoveredRomM> servers = await new RomMSubnetDiscovery()
                     .ScanAsync(cancellationToken: cancellationToken)
                     .ConfigureAwait(true);
-                foreach (DiscoveredRomM server in servers)
-                {
-                    DiscoveredServers.Add(server);
-                }
-
-                if (servers.Count == 0)
-                {
-                    Status = "No RomM servers found on the local network. Enter a URL manually.";
+                if (!TrySelectDiscoveredServer(servers, ref baseUrl))
                     return;
-                }
-
-                baseUrl = servers[0].BaseUrl;
-                Status = $"Found {baseUrl}.";
             }
-
             if (baseUrl is null)
             {
                 return;
             }
-
             BaseUrl = baseUrl.ToString();
-
             if (saved is { Token.Length: > 0 })
             {
-                Token = saved.Token;
-                Status = $"Reconnecting to {baseUrl}...";
+                ShowRememberedReconnect(baseUrl, saved);
                 if (await TryConnectInternalAsync(baseUrl.ToString(), saved.Token, saved.AuthMode, cancellationToken)
                         .ConfigureAwait(true))
                 {
                     return;
                 }
-
                 Status = "Saved token failed; trying the bridge...";
             }
-
             var bridgeUrl = new UriBuilder(baseUrl) { Port = 8090, Path = "/" }.Uri;
             RomMConnection? bridge = await new RomMBridgeConnectionSource()
                 .FetchAsync(bridgeUrl, Environment.UserName, cancellationToken)
                 .ConfigureAwait(true);
             if (bridge is not null)
             {
-                Token = bridge.Token;
-                Status = $"Signing in via the bridge as {Environment.UserName}...";
+                ShowBridgeReconnect(bridge);
                 if (await TryConnectInternalAsync(baseUrl.ToString(), bridge.Token, RomMAuthMode.SubnetShared, cancellationToken)
                         .ConfigureAwait(true))
                 {
                     return;
                 }
             }
-
             Status = $"Found {baseUrl}. Enter a Client API token and Connect.";
         }
         catch (Exception ex)
@@ -290,6 +268,13 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Factor synchronous construction only, retaining all original awaits and labels.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: Factor synchronous construction only, retaining all original awaits and labels. Preserve original defaults, errors and notification order.</remarks>
+    /// <param name="serverUrl">Original server address validated by the connection workflow.</param>
+    /// <param name="token">Original optional authentication token.</param>
+    /// <param name="authMode">Original authentication mode retained for connection persistence.</param>
+    /// <param name="cancellationToken">Original cancellation token forwarded to the existing requests.</param>
+    /// <returns>The original connection success result after the existing asynchronous workflow.</returns>
     private async Task<bool> TryConnectInternalAsync(
         string serverUrl,
         string? token,
@@ -304,21 +289,7 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
                 return false;
             }
 
-            var options = new RomMClientOptions { BaseAddress = uri };
-            if (!string.IsNullOrWhiteSpace(token))
-            {
-                options.Auth = RomMAuth.ClientApiToken(token.Trim());
-            }
-
-            IRomMClient client = RomMClient.Create(options);
-            var gateway = new RomMLibraryGateway(client);
-            _gateway = gateway;
-            var collectionsGateway = new RomMCollectionsGateway(client);
-            _collectionsGateway = collectionsGateway;
-            var machine = new FixedMachineProvider(LibraryMachine.C64);
-            var launcher = new AvaloniaGameLauncher(_shell);
-            var browse = new LibraryBrowseViewModel(
-                gateway, launcher, machine, _cacheDir, recents: _recentsStore);
+            var browse = CreateLibraryBrowse(uri, token, out var client, out var collectionsGateway);
 
             await browse.InitializeAsync(cancellationToken).ConfigureAwait(true);
 
@@ -359,11 +330,7 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
                 Status = $"Connected; collections unavailable ({ex.Message}).";
             }
 
-            if (Uri.TryCreate(BridgeUrl, UriKind.Absolute, out Uri? bridgeUri))
-            {
-                var bridgeHttp = new System.Net.Http.HttpClient { BaseAddress = bridgeUri };
-                Csdb = new CsdbDiscoveryViewModel(new BridgeCsdbGateway(bridgeHttp, client.Tasks));
-            }
+            ConfigureCsdbDiscovery(client);
 
             return true;
         }
@@ -633,20 +600,109 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-}
 
-/// <summary>Fixed machine provider for the desktop library (C64).</summary>
-internal sealed class FixedMachineProvider : ICurrentMachineProvider
-{
-    private readonly LibraryMachine _machine;
-
-    public FixedMachineProvider(LibraryMachine machine) => _machine = machine;
-
-    public string GetActivePlatformSlug() => MachinePlatformSlug.ToSlug(_machine);
-
-    public event EventHandler? PlatformChanged
+    /// <summary>Apply a completed remembered-server lookup without moving its await or status transitions.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-05: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    /// <param name="located">Completed locator response.</param>
+    /// <param name="baseUrl">Original caller URL local receiving the located address.</param>
+    /// <param name="saved">Original caller connection local receiving remembered credentials.</param>
+    private void ApplyLocatedServer(RomMLocateResult located, out Uri? baseUrl, out RomMConnection? saved)
     {
-        add { }
-        remove { }
+        Status = located.StatusMessage;
+                baseUrl = located.BaseUrl;
+                saved = located.SavedConnection;
+                if (located.ScannedNetwork && baseUrl is not null)
+                {
+                    DiscoveredServers.Add(new DiscoveredRomM(baseUrl, null, null));
+                }
+    }
+
+    /// <summary>Publish scan results and preserve the original empty-scan exit and first-server selection.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    /// <param name="servers">Completed scan results in their original order.</param>
+    /// <param name="baseUrl">Original URL local, initialized by the caller before the scan branch.</param>
+    /// <returns>False at the original empty-scan return; true after selecting the first result.</returns>
+    private bool TrySelectDiscoveredServer(IReadOnlyList<DiscoveredRomM> servers, ref Uri? baseUrl)
+    {
+        foreach (DiscoveredRomM server in servers)
+                {
+                    DiscoveredServers.Add(server);
+                }
+
+                if (servers.Count == 0)
+                {
+                    Status = "No RomM servers found on the local network. Enter a URL manually.";
+                    return false;
+                }
+
+                baseUrl = servers[0].BaseUrl;
+                Status = $"Found {baseUrl}.";
+        return true;
+    }
+
+    /// <summary>Construct and assign the original client, gateways and browse model in their original order.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    /// <param name="uri">Already validated server address.</param>
+    /// <param name="token">Original optional authentication token.</param>
+    /// <param name="client">Original client instance used by the remaining connection workflow.</param>
+    /// <param name="collectionsGateway">Original collections gateway used by the remaining connection workflow.</param>
+    /// <returns>The uninitialized browse model, initialized by the original caller await.</returns>
+    private LibraryBrowseViewModel CreateLibraryBrowse(Uri uri, string? token, out IRomMClient client, out RomMCollectionsGateway collectionsGateway)
+    {
+        var options = new RomMClientOptions { BaseAddress = uri };
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                options.Auth = RomMAuth.ClientApiToken(token.Trim());
+            }
+
+            client = RomMClient.Create(options);
+            var gateway = new RomMLibraryGateway(client);
+            _gateway = gateway;
+            collectionsGateway = new RomMCollectionsGateway(client);
+            _collectionsGateway = collectionsGateway;
+            var machine = new FixedMachineProvider(LibraryMachine.C64);
+            var launcher = new AvaloniaGameLauncher(_shell);
+            var browse = new LibraryBrowseViewModel(
+                gateway, launcher, machine, _cacheDir, recents: _recentsStore);
+        return browse;
+    }
+
+    /// <summary>Preserve the optional bridge URI branch and discovery-model construction after collection refresh.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-AVUI-001/ac-02: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    /// <param name="client">Original connected client supplying its task endpoint.</param>
+    private void ConfigureCsdbDiscovery(IRomMClient client)
+    {
+        if (Uri.TryCreate(BridgeUrl, UriKind.Absolute, out Uri? bridgeUri))
+            {
+                var bridgeHttp = new System.Net.Http.HttpClient { BaseAddress = bridgeUri };
+                Csdb = new CsdbDiscoveryViewModel(new BridgeCsdbGateway(bridgeHttp, client.Tasks));
+            }
+    }
+
+    /// <summary>Publish busy state before clearing the original discovered-server list.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    private void BeginConnectionDiscovery()
+    {
+        IsBusy = true;
+        DiscoveredServers.Clear();
+    }
+
+    /// <summary>Publish remembered credentials before the original reconnect status.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    /// <param name="baseUrl">Validated selected server address.</param>
+    /// <param name="saved">Original remembered connection.</param>
+    private void ShowRememberedReconnect(Uri baseUrl, RomMConnection saved)
+    {
+        Token = saved.Token;
+                Status = $"Reconnecting to {baseUrl}...";
+    }
+
+    /// <summary>Publish bridge credentials before the original bridge sign-in status.</summary>
+    /// <remarks>2026-12-12, FR-ROMM-CONN-001/ac-01: isolate contiguous synchronous operations; preserve UI context, allocation, notification and exception order.</remarks>
+    /// <param name="bridge">Completed bridge response with its original token.</param>
+    private void ShowBridgeReconnect(RomMConnection bridge)
+    {
+        Token = bridge.Token;
+                Status = $"Signing in via the bridge as {Environment.UserName}...";
     }
 }

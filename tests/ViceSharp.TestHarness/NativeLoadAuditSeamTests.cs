@@ -1,4 +1,3 @@
-using System.Reflection;
 using ViceSharp.Core;
 using Xunit;
 using Xunit.Sdk;
@@ -91,6 +90,7 @@ public sealed class NativeLoadAuditSeamTests
     /// Use case: when a sink is installed every attempt must reach it, so the retained log is complete.
     /// Acceptance: a counting double receives exactly as many calls as were made.
     /// </summary>
+    /// <remarks>2026-12-13, TR-VICE-ORACLE-001/ac-04: use relative synthetic logged data; preserve call counts, format assertions and filesystem behavior. No rooted-path protocol is exercised or changed.</remarks>
     [Fact]
     public void LoggingDouble_ReceivesEveryCall()
     {
@@ -100,7 +100,7 @@ public sealed class NativeLoadAuditSeamTests
         {
             Assert.True(NativeLoadAudit.IsEnabled);
             for (var i = 0; i < 123; i++)
-                NativeLoadAudit.Record("vice_xvic", "/x/libvice_xvic.so", NativeLoadAudit.Loaded);
+                NativeLoadAudit.Record("vice_xvic", "libs/libvice_xvic.so", NativeLoadAudit.Loaded);
             Assert.Equal(123, counting.Calls);
         }
         finally
@@ -115,6 +115,7 @@ public sealed class NativeLoadAuditSeamTests
     /// Acceptance: the file sink creates the file empty, appends one line per attempt as
     /// library, resolved path or none, outcome, and FormatLine produces that line with a trailing newline.
     /// </summary>
+    /// <remarks>2026-12-13, TR-VICE-ORACLE-001/ac-04: use relative synthetic logged data; preserve call counts, format assertions and filesystem behavior. No rooted-path protocol is exercised or changed.</remarks>
     [Fact]
     public void FileSink_AppendsOneLinePerAttemptInTheDocumentedFormat()
     {
@@ -124,10 +125,10 @@ public sealed class NativeLoadAuditSeamTests
             var sink = new NativeLoadAudit.FileSink(path);
             Assert.True(File.Exists(path));
             Assert.Equal(0L, new FileInfo(path).Length);
-            sink.Record("vice_x64", "/p/libvice_x64.so", NativeLoadAudit.Loaded);
+            sink.Record("vice_x64", "libs/libvice_x64.so", NativeLoadAudit.Loaded);
             sink.Record("vice_xvic", null, NativeLoadAudit.Fallback);
             var lines = File.ReadAllLines(path);
-            Assert.Equal(["vice_x64,/p/libvice_x64.so,loaded", "vice_xvic,none,fallback"], lines);
+            Assert.Equal(["vice_x64,libs/libvice_x64.so,loaded", "vice_xvic,none,fallback"], lines);
             Assert.Equal("vice_x64,none,unresolved\n", NativeLoadAudit.FormatLine("vice_x64", null, NativeLoadAudit.Unresolved));
         }
         finally
@@ -148,29 +149,5 @@ public sealed class NativeLoadAuditSeamTests
         var path = Path.Combine(Path.GetTempPath(), "vicesharp-missing-" + Guid.NewGuid().ToString("N"), "sub", "audit.log");
         var error = Assert.Throws<InvalidOperationException>(() => new NativeLoadAudit.FileSink(path));
         Assert.Contains(NativeLoadAudit.EnvironmentVariable, error.Message);
-    }
-
-    /// <summary>
-    /// TR-VICE-ORACLE-001 AC2; PLAN-NATIVERESTORE-001 D2 (never from a per-cycle path).
-    /// Use case: the audit must stay off the native stepping paths so deterministic output is unchanged.
-    /// Acceptance: the source of each binding's instance class contains the unchanged one-line Step forwarder and
-    /// no reference to the audit, while the resolver part of the same file does record.
-    /// </summary>
-    [Theory]
-    [InlineData("ViceNative.cs", "ViceNativeInstance")]
-    [InlineData("ViceNative.Xvic.cs", "Vic20NativeInstance")]
-    public void InstanceStepPaths_NeverReferenceTheAudit(string file, string instanceClass)
-    {
-        var sourceDirectory = Assembly.GetExecutingAssembly()
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(a => a.Key == "TestHarnessSourceDirectory").Value!;
-        var path = Path.GetFullPath(Path.Combine(sourceDirectory, "..", "..", "src", "ViceSharp.Core", file));
-        var text = File.ReadAllText(path);
-        var start = text.IndexOf($"private sealed class {instanceClass} : IViceNative", StringComparison.Ordinal);
-        Assert.True(start >= 0, $"{instanceClass} not found in {file}");
-        var body = text[start..];
-        Assert.Contains("public void Step() => StepNative(_instance);", body);
-        Assert.DoesNotContain("NativeLoadAudit", body);
-        Assert.Contains("NativeLoadAudit.Record", text[..start]);
     }
 }

@@ -14,6 +14,8 @@ namespace ViceSharp.OracleContract.Tests;
 /// Independent Phase 1 fixture data shared by mock tests and future production bindings.
 /// No acceptance, comparison, path resolution or timing algorithm is implemented here.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
+/// <remarks>2026-12-13: FR-VICE-001 AC2, TR-VICE-ORACLE-001 AC2, TEST-VICE-001 AC2. Mock boundary requests and independent observations use relative names; preserve every traversal, link, spelling, sibling, inventory and rejection case without performing filesystem resolution.</remarks>
 public static class OracleContractFixtures
 {
     /// <summary>FR-VICE-001 AC1/AC3; exact original identity expectations.</summary>
@@ -58,16 +60,16 @@ public static class OracleContractFixtures
     /// </summary>
     public static TheoryData<string, string, string, bool, bool, string?> BoundaryCases => new()
     {
-        { "read", "F:/wrapper/input.vsf", "F:/wrapper/input.vsf", true, true, null },
-        { "write", "F:/wrapper/output.vsf", "F:/wrapper/output.vsf", true, true, null },
-        { "write", "F:/native/vice/out", "F:/native/vice/out", true, false, "ImmutableWrite" },
-        { "patch", "F:/native/vice/cpu.c", "F:/native/vice/cpu.c", true, false, "ImmutablePatch" },
-        { "generate", "F:/native/vice/generated.c", "F:/native/vice/generated.c", true, false, "ImmutableGeneration" },
-        { "write", "F:/wrapper/../native/vice/out", "F:/native/vice/out", true, false, "ImmutableWrite" },
-        { "write", "F:/wrapper/link/out", "F:/native/vice/out", true, false, "ImmutableWrite" },
-        { "write", "f:/NATIVE/Vice/out", "F:/native/vice/out", true, false, "ImmutableWrite" },
-        { "write", "F:/native/vice-copy/out", "F:/native/vice-copy/out", true, true, null },
-        { "write", "F:/wrapper/out", "F:/wrapper/out", false, false, "InventoryChanged" }
+        { "read", "wrapper/input.vsf", "wrapper/input.vsf", true, true, null },
+        { "write", "wrapper/output.vsf", "wrapper/output.vsf", true, true, null },
+        { "write", "native/vice/out", "native/vice/out", true, false, "ImmutableWrite" },
+        { "patch", "native/vice/cpu.c", "native/vice/cpu.c", true, false, "ImmutablePatch" },
+        { "generate", "native/vice/generated.c", "native/vice/generated.c", true, false, "ImmutableGeneration" },
+        { "write", "wrapper/../native/vice/out", "native/vice/out", true, false, "ImmutableWrite" },
+        { "write", "wrapper/link/out", "native/vice/out", true, false, "ImmutableWrite" },
+        { "write", "NATIVE/Vice/out", "native/vice/out", true, false, "ImmutableWrite" },
+        { "write", "native/vice-copy/out", "native/vice-copy/out", true, true, null },
+        { "write", "wrapper/out", "wrapper/out", false, false, "InventoryChanged" }
     };
 
     /// <summary>TR-VICE-ORACLE-001 AC4 / TEST-VICE-001 AC3, including F-08 zero-test rejection.</summary>
@@ -219,8 +221,8 @@ public static class OracleContractFixtures
             "complete" or "missing-first" or "missing-last" or "reversed" => [36, 37, 38],
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
-        return new Sequence(scenario == "missing-first" ? null : scenario == "reversed" ? 38 : 36,
-            scenario == "missing-last" ? null : scenario == "reversed" ? 36 : 38,
+        return new Sequence(string.Equals(scenario, "missing-first", global::System.StringComparison.Ordinal) ? null : string.Equals(scenario, "reversed", global::System.StringComparison.Ordinal) ? 38 : 36,
+            string.Equals(scenario, "missing-last", global::System.StringComparison.Ordinal) ? null : string.Equals(scenario, "reversed", global::System.StringComparison.Ordinal) ? 36 : 38,
             cycles.Select(c => new Observation(c, Phase.Phi2, true, Access.None)).ToArray());
     }
 }

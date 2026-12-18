@@ -1,21 +1,5 @@
 # Functional Requirements (QBrain.AI)
 
-## FR-AIREVIEW-ROUTING-001 Auditable Astra xhigh AI review routing
-
-Both required ViceSharp AI review theories run GPT-6 Astra with xhigh reasoning effort and retain independently verifiable completed review artifacts.
-An xUnit NeverFails pass is not review success; malformed, error, incomplete, misrouted or missing artifacts fail the completion gate.
-Critical and high findings are resolved and affected reviews rerun before completion.
-
-## Acceptance Criteria
-- **ac-01**: Both required ViceSharp AI review theories run GPT-6 Astra with xhigh reasoning effort and retain independently verifiable completed review artifacts.
-- **ac-02**: An xUnit NeverFails pass is not review success; malformed, error, incomplete, misrouted or missing artifacts fail the completion gate.
-- **ac-03**: Critical and high findings are resolved and affected reviews rerun before completion.
-Scope: layer-1+
-**Acceptance Criteria:**
-- [ ] Both required ViceSharp AI review theories run GPT-6 Astra with xhigh reasoning effort and retain independently verifiable completed review artifacts.
-- [ ] An xUnit NeverFails pass is not review success; malformed, error, incomplete, misrouted or missing artifacts fail the completion gate.
-- [ ] Critical and high findings are resolved and affected reviews rerun before completion.
-
 ## FR-ARCH-TRUEDRIVE-1541-002 True-Drive 1541 IEC timing and motor ramp
 
 IecBus.Tick() implements ATN-response state machine (CLK/DATA within 985 cycles of ATN assert). IecDrive.Tick() implements 300,000-cycle motor ramp before rotation. IecDrive.ReadSector(18,0) returns BAM bytes from D64. VICE iecbus.c:247-266, drive/drive.c.
@@ -384,7 +368,7 @@ Scope: layer-1+
 - [ ] Preserve unrelated dirty files and probes. Finalize tracked requirements, plan, handoff and receipts before explicit-manifest commit and non-force push; verify local and remote SHAs match.
 - [ ] Independent Astra xhigh agreement is required after requirements, red tests, green implementation and final combined evidence.
 
-## FR-CPU-001 Full 6502/6510 Instruction Set Including Undocumented Opcodes
+## FR-MOS6510-ISA-001 Full 6502/6510 Instruction Set Including Undocumented Opcodes
 
 The CPU emulation shall implement the complete MOS 6502/6510 instruction set, including all 256 opcode entries. This encompasses the 151 official opcodes as well as all undocumented/illegal opcodes (LAX, SAX, DCP, ISC, SLO, RLA, SRE, RRA, ANC, ALR, ARR, SBX, LAS, SHA, SHX, SHY, TAS, NOP variants, JAM/KIL). Behavior of undocumented opcodes shall match the known behavior documented by the VICE team and confirmed by hardware testing.
 
@@ -402,7 +386,7 @@ Scope: layer-1+
 - [ ] All addressing modes are implemented: Immediate, Zero Page, Zero Page X/Y, Absolute, Absolute X/Y, Indirect, (Indirect,X), (Indirect),Y, Relative, Implied, Accumulator.
 - [ ] JAM/KIL opcodes halt the CPU and raise a diagnostic event on `ICpu.Jammed`.
 
-## FR-CPU-002 Cycle-Accurate Execution Timing
+## FR-MOS6510-TIMING-001 Cycle-Accurate Execution Timing
 
 Each instruction shall consume the exact number of clock cycles as the real MOS 6510, including the extra cycle for page-boundary crossings on indexed addressing modes, the extra cycle for taken branches, and the additional cycle for page-crossing branches. The CPU fetch, decode, and execute sub-cycles shall match VICE x64sc so other devices observe and react at sub-instruction granularity.
 
@@ -428,7 +412,7 @@ Scope: layer-1+
 - [ ] Each clock phase advances once, and the CPU fetch, decode, and execute sub-cycle state at that phase matches VICE x64sc.
 - [ ] The CIA/VIC-II timing interleave passes the VICE timing test suite.
 
-## FR-CPU-003 Interrupt Handling with Correct Timing
+## FR-MOS6510-INTERRUPT-001 Interrupt Handling with Correct Timing
 
 The CPU shall correctly handle hardware interrupts (IRQ, NMI) and the software BRK instruction. IRQ is level-triggered and masked by the I flag. NMI is edge-triggered on the falling edge. The interrupt sequence shall take exactly 7 cycles. Interrupt hijacking (where an NMI arrives during an IRQ sequence or vice versa) shall be handled correctly per real hardware behavior.
 
@@ -450,7 +434,7 @@ Scope: layer-1+
 - [ ] The `IInterruptController` interface allows external devices to assert/deassert IRQ and NMI lines independently.
 - [ ] Passes the Lorenz CIA interrupt timing tests.
 
-## FR-CPU-004 6510 I/O Port at Addresses $0000/$0001
+## FR-MOS6510-PORT-001 6510 I/O Port at Addresses $0000/$0001
 
 The MOS 6510 processor's built-in I/O port at addresses $0000 (data direction register) and $0001 (data port) shall be emulated. This port controls the PLA memory banking configuration (LORAM, HIRAM, CHAREN bits), the cassette motor, and the cassette sense line. The data port shall exhibit the correct behavior with pull-up/pull-down resistors and the capacitive discharge timing that affects reads of floating input pins.
 
@@ -1689,7 +1673,7 @@ The zero page ($0000-$00FF) and stack page ($0100-$01FF) shall behave as fast-ac
 
 ## Acceptance Criteria
 - Addresses $0002-$00FF behave as standard RAM (zero page).
-- Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-CPU-004).
+- Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-MOS6510-PORT-001).
 - Stack operations always access $0100 + SP; the SP wraps within 8 bits (no access outside $0100-$01FF).
 - JSR pushes PC+2 (high byte first, then low byte).
 - RTS pulls low byte first, then high byte, and adds 1 to the result.
@@ -1697,7 +1681,7 @@ The zero page ($0000-$00FF) and stack page ($0100-$01FF) shall behave as fast-ac
 Scope: layer-1+
 **Acceptance Criteria:**
 - [ ] Addresses $0002-$00FF behave as standard RAM (zero page).
-- [ ] Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-CPU-004).
+- [ ] Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-MOS6510-PORT-001).
 - [ ] Stack operations always access $0100 + SP; the SP wraps within 8 bits (no access outside $0100-$01FF).
 - [ ] JSR pushes PC+2 (high byte first, then low byte).
 - [ ] RTS pulls low byte first, then high byte, and adds 1 to the result.

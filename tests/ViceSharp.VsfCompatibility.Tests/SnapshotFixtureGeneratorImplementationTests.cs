@@ -13,10 +13,11 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// both-host mismatches, differing bytes across hosts, publication of an accepted fixture only, and the manifest
 /// upsert. The real binaries run in D5 through NativeViceSnapshotFixtureGeneratorTests.Regeneration_IsByteDeterministic.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
 {
     private const ulong Trigger = 100_000;
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "vicesharp-fixturegen-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "vicesharp-fixturegen-" + Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture));
     private readonly string _dataRoot;
     private readonly string _observer;
     private readonly Dictionary<string, string> _allowlist = new(StringComparer.Ordinal);
@@ -95,7 +96,7 @@ public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
         var runner = new FakeRunner(request =>
         {
             var logPath = Assert.IsType<string>(request.ViceLogPath);
-            Assert.Equal(new[] { "-logfile", logPath }, request.Arguments.TakeLast(2));
+            Assert.Equal(new[] { "-logfile", logPath }, request.Arguments.TakeLast(2), global::System.StringComparer.Ordinal);
             Assert.False(File.Exists(logPath));
             using (var log = new StreamWriter(File.Open(logPath, FileMode.CreateNew)))
                 log.WriteLine(simulatedLog);
@@ -110,7 +111,7 @@ public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
         simulatedLog = "Error - cycle limit reached.";
         var witnessed = generator.Generate(spec);
         Assert.Equal(FixtureCandidate.AcceptedExit, witnessed.ExitCode);
-        Assert.NotEqual(runner.Requests[0].ViceLogPath, runner.Requests[1].ViceLogPath);
+        Assert.NotEqual(runner.Requests[0].ViceLogPath, runner.Requests[1].ViceLogPath, global::System.StringComparer.Ordinal);
         Assert.Contains(runner.Requests[1].ViceLogPath!, witnessed.Command, StringComparison.Ordinal);
     }
 
@@ -132,7 +133,7 @@ public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
             {
                 Assert.Equal(runs[0].Receipt.CandidateSha256, comparison.AcceptedSha256);
                 Assert.Equal(runs[2].Receipt.CandidateSha256, comparison.Clocks[2].CandidateSha256);
-                Assert.NotEqual(comparison.AcceptedSha256, comparison.Clocks[2].CandidateSha256);
+                Assert.NotEqual(comparison.AcceptedSha256, comparison.Clocks[2].CandidateSha256, global::System.StringComparer.Ordinal);
                 Assert.Contains("23 (ILA) and 24 (ILB)", comparison.ByteComparisonException);
                 Assert.False(SnapshotFixtureClassifier.ClassifyPinnedXvic(id, 100_002, runs, hosts, "different-pin").IsAccepted);
                 runs[3] = (runs[3].Receipt, (byte[])left.Clone());
@@ -195,20 +196,33 @@ public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
     /// <summary>
     /// 2026-11-23, PLAN-NATIVERESTORE-001 D5b/R17. Use case: launch a fixture observer with auditable inputs.
     /// Acceptance: the trace keeps the baseline machine options and includes the exact per-run VICE log path.
+    /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. When using the pinned
+    /// observer's stdout log, the launch disables the file before machine options.
     /// </summary>
-    [Fact]
-    public void Launch_UsesTheExactArgumentsAndTheCheckpointVariable_AndVerifiesRomsFirst()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Launch_UsesTheExactArgumentsAndTheCheckpointVariable_AndVerifiesRomsFirst(bool logToStdout)
     {
         var runner = Runner(Trigger, Trigger);
-        var candidate = new SnapshotFixtureGenerator(runner, _allowlist).Generate(Spec());
+        var candidate = new SnapshotFixtureGenerator(runner, _allowlist).Generate(Spec() with { LogToStdout = logToStdout });
         var request = Assert.Single(runner.Requests);
         Assert.Equal(_observer, request.FileName);
         // +logcolorize first: an option that logs while parsed ("-model c64", "-memory none") crashes the pinned
         // binaries in log.c 615 when colors are still enabled and stdout is a pipe (cause pinned 2026-10-21T05:57).
-        var logPath = Assert.IsType<string>(request.ViceLogPath);
-        Assert.StartsWith(Spec().StderrPath + ".", logPath, StringComparison.Ordinal);
-        Assert.EndsWith(".vice.log", logPath, StringComparison.Ordinal);
-        Assert.Equal(["-default", "+logcolorize", "-seed", "1", "-sounddev", "dummy", "-directory", _dataRoot, "-limitcycles", "150000", "-model", "vic20", "-memory", "none", "-logfile", logPath], request.Arguments);
+        string[] machine = ["-seed", "1", "-sounddev", "dummy", "-directory", _dataRoot, "-limitcycles", "150000", "-model", "vic20", "-memory", "none"];
+        if (logToStdout)
+        {
+            Assert.Null(request.ViceLogPath);
+            Assert.Equal(["-default", "+logcolorize", "+logtofile", "-logtostdout", .. machine], request.Arguments);
+        }
+        else
+        {
+            var logPath = Assert.IsType<string>(request.ViceLogPath);
+            Assert.StartsWith(Spec().StderrPath + ".", logPath, StringComparison.Ordinal);
+            Assert.EndsWith(".vice.log", logPath, StringComparison.Ordinal);
+            Assert.Equal(["-default", "+logcolorize", .. machine, "-logfile", logPath], request.Arguments);
+        }
         Assert.Equal($"{Trigger}:{Spec().CandidatePath}", request.Environment[SnapshotFixtureGenerator.CheckpointVariable]);
         Assert.Equal(Path.GetDirectoryName(_observer), request.WorkingDirectory);
         Assert.Equal(150_000UL, request.PermitCycles);   // the gated observer needs one permit per cycle up to the limit
@@ -341,8 +355,8 @@ public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
         var oneHost = SnapshotFixtureClassifier.Classify("xvic-pal-unexpanded", Trigger, [runs[0], runs[1], oneHostLater.Generate(Spec("PAYTON-LEGION2", "1")), oneHostLater.Generate(Spec("PAYTON-LEGION2", "2"))], ["LAB-OMARCHY", "PAYTON-LEGION2"]);
         Assert.Equal(FixtureClassification.Blocked, oneHost.Outcome);
         Assert.Contains(oneHost.Reasons, r => r.Contains("PAYTON-LEGION2") && r.Contains(SnapshotFixtureClassifier.BlockerId));
-        Assert.Contains(oneHost.Clocks, c => c.Host == "PAYTON-LEGION2" && c.WriteClock == Trigger + 7);
-        Assert.Contains(oneHost.Clocks, c => c.Host == "LAB-OMARCHY" && c.WriteClock == Trigger);
+        Assert.Contains(oneHost.Clocks, c => string.Equals(c.Host, "PAYTON-LEGION2", global::System.StringComparison.Ordinal) && c.WriteClock == Trigger + 7);
+        Assert.Contains(oneHost.Clocks, c => string.Equals(c.Host, "LAB-OMARCHY", global::System.StringComparison.Ordinal) && c.WriteClock == Trigger);
         Assert.Null(oneHost.AcceptedSha256);
 
         var bothHosts = SnapshotFixtureClassifier.Classify("xvic-pal-unexpanded", Trigger, [oneHostLater.Generate(Spec("LAB-OMARCHY", "1")), oneHostLater.Generate(Spec("LAB-OMARCHY", "2")), oneHostLater.Generate(Spec("PAYTON-LEGION2", "1")), oneHostLater.Generate(Spec("PAYTON-LEGION2", "2"))], ["LAB-OMARCHY", "PAYTON-LEGION2"]);
@@ -492,7 +506,7 @@ public sealed class SnapshotFixtureGeneratorImplementationTests : IDisposable
     };
 
     private static bool PreservesExistingManifest(JsonObject original, JsonObject updated)
-        => original.Where(p => p.Key != "fixtures").All(p => JsonNode.DeepEquals(p.Value, updated[p.Key]))
+        => original.Where(p => !string.Equals(p.Key, "fixtures", global::System.StringComparison.Ordinal)).All(p => JsonNode.DeepEquals(p.Value, updated[p.Key]))
             && original["fixtures"]!.AsArray().All(expected =>
                 updated["fixtures"]!.AsArray().Any(actual => JsonNode.DeepEquals(expected, actual)));
 

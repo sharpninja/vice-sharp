@@ -44,15 +44,17 @@ internal static class VsfSlice1RealEvidence
 
     public static JsonDocument ReadJson(string path) => JsonDocument.Parse(File.ReadAllBytes(path));
 
+    /// <summary>
+    /// 2026-11-28, TEST-SNP-002. Find the fixture checkout from the output
+    /// directory. 2026-12-13, TEST-SNP-002: remove recorded checkout metadata; detached integration evidence requires an executing checkout.
+    /// </summary>
     private static string FindRepoRoot()
     {
-        var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current is not null)
+        for (var current = new DirectoryInfo(AppContext.BaseDirectory); current is not null; current = current.Parent)
         {
             if (File.Exists(Path.Combine(current.FullName, "ViceSharp.slnx")))
                 return current.FullName;
-            current = current.Parent;
         }
-        throw new InvalidOperationException("ViceSharp.slnx not found above " + AppContext.BaseDirectory);
+        throw new InvalidOperationException("ViceSharp.slnx was not found beside the integration test output.");
     }
 }

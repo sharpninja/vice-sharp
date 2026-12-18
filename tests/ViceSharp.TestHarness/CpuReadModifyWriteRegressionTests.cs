@@ -7,7 +7,7 @@ using Xunit;
 public sealed class CpuReadModifyWriteRegressionTests
 {
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: <c>INC $zp</c> is a read-modify-write opcode; the operand
     /// address must be fetched once and not re-fetched after the modify
     /// step (a historical regression here double-incremented PC).
@@ -39,14 +39,14 @@ public sealed class CpuReadModifyWriteRegressionTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: A non-taken branch (e.g. <c>BNE</c> with Z set) must still
     /// consume its operand and land at the fall-through address. A
     /// taken branch adds the signed offset to that same address.
     /// Acceptance: BNE at $8000 with Z=1 ends at $8002. With Z=0, +2
     /// branches to $8004 and -4 branches to $7FFE. None executes the
     /// fall-through INX during the branch instruction.
-    /// 2026-11-23, FR-CPU-001 ac-01 and D6/R18: use VICE BRANCH's
+    /// 2026-11-23, FR-MOS6510-ISA-001 ac-01 and D6/R18: use VICE BRANCH's
     /// instruction start plus two as the displacement base.
     /// </summary>
     [Theory]

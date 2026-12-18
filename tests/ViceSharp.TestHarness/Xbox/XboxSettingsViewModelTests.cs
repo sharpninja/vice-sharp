@@ -19,6 +19,7 @@ using Xunit;
 /// DTOs, so the suite runs with no engine, host, console, or XAML dependency
 /// (TR-MVVM-001) and uses plain <see cref="FactAttribute"/> (no console gate).
 /// </summary>
+/// <remarks>2026-12-13: FR-FLASHCART-001/uwp-entry-and-attach. Use relative synthetic fixture paths without machine roots; preserve assertions, case identities, path aliases and mock controls. No new criterion or acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxSettingsViewModelTests
 {
@@ -67,7 +68,7 @@ public sealed class XboxSettingsViewModelTests
         await vm.RefreshAsync(ct);
 
         var img = new FlashImageBuilder(FlashCartProfiles.Fe3).Build();
-        await vm.AttachExpansionCartImageAsync(@"C:\built\fe3.bin", img, "fe3.bin", ct);
+        await vm.AttachExpansionCartImageAsync(@"built/fe3.bin", img, "fe3.bin", ct);
 
         Assert.Equal(MediaSlot.Cartridge, fake.AttachedSlot);
         Assert.Equal(FinalExpansion3Cartridge.FlashSize, fake.AttachedPayload?.Length);
@@ -102,7 +103,7 @@ public sealed class XboxSettingsViewModelTests
         Assert.Contains("No flash", vm.ExpansionCartImageStatus, StringComparison.OrdinalIgnoreCase);
 
         var payload = new byte[0x80000]; // FE3-sized
-        await vm.AttachExpansionCartImageAsync(@"C:\carts\fe3.bin", payload, "fe3.bin", ct);
+        await vm.AttachExpansionCartImageAsync(@"carts/fe3.bin", payload, "fe3.bin", ct);
 
         Assert.True(vm.HasExpansionCartImage);
         Assert.Contains("fe3.bin", vm.ExpansionCartImageStatus, StringComparison.OrdinalIgnoreCase);
@@ -116,6 +117,7 @@ public sealed class XboxSettingsViewModelTests
         Assert.Contains("No flash", vm.ExpansionCartImageStatus, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <remarks>2026-12-12: TR-MVVM-001 (existing criteria: ac-1, ac-2, ac-3, ac-4, ac-5, ac-6, ac-7, ac-8). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task ExpansionCartNone_PresetStaysInItemsSource_SurvivesTwoWayEcho()
     {
@@ -134,7 +136,7 @@ public sealed class XboxSettingsViewModelTests
         await vm.RefreshAsync(ct);
 
         Assert.Equal("none", vm.SelectedExpansionCartKind);
-        Assert.Contains("start", vm.ExpansionCartPresets);
+        Assert.Contains("start", vm.ExpansionCartPresets, StringComparer.Ordinal);
         Assert.Equal("start", vm.SelectedExpansionCartPreset);
 
         var depth = 0;
@@ -170,7 +172,7 @@ public sealed class XboxSettingsViewModelTests
 
         Assert.True(maxDepth < 12, $"Expansion cart TwoWay depth {maxDepth}");
         Assert.Equal("start", vm.SelectedExpansionCartPreset);
-        Assert.Contains("start", vm.ExpansionCartPresets);
+        Assert.Contains("start", vm.ExpansionCartPresets, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -181,19 +183,12 @@ public sealed class XboxSettingsViewModelTests
     /// Acceptance: simulated TwoWay echo of every memory property stays within a shallow
     /// re-entrancy budget; preset "All" maps to xvic "all" and RequiresRestart.
     /// </summary>
+    /// <remarks>2026-12-12: TR-MVVM-001 (existing criteria: ac-1, ac-2, ac-3, ac-4, ac-5, ac-6, ac-7, ac-8). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task SelectedVic20MemoryPreset_All_SurvivesTwoWayBindingReentrancy()
     {
         var ct = TestContext.Current.CancellationToken;
-        var fake = new FakeXboxSettingsGateway
-        {
-            CannedSettings = Vic20Settings("none"),
-            CannedProfiles =
-            [
-                new SettingsProfileDto("vic20", "VIC-20 PAL", "xvic", true, true, "vic20 pal"),
-                new SettingsProfileDto("vic20ntsc", "VIC-20 NTSC", "xvic", false, true, "vic20 ntsc"),
-            ],
-        };
+        var fake = CreateReentrantMemoryGateway();
         var vm = new XboxSettingsViewModel(fake, SessionId);
         await vm.RefreshAsync(ct);
         Assert.True(vm.IsVic20Selected);
@@ -220,7 +215,7 @@ public sealed class XboxSettingsViewModelTests
             try
             {
                 // Mirror WinUI ComboBox: intermediate null/empty clear, then write-back.
-                if (e.PropertyName == nameof(XboxSettingsViewModel.SelectedVic20MemoryPreset))
+                if (string.Equals(e.PropertyName, nameof(XboxSettingsViewModel.SelectedVic20MemoryPreset), StringComparison.Ordinal))
                 {
                     nullClears++;
                     vm.SelectedVic20MemoryPreset = null!;
@@ -241,13 +236,7 @@ public sealed class XboxSettingsViewModelTests
         };
 
         vm.SelectedVic20MemoryPreset = "All";
-
-        Assert.True(maxDepth < 12, $"TwoWay re-entrancy depth {maxDepth} suggests notify loop.");
-        Assert.True(nullClears > 0, "Expected ComboBox-style null clear simulation.");
-        Assert.Equal("All", vm.SelectedVic20MemoryPreset);
-        Assert.True(vm.Vic20Blk0 && vm.Vic20Blk1 && vm.Vic20Blk2 && vm.Vic20Blk3 && vm.Vic20Blk5);
-        Assert.True(vm.IsDirty);
-        Assert.True(vm.RequiresRestart);
+        AssertOriginalMemoryReentrancy(vm, maxDepth, nullClears);
 
         // Second selection (Apply/Adopt re-push of same map) must not re-enter deeply.
         maxDepth = 0;
@@ -483,5 +472,37 @@ public sealed class XboxSettingsViewModelTests
         Assert.False(vm.IsDirty);
         Assert.False(vm.RequiresRestart);
         Assert.Empty(vm.ValidationResults);
+    }
+
+    /// <summary>Creates the unchanged VIC-20 settings and profile fixture before the original event handler is attached.</summary>
+    /// <remarks>2026-12-12: FR-XSET-001/ac-01. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <returns>The original fixture expression, constructed once at the original call position.</returns>
+    private static FakeXboxSettingsGateway CreateReentrantMemoryGateway()
+    {
+        return new FakeXboxSettingsGateway
+        {
+            CannedSettings = Vic20Settings("none"),
+            CannedProfiles =
+            [
+                new SettingsProfileDto("vic20", "VIC-20 PAL", "xvic", true, true, "vic20 pal"),
+                new SettingsProfileDto("vic20ntsc", "VIC-20 NTSC", "xvic", false, true, "vic20 ntsc"),
+            ],
+        };
+    }
+
+    /// <summary>Checks the original first-selection reentrancy budget and settings flags without moving its closure.</summary>
+    /// <remarks>2026-12-12: FR-XSET-001/ac-01. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="vm">Original vm value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="maxDepth">Original maxDepth value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="nullClears">Original nullClears value, reference or alias supplied at the unchanged execution point.</param>
+    private static void AssertOriginalMemoryReentrancy(XboxSettingsViewModel vm, int maxDepth, int nullClears)
+    {
+
+        Assert.True(maxDepth < 12, $"TwoWay re-entrancy depth {maxDepth} suggests notify loop.");
+        Assert.True(nullClears > 0, "Expected ComboBox-style null clear simulation.");
+        Assert.Equal("All", vm.SelectedVic20MemoryPreset);
+        Assert.True(vm.Vic20Blk0 && vm.Vic20Blk1 && vm.Vic20Blk2 && vm.Vic20Blk3 && vm.Vic20Blk5);
+        Assert.True(vm.IsDirty);
+        Assert.True(vm.RequiresRestart);
     }
 }

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 2026-12-13: real VSF integration ownership; preserve original FQNs and shared existing assertion contracts. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPublishable>false</IsPublishable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ViceSharp.VsfCompatibility.Tests/ViceSharp.VsfCompatibility.Tests.csproj" />
+    <ProjectReference Include="../../src/ViceSharp.ViceCompatibility/ViceSharp.ViceCompatibility.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/NativeViceSnapshotPrerequisiteTests.cs" Link="NativeViceSnapshotPrerequisiteTests.cs" />
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/ImmutableViceBuildTests.cs" Link="ImmutableViceBuildTests.cs" />
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/NativeViceSnapshotFixtureGeneratorTests.cs" Link="NativeViceSnapshotFixtureGeneratorTests.cs" />
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/NativeViceSnapshotResumeTests.cs" Link="NativeViceSnapshotResumeTests.cs" />
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/ViceSnapshotStateTransferManifestTests.cs" Link="ViceSnapshotStateTransferManifestTests.cs" />
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/C64Slice3StateTransferManifestTests.cs" Link="C64Slice3StateTransferManifestTests.cs" />
+    <Compile Include="../ViceSharp.VsfCompatibility.Tests/VsfSlice1RealEvidence.cs" Link="VsfSlice1RealEvidence.cs" />
+  </ItemGroup>
+</Project>

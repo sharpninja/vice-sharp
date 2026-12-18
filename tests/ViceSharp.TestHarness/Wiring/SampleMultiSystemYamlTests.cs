@@ -83,7 +83,7 @@ public sealed class SampleMultiSystemYamlTests
     /// FR/TR: ARCH-WIRING-005
     /// Use case: Coordinator can step both machines under the sample
     /// topology. 50k host cycles advances drive proportionally.
-    /// Acceptance: After Step(50_000), host = 50_000; drive within 1 of
+    /// Acceptance: At host source clock 50_000 the drive is within 1 of
     /// expected (1MHz / 985248Hz).
     /// </summary>
     [Fact]
@@ -97,7 +97,8 @@ public sealed class SampleMultiSystemYamlTests
         c64.Reset();
         drive.Reset();
 
-        build.Coordinator.Step(50_000);
+        c64.Clock.TotalCycles.Should().Be(6);
+        build.Coordinator.Step(50_000 - c64.Clock.TotalCycles);
 
         c64.Clock.TotalCycles.Should().Be(50_000);
         var expectedDrive = 50_000L * 1_000_000 / 985_248;

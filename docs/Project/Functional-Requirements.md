@@ -1,21 +1,5 @@
 # Functional Requirements (QBrain.AI)
 
-## FR-AIREVIEW-ROUTING-001 Auditable Astra xhigh AI review routing
-
-Both required ViceSharp AI review theories run GPT-6 Astra with xhigh reasoning effort and retain independently verifiable completed review artifacts.
-An xUnit NeverFails pass is not review success; malformed, error, incomplete, misrouted or missing artifacts fail the completion gate.
-Critical and high findings are resolved and affected reviews rerun before completion.
-
-## Acceptance Criteria
-- **ac-01**: Both required ViceSharp AI review theories run GPT-6 Astra with xhigh reasoning effort and retain independently verifiable completed review artifacts.
-- **ac-02**: An xUnit NeverFails pass is not review success; malformed, error, incomplete, misrouted or missing artifacts fail the completion gate.
-- **ac-03**: Critical and high findings are resolved and affected reviews rerun before completion.
-Scope: layer-1+
-**Acceptance Criteria:**
-- [ ] Both required ViceSharp AI review theories run GPT-6 Astra with xhigh reasoning effort and retain independently verifiable completed review artifacts.
-- [ ] An xUnit NeverFails pass is not review success; malformed, error, incomplete, misrouted or missing artifacts fail the completion gate.
-- [ ] Critical and high findings are resolved and affected reviews rerun before completion.
-
 ## FR-ARCH-TRUEDRIVE-1541-002 True-Drive 1541 IEC timing and motor ramp
 
 IecBus.Tick() implements ATN-response state machine (CLK/DATA within 985 cycles of ATN assert). IecDrive.Tick() implements 300,000-cycle motor ramp before rotation. IecDrive.ReadSector(18,0) returns BAM bytes from D64. VICE iecbus.c:247-266, drive/drive.c.
@@ -383,94 +367,6 @@ Scope: layer-1+
 - [ ] Run two fresh live application validation passes against final binaries and prove runtime effects independently of UI values.
 - [ ] Preserve unrelated dirty files and probes. Finalize tracked requirements, plan, handoff and receipts before explicit-manifest commit and non-force push; verify local and remote SHAs match.
 - [ ] Independent Astra xhigh agreement is required after requirements, red tests, green implementation and final combined evidence.
-
-## FR-CPU-001 Full 6502/6510 Instruction Set Including Undocumented Opcodes
-
-The CPU emulation shall implement the complete MOS 6502/6510 instruction set, including all 256 opcode entries. This encompasses the 151 official opcodes as well as all undocumented/illegal opcodes (LAX, SAX, DCP, ISC, SLO, RLA, SRE, RRA, ANC, ALR, ARR, SBX, LAS, SHA, SHX, SHY, TAS, NOP variants, JAM/KIL). Behavior of undocumented opcodes shall match the known behavior documented by the VICE team and confirmed by hardware testing.
-
-## Acceptance Criteria
-- All 151 official 6502 opcodes execute with correct results for all addressing modes.
-- All undocumented opcodes produce results matching the Lorenz test suite (C64 Tester) pass criteria.
-- The BCD flag affects ADC/SBC results correctly when the decimal flag is set (6502 mode) and is a no-op on the 6510 in CMOS variants.
-- All addressing modes are implemented: Immediate, Zero Page, Zero Page X/Y, Absolute, Absolute X/Y, Indirect, (Indirect,X), (Indirect),Y, Relative, Implied, Accumulator.
-- JAM/KIL opcodes halt the CPU and raise a diagnostic event on `ICpu.Jammed`.
-Scope: layer-1+
-**Acceptance Criteria:**
-- [ ] All 151 official 6502 opcodes execute with correct results for all addressing modes.
-- [ ] All undocumented opcodes produce results matching the Lorenz test suite (C64 Tester) pass criteria.
-- [ ] The BCD flag affects ADC/SBC results correctly when the decimal flag is set (6502 mode) and is a no-op on the 6510 in CMOS variants.
-- [ ] All addressing modes are implemented: Immediate, Zero Page, Zero Page X/Y, Absolute, Absolute X/Y, Indirect, (Indirect,X), (Indirect),Y, Relative, Implied, Accumulator.
-- [ ] JAM/KIL opcodes halt the CPU and raise a diagnostic event on `ICpu.Jammed`.
-
-## FR-CPU-002 Cycle-Accurate Execution Timing
-
-Each instruction shall consume the exact number of clock cycles as the real MOS 6510, including the extra cycle for page-boundary crossings on indexed addressing modes, the extra cycle for taken branches, and the additional cycle for page-crossing branches. The CPU fetch, decode, and execute sub-cycles shall match VICE x64sc so other devices observe and react at sub-instruction granularity.
-
-## Acceptance Criteria
-
-- Every opcode consumes exactly the documented cycle count (per the "MOS 6510 Unintended Opcodes" reference and 64doc.txt).
-
-- Page-boundary crossing adds exactly one cycle for absolute indexed reads (LDA abs,X / LDA abs,Y / LDA (zp),Y).
-
-- Page-boundary crossing on write instructions (STA abs,X) always takes the extra cycle regardless of whether a page boundary is actually crossed.
-
-- Taken branches add one cycle; taken branches crossing a page boundary add two cycles.
-
-- Each clock phase advances once, and the CPU fetch, decode, and execute sub-cycle state at that phase matches VICE x64sc.
-
-- The CIA/VIC-II timing interleave passes the VICE timing test suite.
-Scope: layer-1+
-**Acceptance Criteria:**
-- [ ] Every opcode consumes exactly the documented cycle count (per the "MOS 6510 Unintended Opcodes" reference and 64doc.txt).
-- [ ] Page-boundary crossing adds exactly one cycle for absolute indexed reads (LDA abs,X / LDA abs,Y / LDA (zp),Y).
-- [ ] Page-boundary crossing on write instructions (STA abs,X) always takes the extra cycle regardless of whether a page boundary is actually crossed.
-- [ ] Taken branches add one cycle; taken branches crossing a page boundary add two cycles.
-- [ ] Each clock phase advances once, and the CPU fetch, decode, and execute sub-cycle state at that phase matches VICE x64sc.
-- [ ] The CIA/VIC-II timing interleave passes the VICE timing test suite.
-
-## FR-CPU-003 Interrupt Handling with Correct Timing
-
-The CPU shall correctly handle hardware interrupts (IRQ, NMI) and the software BRK instruction. IRQ is level-triggered and masked by the I flag. NMI is edge-triggered on the falling edge. The interrupt sequence shall take exactly 7 cycles. Interrupt hijacking (where an NMI arrives during an IRQ sequence or vice versa) shall be handled correctly per real hardware behavior.
-
-## Acceptance Criteria
-- IRQ is sampled during the penultimate cycle of each instruction; when asserted and the I flag is clear, the IRQ sequence begins after the current instruction completes.
-- NMI is edge-detected (falling edge); once detected, it is serviced after the current instruction regardless of the I flag.
-- The BRK instruction pushes PC+2 (not PC+1) and sets the B flag in the pushed status register.
-- Interrupt hijacking: if NMI occurs during the vector-fetch cycles of an IRQ, the NMI vector ($FFFA) is fetched instead of the IRQ vector ($FFFE).
-- The interrupt acknowledge sequence takes exactly 7 cycles.
-- The `IInterruptController` interface allows external devices to assert/deassert IRQ and NMI lines independently.
-- Passes the Lorenz CIA interrupt timing tests.
-Scope: layer-1+
-**Acceptance Criteria:**
-- [ ] IRQ is sampled during the penultimate cycle of each instruction; when asserted and the I flag is clear, the IRQ sequence begins after the current instruction completes.
-- [ ] NMI is edge-detected (falling edge); once detected, it is serviced after the current instruction regardless of the I flag.
-- [ ] The BRK instruction pushes PC+2 (not PC+1) and sets the B flag in the pushed status register.
-- [ ] Interrupt hijacking: if NMI occurs during the vector-fetch cycles of an IRQ, the NMI vector ($FFFA) is fetched instead of the IRQ vector ($FFFE).
-- [ ] The interrupt acknowledge sequence takes exactly 7 cycles.
-- [ ] The `IInterruptController` interface allows external devices to assert/deassert IRQ and NMI lines independently.
-- [ ] Passes the Lorenz CIA interrupt timing tests.
-
-## FR-CPU-004 6510 I/O Port at Addresses $0000/$0001
-
-The MOS 6510 processor's built-in I/O port at addresses $0000 (data direction register) and $0001 (data port) shall be emulated. This port controls the PLA memory banking configuration (LORAM, HIRAM, CHAREN bits), the cassette motor, and the cassette sense line. The data port shall exhibit the correct behavior with pull-up/pull-down resistors and the capacitive discharge timing that affects reads of floating input pins.
-
-## Acceptance Criteria
-- Address $0000 is the Data Direction Register (DDR); bits set to 1 configure the corresponding $0001 bit as output.
-- Address $0001 bits 0-2 (LORAM, HIRAM, CHAREN) control PLA banking and are reflected immediately in the address space configuration.
-- On C64, the cassette motor output is active low from DDR-masked bit 5, !(DDR & DATA & 0x20), and the cassette write output is bit 3, (~DDR | DATA) & 0x08. Match pinned VICE's changed-effective-output detection for data and DDR writes, including input/output transitions and repeated writes. Do not exchange the motor and write bits.
-- Bit 4 reads the cassette switch sense (active low).
-- On the C64 board, reading $0001 with DDR bit 5 clear returns bit 5 clear; with DDR bit 5 set, its output readback follows pinned VICE's port data/DDR calculation. Bit 5 is the motor-control bit, not an unused pin. Exercise both data levels, both DDR directions, and direction changes; do not substitute SX-64 floating-pin behavior for C64 behavior.
-- Unused CPU-port pins reproduce the pinned VICE C64/SX-64 charge and decay behavior: bits 6 and 7 on both boards use a deadline of the current CPU clock plus 350000 cycles plus an inclusive random value from 0 through 70000; SX-64 bits 3, 4 and 5 use 1500000 plus an inclusive 0 through 300000. Writing a pin while configured as output, including a repeated identical data write, or changing it from output to input captures its data bit and sets its deadline. Other DDR transitions do not reset that deadline. Reads of $0001 clear active retained charge only when the deadline is strictly less than the current CPU clock, and substitute retained charge only for pins configured as input; reads of $0000 do not perform this discharge. Preserve native board selection, random-state consumption order, unsigned 64-bit clock arithmetic and reset behavior. Do not replace the executed behavior with a fixed 350-microsecond delay, an unused 8500 constant, or host-time expiration.
-- The `IMemoryMappedDevice` interface exposes the port to the address decoder.
-Scope: layer-1+
-**Acceptance Criteria:**
-- [ ] Address $0000 is the Data Direction Register (DDR); bits set to 1 configure the corresponding $0001 bit as output.
-- [ ] Address $0001 bits 0-2 (LORAM, HIRAM, CHAREN) control PLA banking and are reflected immediately in the address space configuration.
-- [ ] On C64, the cassette motor output is active low from DDR-masked bit 5, !(DDR & DATA & 0x20), and the cassette write output is bit 3, (~DDR | DATA) & 0x08. Match pinned VICE's changed-effective-output detection for data and DDR writes, including input/output transitions and repeated writes. Do not exchange the motor and write bits.
-- [ ] Bit 4 reads the cassette switch sense (active low).
-- [ ] On the C64 board, reading $0001 with DDR bit 5 clear returns bit 5 clear; with DDR bit 5 set, its output readback follows pinned VICE's port data/DDR calculation. Bit 5 is the motor-control bit, not an unused pin. Exercise both data levels, both DDR directions, and direction changes; do not substitute SX-64 floating-pin behavior for C64 behavior.
-- [ ] Unused CPU-port pins reproduce the pinned VICE C64/SX-64 charge and decay behavior: bits 6 and 7 on both boards use a deadline of the current CPU clock plus 350000 cycles plus an inclusive random value from 0 through 70000; SX-64 bits 3, 4 and 5 use 1500000 plus an inclusive 0 through 300000. Writing a pin while configured as output, including a repeated identical data write, or changing it from output to input captures its data bit and sets its deadline. Other DDR transitions do not reset that deadline. Reads of $0001 clear active retained charge only when the deadline is strictly less than the current CPU clock, and substitute retained charge only for pins configured as input; reads of $0000 do not perform this discharge. Preserve native board selection, random-state consumption order, unsigned 64-bit clock arithmetic and reset behavior. Do not replace the executed behavior with a fixed 350-microsecond delay, an unused 8500 constant, or host-time expiration.
-- [ ] The `IMemoryMappedDevice` interface exposes the port to the address decoder.
 
 ## FR-CPU-005 8502 2MHz Mode Support for C128
 
@@ -1689,7 +1585,7 @@ The zero page ($0000-$00FF) and stack page ($0100-$01FF) shall behave as fast-ac
 
 ## Acceptance Criteria
 - Addresses $0002-$00FF behave as standard RAM (zero page).
-- Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-CPU-004).
+- Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-MOS6510-PORT-001).
 - Stack operations always access $0100 + SP; the SP wraps within 8 bits (no access outside $0100-$01FF).
 - JSR pushes PC+2 (high byte first, then low byte).
 - RTS pulls low byte first, then high byte, and adds 1 to the result.
@@ -1697,7 +1593,7 @@ The zero page ($0000-$00FF) and stack page ($0100-$01FF) shall behave as fast-ac
 Scope: layer-1+
 **Acceptance Criteria:**
 - [ ] Addresses $0002-$00FF behave as standard RAM (zero page).
-- [ ] Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-CPU-004).
+- [ ] Addresses $0000-$0001 are intercepted by the 6510 I/O port (per FR-MOS6510-PORT-001).
 - [ ] Stack operations always access $0100 + SP; the SP wraps within 8 bits (no access outside $0100-$01FF).
 - [ ] JSR pushes PC+2 (high byte first, then low byte).
 - [ ] RTS pulls low byte first, then high byte, and adds 1 to the result.
@@ -1838,6 +1734,94 @@ Scope: layer-1+
 - [ ] Watches can be added, removed, and reordered.
 - [ ] A watch that reads a side-effect register (like SID OSC3 at $D41B) is marked as potentially disruptive.
 - [ ] The watch list persists across monitor open/close within a session.
+
+## FR-MOS6510-INTERRUPT-001 Interrupt Handling with Correct Timing
+
+The CPU shall correctly handle hardware interrupts (IRQ, NMI) and the software BRK instruction. IRQ is level-triggered and masked by the I flag. NMI is edge-triggered on the falling edge. The interrupt sequence shall take exactly 7 cycles. Interrupt hijacking (where an NMI arrives during an IRQ sequence or vice versa) shall be handled correctly per real hardware behavior.
+
+## Acceptance Criteria
+- IRQ is sampled during the penultimate cycle of each instruction; when asserted and the I flag is clear, the IRQ sequence begins after the current instruction completes.
+- NMI is edge-detected (falling edge); once detected, it is serviced after the current instruction regardless of the I flag.
+- The BRK instruction pushes PC+2 (not PC+1) and sets the B flag in the pushed status register.
+- Interrupt hijacking: if NMI occurs during the vector-fetch cycles of an IRQ, the NMI vector ($FFFA) is fetched instead of the IRQ vector ($FFFE).
+- The interrupt acknowledge sequence takes exactly 7 cycles.
+- The `IInterruptController` interface allows external devices to assert/deassert IRQ and NMI lines independently.
+- Passes the Lorenz CIA interrupt timing tests.
+Scope: layer-1+
+**Acceptance Criteria:**
+- [ ] IRQ is sampled during the penultimate cycle of each instruction; when asserted and the I flag is clear, the IRQ sequence begins after the current instruction completes.
+- [ ] NMI is edge-detected (falling edge); once detected, it is serviced after the current instruction regardless of the I flag.
+- [ ] The BRK instruction pushes PC+2 (not PC+1) and sets the B flag in the pushed status register.
+- [ ] Interrupt hijacking: if NMI occurs during the vector-fetch cycles of an IRQ, the NMI vector ($FFFA) is fetched instead of the IRQ vector ($FFFE).
+- [ ] The interrupt acknowledge sequence takes exactly 7 cycles.
+- [ ] The `IInterruptController` interface allows external devices to assert/deassert IRQ and NMI lines independently.
+- [ ] Passes the Lorenz CIA interrupt timing tests.
+
+## FR-MOS6510-ISA-001 Full 6502/6510 Instruction Set Including Undocumented Opcodes
+
+The CPU emulation shall implement the complete MOS 6502/6510 instruction set, including all 256 opcode entries. This encompasses the 151 official opcodes as well as all undocumented/illegal opcodes (LAX, SAX, DCP, ISC, SLO, RLA, SRE, RRA, ANC, ALR, ARR, SBX, LAS, SHA, SHX, SHY, TAS, NOP variants, JAM/KIL). Behavior of undocumented opcodes shall match the known behavior documented by the VICE team and confirmed by hardware testing.
+
+## Acceptance Criteria
+- All 151 official 6502 opcodes execute with correct results for all addressing modes.
+- All undocumented opcodes produce results matching the Lorenz test suite (C64 Tester) pass criteria.
+- The BCD flag affects ADC/SBC results correctly when the decimal flag is set (6502 mode) and is a no-op on the 6510 in CMOS variants.
+- All addressing modes are implemented: Immediate, Zero Page, Zero Page X/Y, Absolute, Absolute X/Y, Indirect, (Indirect,X), (Indirect),Y, Relative, Implied, Accumulator.
+- JAM/KIL opcodes halt the CPU and raise a diagnostic event on `ICpu.Jammed`.
+Scope: layer-1+
+**Acceptance Criteria:**
+- [ ] All 151 official 6502 opcodes execute with correct results for all addressing modes.
+- [ ] All undocumented opcodes produce results matching the Lorenz test suite (C64 Tester) pass criteria.
+- [ ] The BCD flag affects ADC/SBC results correctly when the decimal flag is set (6502 mode) and is a no-op on the 6510 in CMOS variants.
+- [ ] All addressing modes are implemented: Immediate, Zero Page, Zero Page X/Y, Absolute, Absolute X/Y, Indirect, (Indirect,X), (Indirect),Y, Relative, Implied, Accumulator.
+- [ ] JAM/KIL opcodes halt the CPU and raise a diagnostic event on `ICpu.Jammed`.
+
+## FR-MOS6510-PORT-001 6510 I/O Port at Addresses $0000/$0001
+
+The MOS 6510 processor's built-in I/O port at addresses $0000 (data direction register) and $0001 (data port) shall be emulated. This port controls the PLA memory banking configuration (LORAM, HIRAM, CHAREN bits), the cassette motor, and the cassette sense line. The data port shall exhibit the correct behavior with pull-up/pull-down resistors and the capacitive discharge timing that affects reads of floating input pins.
+
+## Acceptance Criteria
+- Address $0000 is the Data Direction Register (DDR); bits set to 1 configure the corresponding $0001 bit as output.
+- Address $0001 bits 0-2 (LORAM, HIRAM, CHAREN) control PLA banking and are reflected immediately in the address space configuration.
+- On C64, the cassette motor output is active low from DDR-masked bit 5, !(DDR & DATA & 0x20), and the cassette write output is bit 3, (~DDR | DATA) & 0x08. Match pinned VICE's changed-effective-output detection for data and DDR writes, including input/output transitions and repeated writes. Do not exchange the motor and write bits.
+- Bit 4 reads the cassette switch sense (active low).
+- On the C64 board, reading $0001 with DDR bit 5 clear returns bit 5 clear; with DDR bit 5 set, its output readback follows pinned VICE's port data/DDR calculation. Bit 5 is the motor-control bit, not an unused pin. Exercise both data levels, both DDR directions, and direction changes; do not substitute SX-64 floating-pin behavior for C64 behavior.
+- Unused CPU-port pins reproduce the pinned VICE C64/SX-64 charge and decay behavior: bits 6 and 7 on both boards use a deadline of the current CPU clock plus 350000 cycles plus an inclusive random value from 0 through 70000; SX-64 bits 3, 4 and 5 use 1500000 plus an inclusive 0 through 300000. Writing a pin while configured as output, including a repeated identical data write, or changing it from output to input captures its data bit and sets its deadline. Other DDR transitions do not reset that deadline. Reads of $0001 clear active retained charge only when the deadline is strictly less than the current CPU clock, and substitute retained charge only for pins configured as input; reads of $0000 do not perform this discharge. Preserve native board selection, random-state consumption order, unsigned 64-bit clock arithmetic and reset behavior. Do not replace the executed behavior with a fixed 350-microsecond delay, an unused 8500 constant, or host-time expiration.
+- The `IMemoryMappedDevice` interface exposes the port to the address decoder.
+Scope: layer-1+
+**Acceptance Criteria:**
+- [ ] Address $0000 is the Data Direction Register (DDR); bits set to 1 configure the corresponding $0001 bit as output.
+- [ ] Address $0001 bits 0-2 (LORAM, HIRAM, CHAREN) control PLA banking and are reflected immediately in the address space configuration.
+- [ ] On C64, the cassette motor output is active low from DDR-masked bit 5, !(DDR & DATA & 0x20), and the cassette write output is bit 3, (~DDR | DATA) & 0x08. Match pinned VICE's changed-effective-output detection for data and DDR writes, including input/output transitions and repeated writes. Do not exchange the motor and write bits.
+- [ ] Bit 4 reads the cassette switch sense (active low).
+- [ ] On the C64 board, reading $0001 with DDR bit 5 clear returns bit 5 clear; with DDR bit 5 set, its output readback follows pinned VICE's port data/DDR calculation. Bit 5 is the motor-control bit, not an unused pin. Exercise both data levels, both DDR directions, and direction changes; do not substitute SX-64 floating-pin behavior for C64 behavior.
+- [ ] Unused CPU-port pins reproduce the pinned VICE C64/SX-64 charge and decay behavior: bits 6 and 7 on both boards use a deadline of the current CPU clock plus 350000 cycles plus an inclusive random value from 0 through 70000; SX-64 bits 3, 4 and 5 use 1500000 plus an inclusive 0 through 300000. Writing a pin while configured as output, including a repeated identical data write, or changing it from output to input captures its data bit and sets its deadline. Other DDR transitions do not reset that deadline. Reads of $0001 clear active retained charge only when the deadline is strictly less than the current CPU clock, and substitute retained charge only for pins configured as input; reads of $0000 do not perform this discharge. Preserve native board selection, random-state consumption order, unsigned 64-bit clock arithmetic and reset behavior. Do not replace the executed behavior with a fixed 350-microsecond delay, an unused 8500 constant, or host-time expiration.
+- [ ] The `IMemoryMappedDevice` interface exposes the port to the address decoder.
+
+## FR-MOS6510-TIMING-001 Cycle-Accurate Execution Timing
+
+Each instruction shall consume the exact number of clock cycles as the real MOS 6510, including the extra cycle for page-boundary crossings on indexed addressing modes, the extra cycle for taken branches, and the additional cycle for page-crossing branches. The CPU fetch, decode, and execute sub-cycles shall match VICE x64sc so other devices observe and react at sub-instruction granularity.
+
+## Acceptance Criteria
+
+- Every opcode consumes exactly the documented cycle count (per the "MOS 6510 Unintended Opcodes" reference and 64doc.txt).
+
+- Page-boundary crossing adds exactly one cycle for absolute indexed reads (LDA abs,X / LDA abs,Y / LDA (zp),Y).
+
+- Page-boundary crossing on write instructions (STA abs,X) always takes the extra cycle regardless of whether a page boundary is actually crossed.
+
+- Taken branches add one cycle; taken branches crossing a page boundary add two cycles.
+
+- Each clock phase advances once, and the CPU fetch, decode, and execute sub-cycle state at that phase matches VICE x64sc.
+
+- The CIA/VIC-II timing interleave passes the VICE timing test suite.
+Scope: layer-1+
+**Acceptance Criteria:**
+- [ ] Every opcode consumes exactly the documented cycle count (per the "MOS 6510 Unintended Opcodes" reference and 64doc.txt).
+- [ ] Page-boundary crossing adds exactly one cycle for absolute indexed reads (LDA abs,X / LDA abs,Y / LDA (zp),Y).
+- [ ] Page-boundary crossing on write instructions (STA abs,X) always takes the extra cycle regardless of whether a page boundary is actually crossed.
+- [ ] Taken branches add one cycle; taken branches crossing a page boundary add two cycles.
+- [ ] Each clock phase advances once, and the CPU fetch, decode, and execute sub-cycle state at that phase matches VICE x64sc.
+- [ ] The CIA/VIC-II timing interleave passes the VICE timing test suite.
 
 ## FR-NATIVE-LIFECYCLE-001 Bounded and isolated native oracle lifecycle
 

@@ -7,6 +7,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles media requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class MediaServiceHost : IMediaService
 {
     private readonly EmulatorRuntimeRegistry _registry;
@@ -39,6 +44,11 @@ public sealed class MediaServiceHost : IMediaService
         var payload = File.ReadAllBytes(mediaPath);
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new AttachMediaResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new AttachMediaResponse(rejection, null));
             var validationError = ValidateMedia(
                 session,
                 request.Slot,
@@ -69,6 +79,7 @@ public sealed class MediaServiceHost : IMediaService
                 appliedToRuntime,
                 applyError);
             session.MediaAttachments[effectiveSlot] = attachment;
+            session.RecordSnapshotMutation();
             return ValueTask.FromResult(new AttachMediaResponse(RpcStatus.Ok(), attachment));
         }
     }
@@ -84,6 +95,11 @@ public sealed class MediaServiceHost : IMediaService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new DetachMediaResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new DetachMediaResponse(rejection, null));
             if (!session.MediaAttachments.TryGetValue(request.Slot, out var attachment))
                 return ValueTask.FromResult(new DetachMediaResponse(RpcStatus.NotFound($"Media slot '{request.Slot}' is empty."), null));
 
@@ -96,6 +112,7 @@ public sealed class MediaServiceHost : IMediaService
             }
 
             session.MediaAttachments.Remove(request.Slot);
+            session.RecordSnapshotMutation();
             var detached = attachment with
             {
                 IsAttached = false,
@@ -117,6 +134,9 @@ public sealed class MediaServiceHost : IMediaService
 
         lock (session.SyncRoot)
         {
+            if (!_registry.IsCurrent(session))
+                return ValueTask.FromResult(new ListMediaResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), Array.Empty<MediaAttachmentDto>()));
+
             var attachments = session.MediaAttachments
                 .OrderBy(pair => pair.Key)
                 .Select(pair => pair.Value)
@@ -133,7 +153,11 @@ public sealed class MediaServiceHost : IMediaService
         return WritePayloadToHostCache(request.Payload!, displayName);
     }
 
-    private static string WritePayloadToHostCache(byte[] payload, string fileName)
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-tape-session-projection.
+    /// Retain exact bytes for the file path exposed by a regular or restored media attachment.
+    /// </summary>
+    internal static string WritePayloadToHostCache(ReadOnlySpan<byte> payload, string fileName)
     {
         var directory = Path.Combine(Path.GetTempPath(), "ViceSharp", "media");
         Directory.CreateDirectory(directory);
@@ -259,6 +283,14 @@ public sealed class MediaServiceHost : IMediaService
         return cartridgePort?.DefaultMappingMode == CartridgeMappingMode.GameSystem;
     }
 
+        /// <summary>Factor the large VIC-20 cartridge branch without changing format precedence, error assignment or sidecar reads.</summary>
+    /// <param name="session">The target runtime session.</param>
+    /// <param name="slot">The requested media slot.</param>
+    /// <param name="payload">The original media bytes.</param>
+    /// <param name="mediaPath">The original media path.</param>
+    /// <param name="error">The structured failure reason populated by the existing paths.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: FR-HOST-002/ac-03. Factor the large VIC-20 cartridge branch without changing format precedence, error assignment or sidecar reads.</remarks>
     private static bool TryApplyMediaToRuntime(
         EmulatorRuntimeSession session,
         MediaSlot slot,
@@ -297,33 +329,8 @@ public sealed class MediaServiceHost : IMediaService
 
         if (vic20Port is not null && payload.Length >= 0x10000)
         {
-            try
-            {
-                // Prefer FE3 for 512K flash images; larger → Ultimem; Mega-Cart when NVRAM trailing.
-                if (payload.Length is >= 0x80000 and <= 0x80000 + 0x2000)
-                {
-                    vic20Port.AttachFinalExpansion3(payload.AsSpan(0, 0x80000));
-                    session.Vic20ExpansionCartKind = "fe3";
-                    return true;
-                }
 
-                if (payload.Length >= 0x100000)
-                {
-                    vic20Port.AttachUltimem(payload);
-                    session.Vic20ExpansionCartKind = "ultimem";
-                    return true;
-                }
-
-                // Mega-Cart: ROM banks (at least 64K) plus a durable NVRAM sidecar.
-                vic20Port.AttachMegaCart(payload, LoadMegaCartNvram(mediaPath));
-                session.Vic20ExpansionCartKind = "megacart";
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                return false;
-            }
+        return TryApplyVic20ExpansionCartridge(session, vic20Port, payload, mediaPath, ref error);
         }
 
         var cartridgePort = session.Machine.Devices.GetAll<ICartridgePort>().SingleOrDefault();
@@ -339,6 +346,45 @@ public sealed class MediaServiceHost : IMediaService
             return true;
         }
         catch (ArgumentException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Attach the selected VIC-20 expansion image with unchanged format precedence and failure handling.</summary>
+    /// <param name="session">The target session whose attached kind is updated after success.</param>
+    /// <param name="vic20Port">The previously resolved expansion port.</param>
+    /// <param name="payload">The existing large cartridge image.</param>
+    /// <param name="mediaPath">The original path used for the NVRAM sidecar.</param>
+    /// <param name="error">The already initialized error text, replaced only on the existing failure path.</param>
+    /// <returns>Whether the existing attachment sequence succeeds.</returns>
+    /// <remarks>2026-12-12: FR-HOST-002/ac-03. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private static bool TryApplyVic20ExpansionCartridge(EmulatorRuntimeSession session, ViceSharp.Core.Vic20.IVic20ExpansionCartPort vic20Port, byte[] payload, string mediaPath, ref string error)
+    {
+        try
+        {
+            // Prefer FE3 for 512K flash images; larger → Ultimem; Mega-Cart when NVRAM trailing.
+            if (payload.Length is >= 0x80000 and <= 0x80000 + 0x2000)
+            {
+                vic20Port.AttachFinalExpansion3(payload.AsSpan(0, 0x80000));
+                session.Vic20ExpansionCartKind = "fe3";
+                return true;
+            }
+
+            if (payload.Length >= 0x100000)
+            {
+                vic20Port.AttachUltimem(payload);
+                session.Vic20ExpansionCartKind = "ultimem";
+                return true;
+            }
+
+            // Mega-Cart: ROM banks (at least 64K) plus a durable NVRAM sidecar.
+            vic20Port.AttachMegaCart(payload, LoadMegaCartNvram(mediaPath));
+            session.Vic20ExpansionCartKind = "megacart";
+            return true;
+        }
+        catch (Exception ex)
         {
             error = ex.Message;
             return false;
@@ -409,6 +455,13 @@ public sealed class MediaServiceHost : IMediaService
         }
     }
 
+        /// <summary>Factor the active VIC-20 branch without changing flush, acknowledge, eject or failure order.</summary>
+    /// <param name="session">The target runtime session.</param>
+    /// <param name="slot">The requested media slot.</param>
+    /// <param name="attachment">The current media attachment metadata.</param>
+    /// <param name="error">The structured failure reason populated by the existing paths.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: FR-HOST-002/ac-03. Factor the active VIC-20 branch without changing flush, acknowledge, eject or failure order.</remarks>
     private static bool TryDetachMediaFromRuntime(
         EmulatorRuntimeSession session,
         MediaSlot slot,
@@ -445,38 +498,8 @@ public sealed class MediaServiceHost : IMediaService
         if (vic20Port is not null
             && vic20Port.AttachedKind != ViceSharp.Core.Vic20.Vic20ExpansionCartKind.None)
         {
-            if (vic20Port.WriteBack && !attachment.IsReadOnly)
-            {
-                try
-                {
-                    var image = vic20Port.FlushImage();
-                    if (image is not null)
-                        WriteAllBytesAtomically(attachment.FilePath, image);
 
-                    var nvram = vic20Port.FlushNvram();
-                    if (nvram is not null)
-                    {
-                        WriteAllBytesAtomically(
-                            GetMegaCartNvramPath(attachment.FilePath),
-                            nvram);
-                    }
-
-                    vic20Port.AcknowledgeFlush();
-                }
-                catch (Exception ex) when (
-                    ex is IOException
-                    or UnauthorizedAccessException
-                    or ArgumentException
-                    or NotSupportedException)
-                {
-                    error = $"VIC-20 cartridge writeback failed: {ex.Message}";
-                    return false;
-                }
-            }
-
-            vic20Port.Eject();
-            session.Vic20ExpansionCartKind = "none";
-            return true;
+        return TryDetachVic20ExpansionCartridge(session, vic20Port, attachment, ref error);
         }
 
         var cartridgePort = session.Machine.Devices.GetAll<ICartridgePort>().SingleOrDefault();
@@ -487,6 +510,42 @@ public sealed class MediaServiceHost : IMediaService
         }
 
         cartridgePort.EjectCartridge();
+        return true;
+    }
+
+    /// <summary>Flush and detach an active VIC-20 expansion cartridge in the existing order.</summary>
+    /// <param name="session">The target session whose attached kind is cleared after eject.</param>
+    /// <param name="vic20Port">The previously resolved active expansion port.</param>
+    /// <param name="attachment">The current attachment path and write-protection metadata.</param>
+    /// <param name="error">The already initialized error text, replaced only on the existing writeback failure path.</param>
+    /// <returns>Whether writeback and detach complete according to the original contract.</returns>
+    /// <remarks>2026-12-12: FR-HOST-002/ac-03. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private static bool TryDetachVic20ExpansionCartridge(EmulatorRuntimeSession session, ViceSharp.Core.Vic20.IVic20ExpansionCartPort vic20Port, MediaAttachmentDto attachment, ref string error)
+    {
+        if (vic20Port.WriteBack && !attachment.IsReadOnly)
+        {
+            try
+            {
+                var image = vic20Port.FlushImage();
+                if (image is not null)
+                    WriteAllBytesAtomically(attachment.FilePath, image);
+                var nvram = vic20Port.FlushNvram();
+                if (nvram is not null)
+                {
+                    WriteAllBytesAtomically(GetMegaCartNvramPath(attachment.FilePath), nvram);
+                }
+
+                vic20Port.AcknowledgeFlush();
+            }
+            catch (Exception ex)when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                error = $"VIC-20 cartridge writeback failed: {ex.Message}";
+                return false;
+            }
+        }
+
+        vic20Port.Eject();
+        session.Vic20ExpansionCartKind = "none";
         return true;
     }
 

@@ -34,6 +34,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ViceSharp.Heads.Tests" />
+    <InternalsVisibleTo Include="ViceSharp.AppException.Probe" />
+    <InternalsVisibleTo Include="ViceSharp.Host.IntegrationTests" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />

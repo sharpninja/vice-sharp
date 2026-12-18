@@ -12,6 +12,7 @@ namespace ViceSharp.Avalonia.Persistence;
 /// resource files. The config directory defaults to the per-user app-data VICE
 /// folder but can be overridden for testing.
 /// </summary>
+/// <remarks>2026-12-12, FR-CFG-001 ac-01. Mechanical analyzer repair retains declarations, defaults, existing await context and operation order; no acceptance claim.</remarks>
 public sealed class SessionPersistence
 {
     private const string FileName = "vice-sharp-ui.ini";
@@ -215,14 +216,14 @@ public sealed class SessionPersistence
     }
 
     private static string DefaultDirectory()
-        => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vice");
+        => DesktopStatePaths.Current.SettingsDirectory;
 
     private static string ReadString(Dictionary<string, string> map, string key, string fallback)
         => map.TryGetValue(key, out var value) && value.Length > 0 ? value : fallback;
 
     private static bool ReadBool(Dictionary<string, string> map, string key, bool fallback = false)
         => map.TryGetValue(key, out var value)
-            ? value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "1"
+            ? value.Equals("true", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "1", StringComparison.Ordinal)
             : fallback;
 
     private static double ReadDouble(Dictionary<string, string> map, string key, double fallback)

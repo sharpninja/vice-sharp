@@ -18,6 +18,7 @@ using ViceSharp.Xbox.Input;
 /// Last assignment wins: rebinding a command clears any other input that held it.
 /// Pure MVVM (TR-MVVM-001): portable Input types only.
 /// </remarks>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-SYSBTN-008/ac-01. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class InputMappingViewModel : INotifyPropertyChanged
 {
     /// <summary>Inputs the player may rebind on the Controls page.</summary>
@@ -81,7 +82,7 @@ public sealed class InputMappingViewModel : INotifyPropertyChanged
         get => _statusText;
         private set
         {
-            if (_statusText == value)
+            if (string.Equals(_statusText, value, StringComparison.Ordinal))
                 return;
             _statusText = value;
             OnPropertyChanged();

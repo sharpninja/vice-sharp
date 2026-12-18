@@ -15,6 +15,7 @@ public partial class Sid6581
     /// chain by delta_t cycles in batched (approximate) form. Used only by the
     /// SAMPLE_FAST buffered path.
     /// </summary>
+    /// <remarks>2026-12-16, FR-SNP-003. Preserve the single-cycle debugger projection during batched envelope execution.</remarks>
     internal void ClockBatched(int deltaT)
     {
         // Pipelined write on the MOS8580 (sid.cc:749-756): flush by stepping one
@@ -39,12 +40,39 @@ public partial class Sid6581
         }
 
         // Batched envelopes (sid.cc:769-772).
+        PreserveEnvelopeProjection();
         _voices[0].Env.ClockBatched(deltaT);
         _voices[1].Env.ClockBatched(deltaT);
         _voices[2].Env.ClockBatched(deltaT);
 
         // Clock and synchronize oscillators, sub-stepping to sync-source MSB
         // toggles so hard sync operates correctly (sid.cc:776-820).
+        ClockAndSynchronizeOscillatorsBatched(deltaT);
+
+        // Calculate waveform output once (sid.cc:822-825).
+        SetWaveformOutputBatched(0, deltaT);
+        SetWaveformOutputBatched(1, deltaT);
+        SetWaveformOutputBatched(2, deltaT);
+
+        _cycleVoiceOutput0 = ComputeVoiceOutput(0);
+        _cycleVoiceOutput1 = ComputeVoiceOutput(1);
+        _cycleVoiceOutput2 = ComputeVoiceOutput(2);
+
+        // Clock the filter (sid.cc:828) then the external filter (sid.cc:831).
+        ClockResidFilterBatched(deltaT, _cycleVoiceOutput0, _cycleVoiceOutput1, _cycleVoiceOutput2);
+        short filterRaw = ComputeResidFilterOutput6581();
+        _cycleFilterOutput = filterRaw;
+        ClockResidExtFilterBatched(deltaT, filterRaw);
+        _cycleExtFilterOutput = ResidExtFilterOutput6581();
+    }
+
+    /// <summary>
+    /// Advances the batched oscillators in sync-source MSB windows, retaining voice order.
+    /// </summary>
+    /// <param name="deltaT">Number of cycles in the original batched window.</param>
+    /// <remarks>2026-12-12: FR-SID-001, FR-SID-008. Extracted without changing sync timing or arithmetic.</remarks>
+    private void ClockAndSynchronizeOscillatorsBatched(int deltaT)
+    {
         int deltaTOsc = deltaT;
         while (deltaTOsc != 0)
         {
@@ -80,21 +108,6 @@ public partial class Sid6581
             deltaTOsc -= deltaTMin;
         }
 
-        // Calculate waveform output once (sid.cc:822-825).
-        SetWaveformOutputBatched(0, deltaT);
-        SetWaveformOutputBatched(1, deltaT);
-        SetWaveformOutputBatched(2, deltaT);
-
-        _cycleVoiceOutput0 = ComputeVoiceOutput(0);
-        _cycleVoiceOutput1 = ComputeVoiceOutput(1);
-        _cycleVoiceOutput2 = ComputeVoiceOutput(2);
-
-        // Clock the filter (sid.cc:828) then the external filter (sid.cc:831).
-        ClockResidFilterBatched(deltaT, _cycleVoiceOutput0, _cycleVoiceOutput1, _cycleVoiceOutput2);
-        short filterRaw = ComputeResidFilterOutput6581();
-        _cycleFilterOutput = filterRaw;
-        ClockResidExtFilterBatched(deltaT, filterRaw);
-        _cycleExtFilterOutput = ResidExtFilterOutput6581();
     }
 
     /// <summary>
@@ -241,28 +254,7 @@ public partial class Sid6581
         _rv2 = ((rawVoice1 * m.VoiceScaleS14) >> 18) + m.VoiceDC;
         _rv3 = ((rawVoice2 * m.VoiceScaleS14) >> 18) + m.VoiceDC;
 
-        int sumMask = _filterControl & 0x0F & _voiceMask;
-        int Vi;
-        int offset;
-        switch (sumMask)
-        {
-            case 0x0: Vi = 0;                   offset = SummerOffset0; break;
-            case 0x1: Vi = _rv1;                offset = SummerOffset1; break;
-            case 0x2: Vi = _rv2;                offset = SummerOffset1; break;
-            case 0x3: Vi = _rv2 + _rv1;         offset = SummerOffset2; break;
-            case 0x4: Vi = _rv3;                offset = SummerOffset1; break;
-            case 0x5: Vi = _rv3 + _rv1;         offset = SummerOffset2; break;
-            case 0x6: Vi = _rv3 + _rv2;         offset = SummerOffset2; break;
-            case 0x7: Vi = _rv3 + _rv2 + _rv1; offset = SummerOffset3; break;
-            case 0x8: Vi = 0;                   offset = SummerOffset1; break;
-            case 0x9: Vi = _rv1;                offset = SummerOffset2; break;
-            case 0xA: Vi = _rv2;                offset = SummerOffset2; break;
-            case 0xB: Vi = _rv2 + _rv1;         offset = SummerOffset3; break;
-            case 0xC: Vi = _rv3;                offset = SummerOffset2; break;
-            case 0xD: Vi = _rv3 + _rv1;         offset = SummerOffset3; break;
-            case 0xE: Vi = _rv3 + _rv2;         offset = SummerOffset3; break;
-            default:  Vi = _rv3 + _rv2 + _rv1; offset = SummerOffset4; break;
-        }
+        SelectResidSummerInput(out int Vi, out int offset);
 
         // dt=3 fixpoint sub-step loop (filter8580new.h:888-927).
         int deltaTFlt = 3;

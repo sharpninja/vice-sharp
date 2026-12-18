@@ -26,7 +26,7 @@ public sealed class RomMLibraryLaunchBoundaryTests
         var statuses = new List<string>();
         fixture.ViewModel.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(RomMLibraryViewModel.Status))
+            if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.Status), StringComparison.Ordinal))
                 statuses.Add(fixture.ViewModel.Status);
         };
 

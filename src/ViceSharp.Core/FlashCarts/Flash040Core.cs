@@ -11,6 +11,7 @@ namespace ViceSharp.Core.FlashCarts;
 /// (timeout=50, sector=1_000_000, chip=8_000_000). Call <see cref="AdvanceCycles"/>
 /// from the system clock (or tests) so erase completes after the VICE cycle budget.
 /// </remarks>
+/// <remarks>Analyzer repair context (2026-12-12): FR-FLASHCART-001 portable-bank-builder. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class Flash040Core
 {
     /// <summary>AM29F040 / 29F040B manufacturer ID.</summary>
@@ -122,39 +123,12 @@ public sealed class Flash040Core
                 if (IsMagic1(addr) && value == 0xAA)
                     _state = State.Magic1;
                 break;
-
             case State.Magic1:
                 _state = IsMagic2(addr) && value == 0x55 ? State.Magic2 : _baseState;
                 break;
 
             case State.Magic2:
-                if (IsMagic1(addr))
-                {
-                    switch (value)
-                    {
-                        case 0x90:
-                            _state = State.Autoselect;
-                            _baseState = State.Autoselect;
-                            break;
-                        case 0xF0:
-                            _state = State.Read;
-                            _baseState = State.Read;
-                            break;
-                        case 0xA0:
-                            _state = State.ByteProgram;
-                            break;
-                        case 0x80:
-                            _state = State.EraseMagic1;
-                            break;
-                        default:
-                            _state = _baseState;
-                            break;
-                    }
-                }
-                else
-                {
-                    _state = _baseState;
-                }
+                StoreMagicCommand(addr, value);
                 break;
 
             case State.ByteProgram:
@@ -173,50 +147,23 @@ public sealed class Flash040Core
                 break;
 
             case State.EraseSelect:
-                if (IsMagic1(addr) && value == 0x10)
-                {
-                    _state = State.ChipErase;
-                    _programByte = 0;
-                    _eraseCyclesRemaining = EraseChipCycles;
-                }
-                else if (value == 0x30)
-                {
-                    AddSectorToEraseMask(addr);
-                    _state = State.SectorEraseTimeout;
-                    _programByte = 0;
-                    _eraseCyclesRemaining = EraseSectorTimeoutCycles;
-                }
-                else
-                {
-                    _state = _baseState;
-                }
+                StoreEraseSelection(addr, value);
                 break;
 
             case State.SectorEraseTimeout:
                 // VICE: only another 0x30 extends the multi-sector mask.
                 // Any other write cancels the pending erase and unsets its alarm.
-                if (value == 0x30)
-                    AddSectorToEraseMask(addr);
-                else
-                    CancelEraseToRead();
+                StoreSectorEraseTimeout(addr, value);
                 break;
 
             case State.SectorErase:
                 // VICE flash040core.c suspends the active sector alarm on 0xB0.
-                if (value == 0xB0)
-                {
-                    _state = State.SectorEraseSuspend;
-                    _eraseCyclesRemaining = 0;
-                }
+                StoreSectorEraseCommand(value, suspended: false);
                 break;
 
             case State.SectorEraseSuspend:
                 // VICE resumes with a fresh full sector erase cycle budget.
-                if (value == 0x30)
-                {
-                    _state = State.SectorErase;
-                    _eraseCyclesRemaining = EraseSectorCycles;
-                }
+                StoreSectorEraseCommand(value, suspended: true);
                 break;
 
             case State.ChipErase:
@@ -225,14 +172,93 @@ public sealed class Flash040Core
 
             case State.ByteProgramError:
             case State.Autoselect:
-                if (IsMagic1(addr) && value == 0xAA)
-                    _state = State.Magic1;
-                if (value == 0xF0)
-                {
+                StoreReadStatusCommand(addr, value);
+                break;
+        }
+    }
+
+    /// <summary>2026-12-12: preserve erase-timeout mask extension or cancellation without adding an alarm.</summary>
+    private void StoreSectorEraseTimeout(uint addr, byte value)
+    {
+        if (value == 0x30)
+            AddSectorToEraseMask(addr);
+        else
+            CancelEraseToRead();
+    }
+
+    /// <summary>2026-12-12: preserve both independent status-command checks and their assignment order.</summary>
+    private void StoreReadStatusCommand(uint addr, byte value)
+    {
+        if (IsMagic1(addr) && value == 0xAA)
+            _state = State.Magic1;
+        if (value == 0xF0)
+        {
+            _state = State.Read;
+            _baseState = State.Read;
+        }
+    }
+
+    /// <summary>2026-12-12: factor the pinned flash040 magic-command state transitions without changing store order.</summary>
+    private void StoreMagicCommand(uint addr, byte value)
+    {
+        if (IsMagic1(addr))
+        {
+            switch (value)
+            {
+                case 0x90:
+                    _state = State.Autoselect;
+                    _baseState = State.Autoselect;
+                    break;
+                case 0xF0:
                     _state = State.Read;
                     _baseState = State.Read;
-                }
-                break;
+                    break;
+                case 0xA0:
+                    _state = State.ByteProgram;
+                    break;
+                case 0x80:
+                    _state = State.EraseMagic1;
+                    break;
+                default:
+                    _state = _baseState;
+                    break;
+            }
+        }
+        else
+        {
+            _state = _baseState;
+        }
+    }
+
+    /// <summary>2026-12-12: retain chip/sector erase selection and alarm initialization as one ordered operation.</summary>
+    private void StoreEraseSelection(uint addr, byte value)
+    {
+        if (IsMagic1(addr) && value == 0x10)
+        {
+            _state = State.ChipErase;
+            _programByte = 0;
+            _eraseCyclesRemaining = EraseChipCycles;
+        }
+        else if (value == 0x30)
+        {
+            AddSectorToEraseMask(addr);
+            _state = State.SectorEraseTimeout;
+            _programByte = 0;
+            _eraseCyclesRemaining = EraseSectorTimeoutCycles;
+        }
+        else
+        {
+            _state = _baseState;
+        }
+    }
+
+    /// <summary>2026-12-12: keep the existing sector suspend/resume command and cycle budget without allocations.</summary>
+    private void StoreSectorEraseCommand(byte value, bool suspended)
+    {
+        if (value == (suspended ? 0x30 : 0xB0))
+        {
+            _state = suspended ? State.SectorErase : State.SectorEraseSuspend;
+            _eraseCyclesRemaining = suspended ? EraseSectorCycles : 0;
         }
     }
 

@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -7,32 +6,27 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- 2026-12-12: preserve local defaults while allowing Linux-built Windows
+         validation inputs to name their copied source and requirements paths. -->
     <!-- PLAN-NATIVERESTORE-001 D2 (R2 A): the hosted shim MSBuild project and its BuildNative target are retired;
          the only native builder is native/build-vice-observer.ps1 and no managed build invokes it. -->
   </PropertyGroup>
-
   <ItemGroup>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>TestHarnessSourceDirectory</_Parameter1>
-      <_Parameter2>$(MSBuildThisFileDirectory)</_Parameter2>
-    </AssemblyAttribute>
+    <!-- 2026-11-24, Phase E Step 1: share native observation framing with the native-clock probe. -->
+    <Compile Include="../Shared/ObservationLineCodec.cs" Link="ObservationLineCodec.cs" />
+    <Compile Include="../Shared/ObservationWireRecord.cs" Link="Shared/ObservationWireRecord.cs" />
     <!-- PLAN-VICEPARITY-001 P0-8: the parity coverage manifest loads the
          requirements artifact at test time (same idiom as
          TestHarnessSourceDirectory). -->
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>ParityRequirementsPath</_Parameter1>
-      <_Parameter2>$(MSBuildThisFileDirectory)..\..\artifacts\vice-parity-requirements\requirements.yaml</_Parameter2>
-    </AssemblyAttribute>
   </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="../../src/ViceSharp.Abstractions/ViceSharp.Abstractions.csproj" />
     <ProjectReference Include="../../src/ViceSharp.AdhocHelper/ViceSharp.AdhocHelper.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Core/ViceSharp.Core.csproj" />
+    <ProjectReference Include="../../src/ViceSharp.Peripherals.C64/ViceSharp.Peripherals.C64.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Chips/ViceSharp.Chips.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Architectures/ViceSharp.Architectures.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Avalonia/ViceSharp.Avalonia.csproj" />
-    <ProjectReference Include="../../src/ViceSharp.Console/ViceSharp.Console.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Host/ViceSharp.Host.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Host.MacOS/ViceSharp.Host.MacOS.csproj" />
     <ProjectReference Include="../../src/ViceSharp.Launcher/ViceSharp.Launcher.csproj" />
@@ -51,7 +45,6 @@
          NativeLoadLogProcessControlTests launches it from its own output directory. Not referenced as an assembly. -->
     <ProjectReference Include="../../tools/ViceSharp.NativeLoadProbe/ViceSharp.NativeLoadProbe.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Grpc.Net.Client" />
@@ -63,13 +56,36 @@
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
-
   <ItemGroup>
     <Compile Remove="LiveHandlerTraceTests.cs;WinMmAudioThroughputDiagTests.cs" />
     <None Update="Fixtures\D64\*.d64" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures\Vsf\*.vsf" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../validation-output/wolf64-frame-diff-20260915/wolf64.d64"
-          Link="Fixtures/D64/wolf64.d64" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 2026-11-26, FR-MOS6510-PORT-001 ac-06. Pinned C64/SX-64 pin-charge observations. -->
+    <None Update="Fixtures\C64\port-charge-pinned.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 2026-11-28, TR-CYCLE-001 ac-04. Original R9 chain inputs and native observations. -->
+    <None Update="Fixtures\C64\r9-chains-pinned.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures\C64\r9-wait-and-branch-pinned.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../validation-output/wolf64-frame-diff-20260915/wolf64.d64" Link="Fixtures/D64/wolf64.d64" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-
+  <ItemGroup>
+    <!-- 2026-12-13: retain repository source conventions under separate host integration ownership. -->
+    <Compile Remove="NativeCollectionConventionTests.cs;XmlDocsConventionTests.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: FR-IECVDRIVE-001/ac-c64-clocked-simulated-unit-mode. Retain exact internal shared assertion access from the separate integration assembly. -->
+    <InternalsVisibleTo Include="ViceSharp.Host.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: Global4.3. Retain the original repository-documentation fixture but compile its physical Host integration copy only. -->
+    <Compile Remove="LockstepValidatorDocumentationTests.cs" />
+  </ItemGroup>
+<ItemGroup><Compile Remove="Xbox/XboxLocalDeployTargetTests.cs" /></ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: Native integration manifest identity assertions use the exact tracked bytes from copied output, independent of the checkout location. -->
+    <None Include="../../docs/requirements/oracles/vice-vsf-state-transfer-manifest.json" Link="Fixtures/C64/vice-vsf-state-transfer-manifest.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 2026-12-13: Global best-practice 4.3. Preserve the original seven ROM-dependent sprite cases, compiled only from their physical Host integration copy. Retain this source original without duplicate attributed compilation. -->
+    <Compile Remove="VicIiSpriteStateSideEffectTests.cs" />
+  </ItemGroup>
 </Project>

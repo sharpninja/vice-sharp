@@ -18,10 +18,11 @@ using Xunit;
 /// that cancellation tokens are honoured before any synthetic response
 /// is produced.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class DisconnectedHostProtocolClientTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: Before any host connection is established, the Avalonia
     /// shell binds against the disconnected client. The SessionId must
     /// be empty so UI elements that key off a session (status badge,
@@ -41,7 +42,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: When the UI queries emulator status while no host is
     /// connected, the client must return a status indicating the host is
     /// unavailable so the UI can render a disconnected banner instead
@@ -64,7 +65,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: Every lifecycle command (Start/Pause/Resume, step,
     /// rewind, reset, autostart, limiter rate) the UI can dispatch must
     /// return a uniform Unavailable status when no host is connected
@@ -108,7 +109,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: Settings panel queries (list profiles, get settings,
     /// update, validate) issued while disconnected must yield
     /// well-formed empty payloads so the panel can render its empty
@@ -151,7 +152,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: Media attach/detach commands the user may invoke before
     /// a host exists must short-circuit cleanly. ListMediaAsync should
     /// surface an empty Attachments list so the AttachPanel binds to a
@@ -195,7 +196,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: Keyboard input plumbing (SetKeyStateAsync, list maps,
     /// set map) must accept calls even while disconnected so the UI
     /// keyboard handler can fire keystrokes without conditional logic
@@ -227,7 +228,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: Monitor and video frame queries issued while
     /// disconnected (e.g. an opened debugger panel or a pending frame
     /// request) must return cleanly. The monitor response must include
@@ -257,7 +258,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: When the UI cancels an in-flight operation (panel
     /// closed, user navigated away), the disconnected client must
     /// honour the cancellation token rather than swallow it and return
@@ -270,6 +271,8 @@ public sealed class DisconnectedHostProtocolClientTests
     /// (StartAsync) and a representative settings call
     /// (GetSettingsAsync).
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task Methods_ThrowOnCancelledToken()
     {
@@ -278,17 +281,17 @@ public sealed class DisconnectedHostProtocolClientTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.GetStatusAsync(cts.Token));
+            async () => await client.GetStatusAsync(cts.Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.StartAsync(cts.Token));
+            async () => await client.StartAsync(cts.Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.GetSettingsAsync(cts.Token));
+            async () => await client.GetSettingsAsync(cts.Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<OperationCanceledException>(
-            async () => await client.GetFrameAsync(cts.Token));
+            async () => await client.GetFrameAsync(cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: The disconnected client is a pure value-style adapter
     /// with no transport, channel, file handle, or background thread to
     /// release. To make this contract explicit and prevent regressions
@@ -309,7 +312,7 @@ public sealed class DisconnectedHostProtocolClientTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
+    /// FR/TR: FR-UI-001 (BACKFILL-HOSTUI-001 DisconnectedHostProtocolClient).
     /// Use case: The disconnected client doubles as the safe fallback
     /// the UI binds against; it must satisfy the full
     /// IHostProtocolClient surface so the same view-models can swap in

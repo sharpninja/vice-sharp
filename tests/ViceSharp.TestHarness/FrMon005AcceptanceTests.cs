@@ -61,6 +61,8 @@ public sealed class FrMon005AcceptanceTests
     /// Use case: The ROM view shows BASIC, character ROM, and KERNAL at
     /// their mapped addresses.
     /// Acceptance: "bank rom" shows the KERNAL byte at $E000.
+    /// 2026-11-26, FR-MON-005 ac-03 and FR-MEM-001 ac-02. Drive HIRAM
+    /// explicitly to expose RAM in the CPU view before selecting ROM view.
     /// </summary>
     [Fact]
     public void RomView_ShowsBasicCharAndKernal()
@@ -72,6 +74,7 @@ public sealed class FrMon005AcceptanceTests
         var ram = Assert.IsAssignableFrom<ViceSharp.Abstractions.IMemory>(
             machine.Devices.GetByRole(ViceSharp.Abstractions.DeviceRole.SystemRam));
         ram.Span[0xE000] = (byte)(kernal ^ 0xFF);
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x35);
         Assert.Equal((byte)(kernal ^ 0xFF), machine.Bus.Read(0xE000));
         var monitor = new Monitor(machine);
@@ -89,20 +92,28 @@ public sealed class FrMon005AcceptanceTests
     /// maps character ROM there for the CPU.
     /// Acceptance: After CHAREN is cleared, "bank io" still dumps the I/O
     /// byte rather than the character ROM byte.
+    /// 2026-11-26, FR-MON-005 ac-04. Assert the CPU has actually selected
+    /// the character ROM before querying the independent I/O view.
     /// </summary>
     [Fact]
     public void IoView_ShowsIoWhenCharacterRomIsMappedForTheCpu()
     {
         var machine = MachineTestFactory.CreateC64Machine();
         machine.Bus.Write(0xD000, 0x12);
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x33);
+        var images = Assert.IsAssignableFrom<ViceSharp.Abstractions.IFixedRomImage>(
+            machine.Devices.GetByRole(ViceSharp.Abstractions.DeviceRole.SystemRam));
+        Assert.True(images.TryPeekRom(0xD000, out var character));
+        Assert.NotEqual(0x12, character);
+        Assert.Equal(character, machine.Bus.Read(0xD000));
         var monitor = new Monitor(machine);
 
         var selected = monitor.ExecuteCommand("bank io");
         var dump = monitor.ExecuteCommand("m d000");
 
         Assert.DoesNotContain("Unknown", selected, StringComparison.Ordinal);
-        Assert.Contains("12", dump, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("D000  12 ", dump, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

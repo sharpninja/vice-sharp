@@ -3,6 +3,7 @@ using ViceSharp.Core.Vic20;
 namespace ViceSharp.Core.FlashCarts;
 
 /// <summary>Built-in flash/ROM cart image profiles (VICE-aligned sizes).</summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-FLASHCART-001 portable-bank-builder. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class FlashCartProfiles
 {
     public const int Bank8K = 0x2000;
@@ -63,7 +64,7 @@ public static class FlashCartProfiles
             int secondarySizeBytes)
         {
             if (imageSizeBytes <= 0 || bankSizeBytes <= 0 || imageSizeBytes % bankSizeBytes != 0)
-                throw new ArgumentException("Image size must be a positive multiple of bank size.");
+                throw new ArgumentException("Image size must be a positive multiple of bank size.", paramName: null);
             Id = id;
             DisplayName = displayName;
             ImageSizeBytes = imageSizeBytes;

@@ -24,6 +24,8 @@ public sealed class FakeEmulatorSessionFacade : IEmulatorSessionFacade
     /// <c>"Start:fake-session-1"</c>). Lets a test assert both the set of calls and
     /// their exact order.
     /// </summary>
+    /// <remarks>2026-12-12, TR-MVVM-001 ac-3: Preserve the public mutable concrete call-recorder seam used by isolated ViewModel tests. Exact member-only analyzer compatibility annotation; executable tokens and existing test contracts are retained. No new criterion or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016:Prefer using collection abstraction instead of implementation", Justification = "TR-MVVM-001 ac-3: Preserve the public mutable concrete call-recorder seam used by isolated ViewModel tests.")]
     public List<string> Calls { get; } = new();
 
     /// <summary>The canned lock-free frame pull returned by <see cref="VideoFrames"/>.</summary>

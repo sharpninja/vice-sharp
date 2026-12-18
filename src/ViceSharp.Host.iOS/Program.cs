@@ -1,5 +1,6 @@
 #if !IOS
 using global::Avalonia;
+using ViceSharp.Abstractions;
 using SharedApp = global::ViceSharp.Avalonia.App;
 
 namespace ViceSharp.Host.iOSHost;
@@ -12,11 +13,12 @@ namespace ViceSharp.Host.iOSHost;
 /// </summary>
 internal static class Program
 {
+    /// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage for iOS's desktop fallback.</summary>
     [System.STAThread]
     public static void Main(string[] args)
     {
-        BuildAvaloniaApp()
-            .StartWithClassicDesktopLifetime(args);
+        AppExceptionBoundary.Process.InstallProcessObservers();
+        AppExceptionBoundary.Process.Run("ios-entry", () => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args));
     }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<SharedApp>()

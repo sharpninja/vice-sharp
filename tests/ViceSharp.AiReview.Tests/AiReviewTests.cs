@@ -17,6 +17,8 @@ namespace ViceSharp.AiReview.Tests;
 /// the test, write the output to a log. Read the findings under
 /// tests/ViceSharp.AiReview.Tests/AiReviewLogs/ after a run.
 /// </summary>
+/// <remarks>2026-12-13: This separate project now owns only the two existing opt-in AI integration theories. No agent invocation or acceptance change.</remarks>
+[Trait("Category", "Integration")]
 [Trait("Category", "AiReview")]
 public sealed class AiReviewTests
 {

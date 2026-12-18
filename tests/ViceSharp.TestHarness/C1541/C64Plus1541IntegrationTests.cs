@@ -45,7 +45,7 @@ public sealed class C64Plus1541IntegrationTests
     /// Use case: Two machines at independent rates (985_248 vs 1_000_000 Hz)
     /// advance under one coordinator. Drift bounded by 1 host cycle per the
     /// fractional accumulator invariant from Phase A.
-    /// Acceptance: After Step(985_248), host clock = 985_248; drive within
+    /// Acceptance: At source clock 985_248 the drive is within
     /// +/- 1 of 1_000_000.
     /// </summary>
     [Fact]
@@ -55,7 +55,8 @@ public sealed class C64Plus1541IntegrationTests
         rig.host.Machine.Clock.FrequencyHz.Should().Be(985_248);
         rig.drive.Machine.Clock.FrequencyHz.Should().Be(1_000_000);
 
-        rig.coord.Step(985_248);
+        rig.host.Machine.Clock.TotalCycles.Should().Be(6);
+        rig.coord.Step(985_248 - rig.host.Machine.Clock.TotalCycles);
 
         rig.host.Machine.Clock.TotalCycles.Should().Be(985_248);
         var driveDrift = System.Math.Abs(rig.drive.Machine.Clock.TotalCycles - 1_000_000);
@@ -131,8 +132,8 @@ public sealed class C64Plus1541IntegrationTests
     /// <summary>
     /// FR/TR: ARCH-TRUEDRIVE-1541-001
     /// Use case: Coordinator.Reset propagates to every attached machine.
-    /// Acceptance: After Step(1000) + Reset(), both machines have cycle
-    /// count 0 and PCs back at their reset vectors.
+    /// Acceptance: After Step(1000) and Reset(), the C64 reports clock six,
+    /// the unmounted drive reports clock zero, and both PCs are back at their reset vectors.
     /// </summary>
     [Fact]
     public void Coordinator_Reset_ResetsBothMachines()
@@ -146,7 +147,8 @@ public sealed class C64Plus1541IntegrationTests
 
         rig.coord.Reset();
 
-        rig.host.Machine.Clock.TotalCycles.Should().Be(0);
+        rig.host.Machine.Clock.TotalCycles.Should().Be(6);
+        rig.coord.TotalHostCycles.Should().Be(6);
         rig.drive.Machine.Clock.TotalCycles.Should().Be(0);
         rig.host.Machine.GetState().PC.Should().Be(hostResetPc);
         rig.drive.Machine.GetState().PC.Should().Be(driveResetPc);

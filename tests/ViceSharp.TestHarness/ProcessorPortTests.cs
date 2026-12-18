@@ -61,8 +61,9 @@ public sealed class ProcessorPortTests
     /// FR/TR: FR-CPU (BACKFILL-CPU 6510 processor port), ARCH-CHIPGLUE-001.
     /// Use case: C64 board reset owns the documented processor-port power-up
     /// state rather than the shared PLA core.
-    /// Acceptance: A reset C64 machine exposes DDR=$2F and data=$37 through
-    /// its PLA device, enabling LORAM, HIRAM, and CHAREN.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-01/ac-02/ac-06.
+    /// Acceptance: A reset C64 exposes zero DDR and data latches. The input
+    /// pull-ups enable LORAM, HIRAM, and CHAREN.
     /// </summary>
     [Fact]
     public void C64MachineReset_AppliesPowerUpProcessorPortState()
@@ -70,28 +71,29 @@ public sealed class ProcessorPortTests
         var machine = MachineTestFactory.CreateC64Machine();
         var pla = (Mos906114)machine.Devices.GetByRole(DeviceRole.Pla)!;
 
-        Assert.Equal(0x2F, pla.DataDirection);
-        Assert.Equal(0x37, pla.DataRegister);
+        Assert.Equal(0, pla.DataDirection);
+        Assert.Equal(0, pla.DataRegister);
         Assert.True(pla.Loram);
         Assert.True(pla.Hiram);
         Assert.True(pla.Charen);
     }
 
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060538. KERNAL <c>LDA $01</c> at $EA61
     ///   then <c>AND #$10</c> samples cassette sense. VICE
     ///   <c>c64pla_config_changed(..., pullup=0x17)</c> with tape_sense=0
     ///   leaves bit 4 set on input (nA=$37). Managed InputPullUp=0 made
     ///   bit 4 read 0 (mA=$27).
-    /// Acceptance: After C64 reset, Bus.Read($0001) equals $37.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-04/ac-06.
+    /// Acceptance: The pre-KERNAL port read is $17 and includes cassette sense.
     /// </summary>
     [Fact]
     public void C64MachineReset_Read0001_MatchesVicePullupIncludingCassetteSense()
     {
         var machine = MachineTestFactory.CreateC64Machine();
 
-        Assert.Equal(0x37, machine.Bus.Read(0x0001));
+        Assert.Equal(0x17, machine.Bus.Read(0x0001));
     }
 
     /// <summary>
@@ -122,6 +124,7 @@ public sealed class ProcessorPortTests
     /// FR/TR: FR-CPU (BACKFILL-CPU 6510 processor port).
     /// Use case: Clearing HIRAM (bit 1) via the processor-port write must
     /// toggle the PLA's KernalRomVisible flag so KERNAL banks out.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-02. Drive HIRAM as an output for both writes.
     /// Acceptance: WriteDataPort($05) clears bit 1 - Hiram false,
     /// KernalRomVisible false; setting it back to $07 re-asserts both.
     /// </summary>
@@ -131,6 +134,7 @@ public sealed class ProcessorPortTests
         var bus = new MockProcessorPortBus();
         var pla = new Mos906114(bus);
         pla.Reset();
+        pla.WriteDataDirection(0x07);
 
         pla.WriteDataPort(0x05);
 

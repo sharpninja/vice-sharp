@@ -24,10 +24,11 @@ using Xunit;
 /// <see cref="MinimalHostArchitectureDescriptor"/> so the tests do not
 /// require C64 ROM assets on disk.
 /// </summary>
+/// <remarks>2026-12-12, FR-HOST-004 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class InputServiceHostTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetKeyState with a session id the host
     /// runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -50,7 +51,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetJoystickState with a session id the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -72,7 +73,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls GetInputState with a session id the host
     /// runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -94,7 +95,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls ListKeyboardMaps with a session id the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -118,7 +119,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetKeyboardMap with a session id the
     /// host runtime registry does not know about.
     /// Acceptance: The RPC returns the standard missing-session NotFound
@@ -140,7 +141,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetKeyState against a real session but
     /// passes a blank/whitespace key.
     /// Acceptance: The host returns InvalidArgument (not Ok), no input
@@ -165,7 +166,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetJoystickState targeting
     /// <see cref="InputPort.Keyboard"/>, which is not a joystick port.
     /// Acceptance: The host returns InvalidArgument (not Ok), no input
@@ -190,7 +191,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetKeyboardMap on a valid session with
     /// both an empty/whitespace map id AND a null payload, so the host
     /// has nothing to identify the requested map.
@@ -215,7 +216,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls SetKeyboardMap on a valid session with
     /// a keyboard-map id that does not match any enumerated builtin or
     /// fallback map.
@@ -241,7 +242,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls GetInputState against a freshly
     /// registered minimal-architecture session that has never received
     /// any input mutations.
@@ -271,7 +272,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client calls ListKeyboardMaps against a valid
     /// session and expects at least one map (either enumerated from
     /// the VICE data directory or the embedded fallback when the
@@ -299,7 +300,7 @@ public sealed class InputServiceHostTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client cancels a SetKeyState RPC before the host
     /// has a chance to service it.
     /// Acceptance: Invoking SetKeyStateAsync with an already-cancelled
@@ -321,11 +322,11 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.SetKeyStateAsync(
                 new SetKeyStateRequest(session.SessionId, "Space", true),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client cancels a SetJoystickState RPC before the
     /// host has a chance to service it.
     /// Acceptance: SetJoystickStateAsync with an already-cancelled
@@ -346,11 +347,11 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.SetJoystickStateAsync(
                 new SetJoystickStateRequest(session.SessionId, InputPort.Joystick2, 0x01, true),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client cancels a GetInputState RPC before the host
     /// has a chance to service it.
     /// Acceptance: GetInputStateAsync with an already-cancelled token
@@ -371,11 +372,11 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.GetInputStateAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client cancels a ListKeyboardMaps RPC before the
     /// host has a chance to service it.
     /// Acceptance: ListKeyboardMapsAsync with an already-cancelled
@@ -396,11 +397,11 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.ListKeyboardMapsAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client cancels a SetKeyboardMap RPC before the host
     /// has a chance to service it.
     /// Acceptance: SetKeyboardMapAsync with an already-cancelled token
@@ -421,11 +422,11 @@ public sealed class InputServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await service.SetKeyboardMapAsync(
                 new SetKeyboardMapRequest(session.SessionId, "c64:gtk3_pos"),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary (BACKFILL-HOSTUI-001 Input RPC).
+    /// FR/TR: FR-HOST-004 (BACKFILL-HOSTUI-001 Input RPC).
     /// Use case: A client constructs an <see cref="InputServiceHost"/>
     /// without supplying a runtime registry (e.g. through a misconfigured
     /// DI container).

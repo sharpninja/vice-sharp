@@ -13,7 +13,7 @@ using Xunit;
 namespace ViceSharp.TestHarness;
 
 /// <summary>
-/// FR/TR/TEST: FR-VIC-CYCLE / TR-LOCKSTEP-VSF-001 / TEST-RUNLOG-PARITY-001.
+/// FR/TR: FR-VIC-CYCLE / TR-LOCKSTEP-VSF-001.
 ///
 /// Snapshot run-log parity: the offline flavour of the lockstep analyzer. A per-cycle
 /// CPU-state log (cycle, PC, A, X, Y, S, P) is SAVED from a native VICE run resumed
@@ -28,6 +28,7 @@ namespace ViceSharp.TestHarness;
 /// green without committed fixtures; the theory itself discovers committed or ad hoc
 /// (snapshot, run log) pairs and gates them exactly.
 /// </summary>
+/// <remarks>2026-12-12, FR-MED-004 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class SnapshotRunLogParityTests
 {
@@ -87,7 +88,7 @@ public sealed class SnapshotRunLogParityTests
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RUNLOG-PARITY-001.
+    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001.
     /// Use case: replay a saved native VICE per-cycle CPU run log against the managed
     /// C64 resumed from the same .vsf - VICE runs once offline (SaveNativeRunLog), the
     /// log ships as a fixture, and the managed core must reproduce every per-cycle
@@ -186,7 +187,7 @@ public sealed class SnapshotRunLogParityTests
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RUNLOG-PARITY-001.
+    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001.
     /// Use case: end-to-end proof of the capture half - save a 2000-cycle
     /// per-cycle CPU run log from native VICE resumed from the READY fixture .vsf,
     /// then run the SAME comparison routine the theory uses against a managed
@@ -301,7 +302,7 @@ public sealed class SnapshotRunLogParityTests
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001, TEST: TEST-RUNLOG-PARITY-001.
+    /// FR: FR-VIC-CYCLE, TR: TR-LOCKSTEP-VSF-001.
     /// Use case: the lockstep analyzer must resume from a VICE snapshot, not only
     /// from reset - resume the READY fixture .vsf on BOTH sides (native via
     /// ReadSnapshot, managed via the .vsf staging incl. the MAINCPU register file
@@ -352,7 +353,7 @@ public sealed class SnapshotRunLogParityTests
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// FR: FR-MED-004, TR: TR-LOCKSTEP-VSF-001 / TR-MEDIA-VIDEO-FFMPEG-001.
+    /// FR: FR-MED-004, TR: TR-LOCKSTEP-VSF-001 / TR-MED-FFMPEG-001.
     /// Use case: the lockstep analyzer must be able to save video WITH audio of a
     /// snapshot-staged run - resume the READY fixture, run ~3 PAL frames through
     /// <see cref="LockstepValidator.RunFromSnapshot"/> with a temp .mp4 path so the
@@ -484,11 +485,11 @@ public sealed class SnapshotRunLogParityTests
         var sb = new StringBuilder(4096);
 
         sb.Append("==== RUN-LOG DIVERGENCE ANALYSIS ====").Append(nl);
-        sb.Append($"divergence at log index {divergenceIndex}, cycle {want.Cycle}").Append(nl);
+        sb.Append(global::System.Globalization.CultureInfo.CurrentCulture, $"divergence at log index {divergenceIndex}, cycle {want.Cycle}").Append(nl);
         sb.Append(nl);
 
         sb.Append("field diff (expected = VICE run log, actual = managed):").Append(nl);
-        AppendFieldDiff(sb, "Cycle", want.Cycle.ToString(), got.Cycle.ToString(), nl);
+        AppendFieldDiff(sb, "Cycle", want.Cycle.ToString(global::System.Globalization.CultureInfo.CurrentCulture), got.Cycle.ToString(global::System.Globalization.CultureInfo.CurrentCulture), nl);
         AppendFieldDiff(sb, "PC", $"${want.PC:X4}", $"${got.PC:X4}", nl);
         AppendFieldDiff(sb, "A", $"${want.A:X2}", $"${got.A:X2}", nl);
         AppendFieldDiff(sb, "X", $"${want.X:X2}", $"${got.X:X2}", nl);
@@ -506,13 +507,13 @@ public sealed class SnapshotRunLogParityTests
             {
                 var a = actual[i];
                 sb.Append(
-                    $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
+                    global::System.Globalization.CultureInfo.CurrentCulture, $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
                     $" | managed PC=${a.PC:X4} A=${a.A:X2} X=${a.X:X2} Y=${a.Y:X2} S=${a.S:X2} P=${a.P:X2}{marker}").Append(nl);
             }
             else
             {
                 sb.Append(
-                    $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
+                    global::System.Globalization.CultureInfo.CurrentCulture, $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
                     $" | managed (not captured){marker}").Append(nl);
             }
         }

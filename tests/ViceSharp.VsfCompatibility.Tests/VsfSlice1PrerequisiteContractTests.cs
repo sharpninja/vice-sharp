@@ -12,6 +12,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// builder receipts, the generated fixtures and the materialization inventory. TR-VSFLOCKSTEP-RESUME-001 AC1, AC2;
 /// TEST-VSFLOCKSTEP-001; TEST-VICE-001 AC1, AC2.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "VsfSlice1Contract")]
 public sealed class VsfSlice1PrerequisiteContractTests
 {
@@ -40,8 +41,8 @@ public sealed class VsfSlice1PrerequisiteContractTests
     }
 
     public static LibraryReceipt ValidLibraries() => new(PinnedSha,
-        [new("x64sc", "bin-linux/x64sc-observer", new string('A', 64), RequiredWraps.Where(w => w != "vic_cycle").ToArray()),
-         new("xvic", "bin-linux/xvic-observer", new string('B', 64), RequiredWraps.Where(w => w != "vicii_cycle").ToArray())], true);
+        [new("x64sc", "bin-linux/x64sc-observer", new string('A', 64), RequiredWraps.Where(w => !string.Equals(w, "vic_cycle", global::System.StringComparison.Ordinal)).ToArray()),
+         new("xvic", "bin-linux/xvic-observer", new string('B', 64), RequiredWraps.Where(w => !string.Equals(w, "vicii_cycle", global::System.StringComparison.Ordinal)).ToArray())], true);
 
     public static FixtureRecord[] ValidFixtures() =>
     [
@@ -50,7 +51,9 @@ public sealed class VsfSlice1PrerequisiteContractTests
         new("fixtures/xvic-ntsc-100002.vsf", "xvic", "NTSC", new string('D', 64), 1000, XvicFixtureCheckpoint, XvicFixtureCheckpoint, [new string('3', 64)], [], "xvic-observer -seed 1 VICESHARP_SNAPSHOT_AT=100002:...", true)
     ];
 
-    public static ToolRecord[] ValidTools() => RequiredTools.Select(t => new ToolRecord(t, "C:/msys64/mingw64/bin/" + t, true)).ToArray();
+    /// <summary>Supplies relative synthetic tool names to the independent prerequisite mocks.</summary>
+    /// <remarks>2026-12-13: TEST-VSFLOCKSTEP-001 AC1. Keep every required-command, omitted-command and absent-command assertion while removing the absolute mock toolchain root.</remarks>
+    public static ToolRecord[] ValidTools() => RequiredTools.Select(t => new ToolRecord(t, "toolchain/mingw64/bin/" + t, true)).ToArray();
 
     public static MaterializationReceipt ValidMaterialization() => new(4120, 4120, [], [], [], ["artifacts/immutable-vice/" + PinnedSha + "/build-linux/src/x64sc"]);
 
@@ -63,8 +66,8 @@ public sealed class VsfSlice1PrerequisiteContractTests
         foreach (var b in r.Binaries)
         {
             Assert.Matches("^[0-9A-F]{64}$", b.Sha256);
-            var required = RequiredWraps.Where(w => b.Machine == "x64sc" ? w != "vic_cycle" : w != "vicii_cycle");
-            foreach (var w in required) Assert.Contains(w, b.WrapSymbols);
+            var required = RequiredWraps.Where(w => string.Equals(b.Machine, "x64sc", global::System.StringComparison.Ordinal) ? !string.Equals(w, "vic_cycle", global::System.StringComparison.Ordinal) : !string.Equals(w, "vicii_cycle", global::System.StringComparison.Ordinal));
+            foreach (var w in required) Assert.Contains(w, b.WrapSymbols, global::System.StringComparer.Ordinal);
         }
     }
 
@@ -77,7 +80,7 @@ public sealed class VsfSlice1PrerequisiteContractTests
         Assert.Equal(190854, supplied.Length);
         foreach (var model in new[] { "PAL", "NTSC" })
         {
-            var f = Assert.Single(fixtures, x => x.Machine == "xvic" && x.Model == model);
+            var f = Assert.Single(fixtures, x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) && string.Equals(x.Model, model, global::System.StringComparison.Ordinal));
             Assert.True(f.Present, "an xvic fixture that was not written is BLOCKED, never passed");
             Assert.Equal(XvicFixtureCheckpoint, f.TriggerClock);
             Assert.Equal(XvicFixtureCheckpoint, f.WriteClock);
@@ -92,7 +95,7 @@ public sealed class VsfSlice1PrerequisiteContractTests
     internal static void AssertTools(ToolRecord[] tools, bool isWindows)
     {
         if (!isWindows) { Assert.Empty(tools); return; }
-        foreach (var t in RequiredTools) Assert.True(Assert.Single(tools, x => x.Name == t).Present, t + " must be present under the MSYS2 root");
+        foreach (var t in RequiredTools) Assert.True(Assert.Single(tools, x => string.Equals(x.Name, t, global::System.StringComparison.Ordinal)).Present, t + " must be present under the MSYS2 root");
     }
 
     internal static void AssertMaterialization(MaterializationReceipt m)
@@ -126,7 +129,7 @@ public sealed class VsfSlice1PrerequisiteContractTests
         Assert.ThrowsAny<XunitException>(() => AssertLibraries(wrongCommit.GetLibraries()));
         var missingBinary = Valid(); missingBinary.GetLibraries().Returns(ValidLibraries() with { Binaries = [ValidLibraries().Binaries[0]] });
         Assert.ThrowsAny<XunitException>(() => AssertLibraries(missingBinary.GetLibraries()));
-        var missingWrap = Valid(); missingWrap.GetLibraries().Returns(ValidLibraries() with { Binaries = ValidLibraries().Binaries.Select(b => b with { WrapSymbols = b.WrapSymbols.Where(w => w != "machine_read_snapshot").ToArray() }).ToArray() });
+        var missingWrap = Valid(); missingWrap.GetLibraries().Returns(ValidLibraries() with { Binaries = ValidLibraries().Binaries.Select(b => b with { WrapSymbols = b.WrapSymbols.Where(w => !string.Equals(w, "machine_read_snapshot", global::System.StringComparison.Ordinal)).ToArray() }).ToArray() });
         Assert.ThrowsAny<XunitException>(() => AssertLibraries(missingWrap.GetLibraries()));
         var dirtyTree = Valid(); dirtyTree.GetLibraries().Returns(ValidLibraries() with { MaterializationUnchanged = false });
         Assert.ThrowsAny<XunitException>(() => AssertLibraries(dirtyTree.GetLibraries()));
@@ -144,15 +147,15 @@ public sealed class VsfSlice1PrerequisiteContractTests
             var wrong = Valid(); wrong.GetFixtures().Returns(mutate(ValidFixtures()));
             Assert.ThrowsAny<XunitException>(() => AssertFixtures(wrong.GetFixtures()));
         }
-        Reject(f => f.Where(x => x.Model != "NTSC").ToArray());                                            // omitted fixture
+        Reject(f => f.Where(x => !string.Equals(x.Model, "NTSC", global::System.StringComparison.Ordinal)).ToArray());                                            // omitted fixture
         Reject(f => f.Select(x => x.Path.EndsWith("truedrive.vsf", StringComparison.Ordinal) ? x with { Sha256 = new string('9', 64) } : x).ToArray()); // wrong hash
         Reject(f => f.Select(x => x.Path.EndsWith("truedrive.vsf", StringComparison.Ordinal) ? x with { Length = 1 } : x).ToArray());                // wrong length
-        Reject(f => f.Select(x => x.Machine == "xvic" ? x with { WriteClock = 100007 } : x).ToArray());    // write clock differs from the approved R17 trigger
-        Reject(f => f.Select(x => x.Machine == "xvic" ? x with { TriggerClock = 100000, WriteClock = 100000 } : x).ToArray()); // superseded trigger
-        Reject(f => f.Select(x => x.Machine == "xvic" ? x with { Present = false } : x).ToArray());        // BLOCKED fixture never passes
-        Reject(f => f.Select(x => x.Machine == "xvic" ? x with { RomHashes = [] } : x).ToArray());         // ROM hash missing
-        Reject(f => f.Select(x => x.Machine == "xvic" ? x with { MediaHashes = ["bad"] } : x).ToArray());  // media hash malformed
-        Reject(f => f.Select(x => x.Machine == "xvic" ? x with { Command = "" } : x).ToArray());           // generation command missing
+        Reject(f => f.Select(x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) ? x with { WriteClock = 100007 } : x).ToArray());    // write clock differs from the approved R17 trigger
+        Reject(f => f.Select(x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) ? x with { TriggerClock = 100000, WriteClock = 100000 } : x).ToArray()); // superseded trigger
+        Reject(f => f.Select(x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) ? x with { Present = false } : x).ToArray());        // BLOCKED fixture never passes
+        Reject(f => f.Select(x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) ? x with { RomHashes = [] } : x).ToArray());         // ROM hash missing
+        Reject(f => f.Select(x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) ? x with { MediaHashes = ["bad"] } : x).ToArray());  // media hash malformed
+        Reject(f => f.Select(x => string.Equals(x.Machine, "xvic", global::System.StringComparison.Ordinal) ? x with { Command = "" } : x).ToArray());           // generation command missing
     }
 
     [Theory]
@@ -164,9 +167,9 @@ public sealed class VsfSlice1PrerequisiteContractTests
         AssertTools(p.GetTools(isWindows), isWindows);
         if (isWindows)
         {
-            var missing = Valid(); missing.GetTools(true).Returns(ValidTools().Where(t => t.Name != "make").ToArray());
+            var missing = Valid(); missing.GetTools(true).Returns(ValidTools().Where(t => !string.Equals(t.Name, "make", global::System.StringComparison.Ordinal)).ToArray());
             Assert.ThrowsAny<XunitException>(() => AssertTools(missing.GetTools(true), true));
-            var absent = Valid(); absent.GetTools(true).Returns(ValidTools().Select(t => t.Name == "gcc" ? t with { Present = false } : t).ToArray());
+            var absent = Valid(); absent.GetTools(true).Returns(ValidTools().Select(t => string.Equals(t.Name, "gcc", global::System.StringComparison.Ordinal) ? t with { Present = false } : t).ToArray());
             Assert.ThrowsAny<XunitException>(() => AssertTools(absent.GetTools(true), true));
         }
     }

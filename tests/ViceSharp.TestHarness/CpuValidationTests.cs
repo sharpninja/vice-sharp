@@ -4,6 +4,8 @@ using Xunit;
 
 namespace ViceSharp.TestHarness;
 
+/// <summary>Retains the existing CpuValidationTests contract declaration and behavior.</summary>
+/// <remarks>2026-12-12: FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; TR-CYCLE-001; TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLifetime
 {
@@ -19,7 +21,7 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
 
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: Verify managed 6502 reset state matches the native VICE
     /// reference after both CPUs are reset from identical machine fixtures.
     /// Acceptance: Managed register file (A, X, Y, P, S, PC) is bit-for-bit
@@ -36,7 +38,7 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Step the managed and native 6502 lockstep for the first 64
     /// post-reset cycles and compare register state after each cycle.
     /// Acceptance: Managed CPU state matches native VICE state at every one
@@ -58,7 +60,7 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
     }
 
     /// <summary>
-    /// FR: FR-CPU-002, TR: TR-DET-001.
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-DET-001.
     /// Use case: Capture a deterministic before/after register trace for the
     /// managed and native CPUs across the first 64 boot cycles so that any
     /// divergence has a side-by-side cycle log for diagnosis.
@@ -104,9 +106,13 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
 
     protected override void StepManaged() => _fixture.StepManaged();
 
+    /// <summary>Runs the existing GetActualState contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; TR-CYCLE-001; TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-MOS6510-ISA-001, FR-MOS6510-TIMING-001, TR-CYCLE-001, TR-DET-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     protected override Dictionary<string, object?> GetActualState()
     {
-        return new Dictionary<string, object?>
+        return new Dictionary<string, object?>(global::System.StringComparer.Ordinal)
         {
             ["A"] = Chip.A,
             ["X"] = Chip.X,
@@ -117,9 +123,13 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
         };
     }
 
+    /// <summary>Runs the existing GetExpectedState contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; TR-CYCLE-001; TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-MOS6510-ISA-001, FR-MOS6510-TIMING-001, TR-CYCLE-001, TR-DET-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     protected override Dictionary<string, object?> GetExpectedState()
     {
-        return new Dictionary<string, object?>
+        return new Dictionary<string, object?>(global::System.StringComparer.Ordinal)
         {
             ["A"] = ViceNativeBridge.GetCpuRegister(_fixture.NativeMachine, 0),
             ["X"] = ViceNativeBridge.GetCpuRegister(_fixture.NativeMachine, 1),
@@ -135,13 +145,17 @@ public sealed class CpuValidationTests : LockstepTestRunner<Mos6502>, IAsyncLife
         return string.Join(Environment.NewLine, differences.Select(d => d.ToString()));
     }
 
+    /// <summary>Runs the existing FormatState contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="state">The existing state input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; TR-CYCLE-001; TR-DET-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static string FormatState(IReadOnlyDictionary<string, object?> state)
     {
         return string.Join(
             ", ",
             state
                 .Where(entry => entry.Key is "A" or "X" or "Y" or "S" or "P" or "PC")
-                .OrderBy(entry => entry.Key)
+                .OrderBy(entry => entry.Key, global::System.Collections.Generic.Comparer<string>.Default)
                 .Select(entry => $"{entry.Key}={FormatRegisterValue(entry.Value)}"));
     }
 

@@ -16,7 +16,7 @@ using Xunit;
 public sealed class LocalVideoFrameSourceTests
 {
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / TR-GRPC-BOUNDARY-001.
+    /// FR/TR: FR-UI-001 / TR-GRPC-BOUNDARY-001.
     /// Use case: A misconfigured DI container constructs the frame source without
     /// the runtime registry.
     /// Acceptance: The constructor throws ArgumentNullException immediately.
@@ -28,7 +28,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / TR-GRPC-BOUNDARY-001.
+    /// FR/TR: FR-UI-001 / TR-GRPC-BOUNDARY-001.
     /// Use case: A frame poll arrives for a session id the registry never saw.
     /// Acceptance: The response carries NotFound with the id in the message and a
     /// null frame payload.
@@ -47,7 +47,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / TR-GRPC-BOUNDARY-001.
+    /// FR/TR: FR-UI-001 / TR-GRPC-BOUNDARY-001.
     /// Use case: A poll targets a session whose architecture exposes no video chip.
     /// Acceptance: The response carries Unavailable, a null frame, and a message
     /// naming the missing video chip.
@@ -68,11 +68,12 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / TR-GRPC-BOUNDARY-001.
+    /// FR/TR: FR-UI-001 / TR-GRPC-BOUNDARY-001.
     /// Use case: A caller cancels the poll before the service runs.
     /// Acceptance: GetFrameAsync with an already-cancelled token throws
     /// OperationCanceledException before any session lookup or copy.
     /// </summary>
+    /// <remarks>2026-12-12: TR-GRPC-BOUNDARY-001 (existing criteria: tr-grpc-boundary-ac-1, tr-grpc-boundary-ac-2, tr-grpc-boundary-ac-3). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task GetFrameAsync_CancelledToken_Throws()
     {
@@ -85,11 +86,11 @@ public sealed class LocalVideoFrameSourceTests
         cts.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
-            await source.GetFrameAsync(session.SessionId, cts.Token));
+            await source.GetFrameAsync(session.SessionId, cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / TR-GRPC-BOUNDARY-001.
+    /// FR/TR: FR-UI-001 / TR-GRPC-BOUNDARY-001.
     /// Use case: DI consumers resolve the source through the ILocalVideoFrameSource
     /// interface, not the concrete type.
     /// Acceptance: Invoked through the interface, GetFrameAsync delivers the same
@@ -108,7 +109,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001.
     /// Use case: A Stopped session is polled for a frame.
     /// Acceptance: GetFrameAsync returns Ok with the current framebuffer and does
     /// NOT advance the machine (FrameCount unchanged) - it is a pure pull.
@@ -136,7 +137,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
     /// Use case: Advancing the emulation is the host worker's job and is driven by
     /// the CPU clock, not the video poll. The poll is a pure pull.
     /// Acceptance: One PumpSession tick advances the master clock (TotalCycles) on a
@@ -168,7 +169,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
     /// Use case: The frame counter is decoupled from the pump's cycle pacing - it is
     /// driven by the VIC-II FrameCompleted event as the clock ticks, not by a count
     /// of pump calls. Pumping enough cycle slices to cover a video frame must roll
@@ -194,7 +195,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
     /// Use case: A paused session must not advance behind the user's back.
     /// Acceptance: PumpSession advances the CPU clock while Running, then is a no-op
     /// (no cycles) once the session is Paused.
@@ -221,7 +222,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001.
     /// Use case: A debugger stamps frames in cycle order as the worker runs.
     /// Acceptance: After two PumpSession ticks the later pulled frame carries a
     /// strictly greater cycle stamp than the earlier one.
@@ -249,7 +250,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
     /// Use case: Because the worker advances sub-frame cycle slices, the UI pull must
     /// return the last COMPLETE frame (committed at the video chip's FrameCompleted
     /// boundary), never a half-rendered mid-frame buffer.
@@ -281,7 +282,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001, TR-CYCLE-PACE-001, FR-1132.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001, TR-CYCLE-PACE-001, FR-1132.
     /// Use case: The in-process UI render path copies the emulation thread's latest
     /// published frame straight into its own buffer with no allocation and no
     /// emulation lock (TryCopyFrameInto).
@@ -314,7 +315,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
+    /// FR/TR: FR-UI-001 / BUG-THROTTLE-001, TR-CYCLE-PACE-001.
     /// Use case: Before any frame is published (unknown session or one that never
     /// ran) the zero-copy read must fail cleanly rather than expose a partial buffer.
     /// Acceptance: TryCopyFrameInto returns false for an unknown session and for a
@@ -349,7 +350,7 @@ public sealed class LocalVideoFrameSourceTests
     }
 
     /// <summary>
-    /// FR/TR: FR-Host-UI-Boundary / TR-GRPC-BOUNDARY-001.
+    /// FR/TR: FR-UI-001 / TR-GRPC-BOUNDARY-001.
     /// Use case: The UI must not be able to mutate emulator state through the frame
     /// payload it receives.
     /// Acceptance: Mutating the returned Bgra array does not change the live video

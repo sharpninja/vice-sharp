@@ -17,6 +17,7 @@ namespace ViceSharp.Architectures.Adhoc;
 /// which produced IL2104/IL3053 warnings under AOT publish; the
 /// representation-model path avoids reflection-emit entirely.
 /// </remarks>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class AdhocMachineYamlLoader
 {
     private const int SupportedSchemaVersion = 1;
@@ -132,7 +133,7 @@ public sealed class AdhocMachineYamlLoader
         var section = new AdhocMemorySection();
         foreach (var (key, value) in EnumerateMapping(map))
         {
-            if (key == "regions")
+            if (string.Equals(key, "regions", StringComparison.Ordinal))
             {
                 section.Regions = new List<AdhocMemoryRegion>();
                 foreach (var item in RequireSequence(value, "memory.regions"))
@@ -481,34 +482,8 @@ public sealed class AdhocMachineYamlLoader
                     $"chips[{i}].type '{chip.Type}' is not a supported chip type. Allowed: Mos6502, Mos6526, Mos6569, Sid6581.");
             }
 
-            DeviceRole? role = null;
-            if (!string.IsNullOrWhiteSpace(chip.Role))
-            {
-                if (!Enum.TryParse<DeviceRole>(chip.Role, ignoreCase: true, out var parsedRole))
-                {
-                    throw new AdhocMachineValidationException(
-                        $"chips[{i}].role '{chip.Role}' is not a valid DeviceRole.");
-                }
-                role = parsedRole;
-            }
-
-            ushort? baseAddress = null;
-            var requiresBaseAddress = type is AdhocChipType.Mos6526 or AdhocChipType.Mos6569;
-            var forbidsBaseAddress = type is AdhocChipType.Mos6502 or AdhocChipType.Sid6581;
-            if (!string.IsNullOrWhiteSpace(chip.BaseAddress))
-            {
-                if (forbidsBaseAddress)
-                {
-                    throw new AdhocMachineValidationException(
-                        $"chips[{i}].baseAddress must not be specified for chip type '{type}'.");
-                }
-                baseAddress = ParseUInt16($"chips[{i}].baseAddress", chip.BaseAddress);
-            }
-            else if (requiresBaseAddress)
-            {
-                throw new AdhocMachineValidationException(
-                    $"chips[{i}].baseAddress is required for chip type '{type}'.");
-            }
+            var role = ReadChipRole(chip, i);
+            var baseAddress = ReadChipBaseAddress(chip, i, type);
 
             ValidateLineRef($"chips[{i}].irqLine", chip.IrqLine, lineIds);
             ValidateLineRef($"chips[{i}].nmiLine", chip.NmiLine, lineIds);
@@ -526,6 +501,41 @@ public sealed class AdhocMachineYamlLoader
         }
 
         return plans;
+    }
+
+    /// <summary>2026-12-12: retain optional role validation after the original chip identity/type checks.</summary>
+    private static DeviceRole? ReadChipRole(AdhocChipDefinition chip, int index)
+    {
+        if (string.IsNullOrWhiteSpace(chip.Role))
+            return null;
+        if (!Enum.TryParse<DeviceRole>(chip.Role, ignoreCase: true, out var role))
+        {
+            throw new AdhocMachineValidationException(
+                $"chips[{index}].role '{chip.Role}' is not a valid DeviceRole.");
+        }
+        return role;
+    }
+
+    /// <summary>2026-12-12: factor the unchanged chip-specific base-address rules and original diagnostics.</summary>
+    private static ushort? ReadChipBaseAddress(AdhocChipDefinition chip, int index, AdhocChipType type)
+    {
+        var requiresBaseAddress = type is AdhocChipType.Mos6526 or AdhocChipType.Mos6569;
+        var forbidsBaseAddress = type is AdhocChipType.Mos6502 or AdhocChipType.Sid6581;
+        if (!string.IsNullOrWhiteSpace(chip.BaseAddress))
+        {
+            if (forbidsBaseAddress)
+            {
+                throw new AdhocMachineValidationException(
+                    $"chips[{index}].baseAddress must not be specified for chip type '{type}'.");
+            }
+            return ParseUInt16($"chips[{index}].baseAddress", chip.BaseAddress);
+        }
+        if (requiresBaseAddress)
+        {
+            throw new AdhocMachineValidationException(
+                $"chips[{index}].baseAddress is required for chip type '{type}'.");
+        }
+        return null;
     }
 
     private static void ValidateLineRef(string fieldPath, string? value, HashSet<string> lineIds)

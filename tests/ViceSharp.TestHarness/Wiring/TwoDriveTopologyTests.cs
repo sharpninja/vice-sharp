@@ -15,6 +15,7 @@ using Xunit;
 /// drive so jumper bits PB5/PB6 distinguish them. Proves the substrate
 /// scales beyond a single peripheral.
 /// </summary>
+/// <remarks>2026-12-12, FR-DRV-005 fr-drv-005-ac-1. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class TwoDriveTopologyTests
 {
     private const string TwoDriveTopology = """
@@ -73,7 +74,7 @@ public sealed class TwoDriveTopologyTests
     /// FR/TR: ARCH-TOPOLOGY-001
     /// Use case: Each drive's VIA1 PB5..PB6 reflects its declared device
     /// number jumper.
-    /// Acceptance: drive-8 PB & $60 = $00; drive-9 PB & $60 = $20.
+    /// Acceptance: drive-8 PB &amp; $60 = $00; drive-9 PB &amp; $60 = $20.
     /// </summary>
     [Fact]
     public void EachDrive_VIA1_HasDeviceNumberJumpers()
@@ -103,7 +104,7 @@ public sealed class TwoDriveTopologyTests
     {
         var build = BuildRig();
         foreach (var m in build.SystemsById.Values) m.Reset();
-        var resetPcs = build.SystemsById.ToDictionary(kv => kv.Key, kv => kv.Value.GetState().PC);
+        var resetPcs = build.SystemsById.ToDictionary(kv => kv.Key, kv => kv.Value.GetState().PC, global::System.StringComparer.Ordinal);
 
         build.Coordinator.Step(200_000);
 
@@ -143,11 +144,15 @@ public sealed class TwoDriveTopologyTests
     public void Coordinator_AdvancesAllClocks_AtTheirOwnRates()
     {
         var build = BuildRig();
+        var host = build.SystemsById["c64-host"];
+        long resetClock = host.Clock.TotalCycles;
+        resetClock.Should().Be(6);
 
         build.Coordinator.Step(985_248);
 
-        build.SystemsById["c64-host"].Clock.TotalCycles.Should().Be(985_248);
-        var expectedDrive = 985_248L * 1_000_000 / 985_248;
+        var expectedHost = resetClock + 985_248;
+        host.Clock.TotalCycles.Should().Be(expectedHost);
+        var expectedDrive = expectedHost * 1_000_000 / 985_248;
         System.Math.Abs(build.SystemsById["drive-8"].Clock.TotalCycles - expectedDrive)
             .Should().BeLessThanOrEqualTo(1);
         System.Math.Abs(build.SystemsById["drive-9"].Clock.TotalCycles - expectedDrive)

@@ -4,7 +4,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// TR-VIC20-LOCKSTEP-001 / Slice N0-N1.
+/// Slice N0-N1.
 /// Use case: native <c>xvic</c> oracle creates Vic20 machines and steps CPU
 /// in lockstep-compatible fashion with the managed Vic20 path.
     /// Acceptance: the pinned xvic manifest, executable, native library, ROMs, and

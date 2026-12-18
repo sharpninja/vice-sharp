@@ -6,7 +6,7 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// PLAN-VICEPARITY-001 slice V7 / TR-PARITY-GATE-001: DIVERGENT (red-now
+/// PLAN-VICEPARITY-001 slice V7: DIVERGENT (red-now
 /// remediation target) parity tests for FR-VIC-BORDER (AC-01..07, AC-11, AC-12)
 /// from artifacts/vice-parity-requirements/requirements.yaml.
 ///

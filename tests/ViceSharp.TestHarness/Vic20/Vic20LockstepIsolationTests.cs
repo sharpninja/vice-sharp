@@ -3,7 +3,7 @@ namespace ViceSharp.TestHarness.Vic20;
 using Xunit;
 
 /// <summary>
-/// FR-VIC20-CPU-001 / AC-CPU-05 / TEST-VIC20-CPU-05: multi-second PAL and NTSC
+/// AC-CPU-05 / TEST-VIC20-CPU-05: multi-second PAL and NTSC
 /// lockstep must not share a poisoned process after a failed NTSC run.
 /// Acceptance: suite uses [Collection("NativeVice")] serialization; 10s/2s gates
 /// document process isolation; this test pins the contract in-repo.

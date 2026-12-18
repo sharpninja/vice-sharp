@@ -10,6 +10,7 @@ namespace ViceSharp.ViceCompatibility.SnapshotFixtures;
 /// the trigger and the candidate's MAINCPU clock equals it too; a later boundary is BLOCKED (never approximated,
 /// nothing re-armed); any other defect is a failure. The run never publishes a fixture or touches a manifest.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-VSFLOCKSTEP-RESUME-001 tr-vsflockstep-resume-001-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class SnapshotFixtureGenerator
 {
     /// <summary>Environment variable read by tools/immutable-vice/snapshot-checkpoint.c.</summary>
@@ -51,13 +52,20 @@ public sealed class SnapshotFixtureGenerator
     /// Runs one generation and classifies it.
     /// 2026-11-23, PLAN-NATIVERESTORE-001 D5b/R17. Records a dedicated VICE log path in each invocation so the
     /// runner can check the normal exit without relying on stdout or a shared log from an earlier process.
+    /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. When requested, retain the log
+    /// in stdout and avoid the pinned log.c close/reopen path.
+    /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. Separate the single observer
+    /// invocation from candidate classification.
     /// </summary>
     public FixtureCandidate Generate(SnapshotFixtureSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
         var roms = RomAllowlist.Verify(spec.DataRoot, spec.RequiredRoms, _allowlist);
-        var viceLogPath = $"{Path.GetFullPath(spec.StderrPath)}.{Guid.NewGuid():N}.vice.log";
-        string[] arguments = [.. BuildArguments(spec), "-logfile", viceLogPath];
+        var viceLogPath = spec.LogToStdout ? null : $"{Path.GetFullPath(spec.StderrPath)}.{Guid.NewGuid():N}.vice.log";
+        var baseArguments = BuildArguments(spec);
+        string[] arguments = viceLogPath is null
+            ? [.. baseArguments[..2], "+logtofile", "-logtostdout", .. baseArguments[2..]]
+            : [.. baseArguments, "-logfile", viceLogPath];
         var command = string.Join(' ', new[] { spec.ObserverPath }.Concat(arguments).Select(Quote));
         var baseline = new FixtureCandidate
         {
@@ -74,18 +82,17 @@ public sealed class SnapshotFixtureGenerator
             return Fail(baseline, $"observer binary missing: {spec.ObserverPath}");
         baseline = Copy(baseline, c => c.ObserverSha256 = HashFile(spec.ObserverPath));
 
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(spec.CandidatePath))!);
-        if (File.Exists(spec.CandidatePath))
-            File.Delete(spec.CandidatePath);
-        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [CheckpointVariable] = spec.Trigger.ToString(CultureInfo.InvariantCulture) + ":" + spec.CandidatePath,
-        };
-        var request = new CommandRequest(spec.ObserverPath, arguments, Path.GetDirectoryName(Path.GetFullPath(spec.ObserverPath))!,
-            environment, spec.StderrPath, checked(spec.Trigger + spec.LimitMargin)) { ViceLogPath = viceLogPath };
-        var result = _runner.Run(request);
+        var result = RunObserver(spec, arguments, viceLogPath);
         baseline = Copy(baseline, c => { c.ProcessExitCode = result.ExitCode; c.TimedOut = result.TimedOut; c.LimitReached = result.LimitReached; c.SnapshotLines = result.SnapshotLines; });
+        return ClassifyCandidate(spec, baseline, result);
+    }
 
+    /// <summary>
+    /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. Bind the process result,
+    /// writer clock and saved MAINCPU clock to the requested checkpoint.
+    /// </summary>
+    private static FixtureCandidate ClassifyCandidate(SnapshotFixtureSpec spec, FixtureCandidate baseline, CommandResult result)
+    {
         var checkpoint = result.SnapshotLines.Select(ParseCheckpoint).FirstOrDefault(p => p is not null);
         if (result.TimedOut)
             return Fail(WithBytes(baseline, spec.CandidatePath), "the observer did not exit within the budget; no checkpoint accepted");
@@ -121,12 +128,30 @@ public sealed class SnapshotFixtureGenerator
         return Copy(baseline, c => { c.ExitCode = FixtureCandidate.AcceptedExit; c.BlockedIds = []; c.Reason = "accepted candidate: write clock and MAINCPU clock equal the trigger"; });
     }
 
+    /// <summary>
+    /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. Prepare the fresh candidate
+    /// output and run the observer once at the requested trigger.
+    /// </summary>
+    private CommandResult RunObserver(SnapshotFixtureSpec spec, string[] arguments, string? viceLogPath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(spec.CandidatePath))!);
+        if (File.Exists(spec.CandidatePath))
+            File.Delete(spec.CandidatePath);
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [CheckpointVariable] = spec.Trigger.ToString(CultureInfo.InvariantCulture) + ":" + spec.CandidatePath,
+        };
+        var request = new CommandRequest(spec.ObserverPath, arguments, Path.GetDirectoryName(Path.GetFullPath(spec.ObserverPath))!,
+            environment, spec.StderrPath, checked(spec.Trigger + spec.LimitMargin)) { ViceLogPath = viceLogPath };
+        return _runner.Run(request);
+    }
+
     private static (ulong WriteClock, int WriterResult)? ParseCheckpoint(string line)
     {
         var parts = line.Split(',');
-        if (parts.Length >= 4 && parts[0] == "VICE_SNAP" && parts[1] == "checkpoint" && ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var clock))
+        if (parts.Length >= 4 && string.Equals(parts[0], "VICE_SNAP", StringComparison.Ordinal) && string.Equals(parts[1], "checkpoint", StringComparison.Ordinal) && ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var clock))
             return (clock, 0);
-        if (parts.Length >= 5 && parts[0] == "VICE_SNAP" && parts[1] == "checkpoint-fail"
+        if (parts.Length >= 5 && string.Equals(parts[0], "VICE_SNAP", StringComparison.Ordinal) && string.Equals(parts[1], "checkpoint-fail", StringComparison.Ordinal)
             && ulong.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var failClock)
             && int.TryParse(parts[4], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var code))
             return (failClock, code == 0 ? -1 : code);

@@ -84,6 +84,9 @@ public sealed class CaptureServiceHost : ICaptureService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new ListCapturesResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
+
             var captures = new List<CaptureSessionDto>(session.CaptureSessions.Values);
             return ValueTask.FromResult(new ListCapturesResponse(RpcStatus.Ok(), captures));
         }
@@ -126,7 +129,14 @@ public sealed class CaptureServiceHost : ICaptureService
         return ValueTask.FromResult(response);
     }
 
-    private static StartCaptureResponse StartVideoCapture(
+    /// <summary>Factor muxed recording and nested startup cleanup without changing lock, launch, disposal or exception boundaries.</summary>
+    /// <param name="session">The target runtime session.</param>
+    /// <param name="request">The original host request.</param>
+    /// <param name="format">The already normalized format id.</param>
+    /// <param name="captureId">The existing capture id.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: FR-MED-004/ac-04. Factor muxed recording and nested startup cleanup without changing lock, launch, disposal or exception boundaries.</remarks>
+    private StartCaptureResponse StartVideoCapture(
         EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId)
     {
         // Reject early if a video capture is already active (the atomic backstop for
@@ -153,111 +163,167 @@ public sealed class CaptureServiceHost : ICaptureService
                 return new StartCaptureResponse(RpcStatus.InvalidArgument($"Could not start capture: {ex.Message}"), null);
             }
 
-            return RegisterVideo(session, request, captureId, sink, audioTrack: null);
+            return RegisterVideo(session, request, captureId, sink, audioTrack: null, registry: _registry);
         }
 
         // FR-MED-004: muxed video+audio via external ffmpeg (mp4/mkv/avi).
         if (FfmpegVideoFormats.TryGet(format, out var videoFormat))
-        {
-            var ffmpegPath = FfmpegLocator.Locate();
-            if (ffmpegPath is null)
-                return new StartCaptureResponse(
-                    RpcStatus.Unavailable("ffmpeg was not found on PATH (or VICESHARP_FFMPEG). Install ffmpeg to record muxed video."),
-                    null);
-
-            int width, height;
-            double frameRate;
-            bool includeAudio;
-            var microphoneInput = ResolveMicrophoneInput(request);
-            lock (session.SyncRoot)
-            {
-                if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip videoChip)
-                    return new StartCaptureResponse(RpcStatus.Unavailable("The session has no video chip."), null);
-                width = videoChip.FrameWidth;
-                height = videoChip.FrameHeight;
-                frameRate = (session.Architecture as IProfiledArchitectureDescriptor)?.MachineProfile.RefreshRateHz ?? 50.0;
-                // GIF has no audio stream. ffmpeg exits -22 if one is mapped.
-                includeAudio = session.AudioCaptureTap is not null
-                    && !string.Equals(format, "gif", StringComparison.OrdinalIgnoreCase);
-            }
-
-            // Muxed video needs the audio tap; reject if it is already in use (a WAV
-            // recording, or another muxed capture) before launching ffmpeg.
-            if (includeAudio && session.AudioCaptureTap is { IsRecording: true })
-                return new StartCaptureResponse(
-                    RpcStatus.FailedPrecondition("Audio is already being recorded for this session."), null);
-
-            FfmpegVideoRecorder recorder;
-            try
-            {
-                // Launch ffmpeg + wait for the socket connect OUTSIDE the session lock
-                // so a slow/failed start never stalls other RPCs on the session.
-                recorder = new FfmpegVideoRecorder(
-                    ffmpegPath, videoFormat, width, height, frameRate, request.TargetPath, includeAudio,
-                    SidSampleRate, SidChannels, microphoneInput);
-                try
-                {
-                    recorder.Start();
-                }
-                catch
-                {
-                    // Release the ffmpeg process + sockets if Start failed partway
-                    // (the caller must not leak a half-started recorder).
-                    recorder.Dispose();
-                    throw;
-                }
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                return new StartCaptureResponse(
-                    RpcStatus.InvalidArgument($"Could not start ffmpeg video capture: {ex.Message}"), null);
-            }
-
-            return RegisterVideo(session, request, captureId, recorder, includeAudio ? recorder : null);
-        }
+            return StartFfmpegVideoCapture(session, request, format, captureId, videoFormat);
 
         return new StartCaptureResponse(
             RpcStatus.InvalidArgument($"Unsupported video format '{request.Format}'. Use bmpseq, mp4, mkv, avi, or gif."), null);
     }
 
-    // Registers the (already-started) sink as the session's video capture. On a
-    // concurrent-start conflict BeginVideoCapture throws; the rejected sink is
-    // disposed OFF the session lock and FailedPrecondition is returned.
+    /// <summary>Prepare and register muxed capture with the existing lock and error boundaries.</summary>
+    /// <param name="session">The target session.</param>
+    /// <param name="request">The original capture request.</param>
+    /// <param name="format">The normalized format id.</param>
+    /// <param name="captureId">The already allocated capture id.</param>
+    /// <param name="videoFormat">The format resolved by the original catalog lookup.</param>
+    /// <returns>The existing status and capture metadata, or the original structured failure.</returns>
+    /// <remarks>2026-12-12: FR-MED-004/ac-04. Launch outside the session lock and supervise audio after ownership transfers.</remarks>
+    private StartCaptureResponse StartFfmpegVideoCapture(EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId, FfmpegVideoFormat videoFormat)
+    {
+        var ffmpegPath = FfmpegLocator.Locate();
+        if (ffmpegPath is null)
+            return new StartCaptureResponse(RpcStatus.Unavailable("ffmpeg was not found on PATH (or VICESHARP_FFMPEG). Install ffmpeg to record muxed video."), null);
+        int width, height;
+        double frameRate;
+        bool includeAudio;
+        var microphoneInput = ResolveMicrophoneInput(request);
+        lock (session.SyncRoot)
+        {
+            if (!_registry.IsCurrent(session))
+                return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+            if (session.SnapshotMutationRejection is { } rejection)
+                return new StartCaptureResponse(rejection, null);
+
+            if (session.Machine.Devices.GetByRole(DeviceRole.VideoChip) is not IVideoChip videoChip)
+                return new StartCaptureResponse(RpcStatus.Unavailable("The session has no video chip."), null);
+            width = videoChip.FrameWidth;
+            height = videoChip.FrameHeight;
+            frameRate = (session.Architecture as IProfiledArchitectureDescriptor)?.MachineProfile.RefreshRateHz ?? 50.0;
+            // GIF has no audio stream. ffmpeg exits -22 if one is mapped.
+            includeAudio = session.AudioCaptureTap is not null && !string.Equals(format, "gif", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Muxed video needs the audio tap; reject if it is already in use (a WAV
+        // recording, or another muxed capture) before launching ffmpeg.
+        if (includeAudio && session.AudioCaptureTap is { IsRecording: true })
+            return new StartCaptureResponse(RpcStatus.FailedPrecondition("Audio is already being recorded for this session."), null);
+        FfmpegVideoRecorder recorder;
+        try
+        {
+            // Launch ffmpeg + wait for the socket connect OUTSIDE the session lock
+            // so a slow/failed start never stalls other RPCs on the session.
+            recorder = new FfmpegVideoRecorder(ffmpegPath, videoFormat, width, height, frameRate, request.TargetPath, includeAudio, SidSampleRate, SidChannels, microphoneInput);
+            StartRecorder(recorder);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new StartCaptureResponse(RpcStatus.InvalidArgument($"Could not start ffmpeg video capture: {ex.Message}"), null);
+        }
+
+        return RegisterFfmpegVideo(session, request, captureId, recorder, includeAudio, registry: _registry);
+    }
+
+    /// <summary>Start the recorder and dispose it if startup fails, before rethrowing.</summary>
+    /// <param name="recorder">The constructed recorder whose ownership is not yet registered.</param>
+    /// <remarks>2026-12-12: FR-MED-004/ac-04. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private static void StartRecorder(FfmpegVideoRecorder recorder)
+    {
+        try
+        {
+            recorder.StartForRegistration();
+        }
+        catch
+        {
+            // Release the ffmpeg process + sockets if Start failed partway
+            // (the caller must not leak a half-started recorder).
+            recorder.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume binds audio accept to its originating capture.</summary>
+    internal static StartCaptureResponse RegisterFfmpegVideo(
+        EmulatorRuntimeSession session, StartCaptureRequest request, string captureId,
+        FfmpegVideoRecorder recorder, bool includeAudio, AppExceptionBoundary? reporter = null,
+        EmulatorRuntimeRegistry? registry = null)
+    {
+        var response = RegisterVideo(session, request, captureId, recorder, includeAudio ? recorder : null, registry);
+        if (response.Capture is not null && includeAudio)
+        {
+            recorder.SuperviseAudioAccept(reporter ?? AppExceptionBoundary.Process, () =>
+            {
+                lock (session.SyncRoot)
+                {
+                    session.DetachVideoCapture(captureId);
+                    if (session.CaptureSessions.TryGetValue(captureId, out var capture))
+                        session.CaptureSessions[captureId] = capture with { IsActive = false };
+                }
+            });
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Registers an already-started sink. Disposes rejected sinks outside the session lock.
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects a sink
+    /// when the session detached during allocation.
+    /// </summary>
     private static StartCaptureResponse RegisterVideo(
         EmulatorRuntimeSession session, StartCaptureRequest request, string captureId,
-        IVideoCaptureSink sink, IAudioRecorder? audioTrack)
+        IVideoCaptureSink sink, IAudioRecorder? audioTrack, EmulatorRuntimeRegistry? registry)
     {
+        StartCaptureResponse? response = null;
+
+        void Commit()
+        {
+            if (session.SnapshotMutationRejection is { } rejection)
+            {
+                response = new StartCaptureResponse(rejection, null);
+                return;
+            }
+
+            session.BeginVideoCapture(captureId, sink, audioTrack);
+            response = RegisterCapture(session, request, captureId);
+        }
+
         try
         {
             lock (session.SyncRoot)
             {
-                session.BeginVideoCapture(captureId, sink, audioTrack);
-                return RegisterCapture(session, request, captureId);
+                if (!session.IsFaultDetached)
+                {
+                    if (registry is null)
+                        Commit();
+                    else
+                        _ = registry.RunIfCurrent(session, Commit);
+                }
             }
         }
         catch (InvalidOperationException ex)
         {
-            sink.Dispose();
-            return new StartCaptureResponse(RpcStatus.FailedPrecondition(ex.Message), null);
+            response = new StartCaptureResponse(RpcStatus.FailedPrecondition(ex.Message), null);
         }
+
+        if (response?.Capture is null)
+            sink.Dispose();
+        return response ?? new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
     }
 
+    /// <summary>
+    /// Creates and transfers an audio recorder to a live session.
+    /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume releases the
+    /// unowned recorder if detachment wins the registration race.
+    /// </summary>
     private static StartCaptureResponse StartAudioCapture(
         EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId)
     {
-        // FR-MED-003: WAV sound recording, tapped off the live SID -> output path.
-        if (!MediaCapture.IsCatalogAudioFormat(format))
-            return new StartCaptureResponse(
-                RpcStatus.InvalidArgument($"Unsupported audio format '{request.Format}'. Use wav, flac, or mp3."), null);
-        if (session.AudioCaptureTap is null)
-            return new StartCaptureResponse(
-                RpcStatus.Unavailable("This session has no live audio path to record."), null);
-
-        // Reject early if the audio tap is already in use (e.g. a muxed-video
-        // recording) before creating the output file.
-        if (session.AudioCaptureTap.IsRecording)
-            return new StartCaptureResponse(
-                RpcStatus.FailedPrecondition("Audio is already being recorded for this session."), null);
+        if (GetAudioCaptureRejection(session, request, format) is { } rejection)
+            return new StartCaptureResponse(rejection, null);
 
         Stream? stream = null;
         IAudioRecorder? recorder = null;
@@ -285,8 +351,11 @@ public sealed class CaptureServiceHost : ICaptureService
             }
             lock (session.SyncRoot)
             {
-                session.BeginAudioCapture(captureId, recorder, stream);
-                return RegisterCapture(session, request, captureId);
+                if (!session.IsFaultDetached)
+                {
+                    session.BeginAudioCapture(captureId, recorder, stream);
+                    return RegisterCapture(session, request, captureId);
+                }
             }
         }
         catch (InvalidOperationException ex)
@@ -304,6 +373,24 @@ public sealed class CaptureServiceHost : ICaptureService
             stream?.Dispose();
             return new StartCaptureResponse(RpcStatus.InvalidArgument($"Could not start capture: {ex.Message}"), null);
         }
+
+        recorder.Dispose();
+        stream.Dispose();
+        return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+    }
+
+    /// <summary>FR-MED-003. Check the format and live audio tap before allocating an output file.</summary>
+    private static RpcStatus? GetAudioCaptureRejection(
+        EmulatorRuntimeSession session, StartCaptureRequest request, string format)
+    {
+        if (!MediaCapture.IsCatalogAudioFormat(format))
+            return RpcStatus.InvalidArgument($"Unsupported audio format '{request.Format}'. Use wav, flac, or mp3.");
+        if (session.AudioCaptureTap is not { } tap)
+            return RpcStatus.Unavailable("This session has no live audio path to record.");
+        if (tap.IsRecording)
+            return RpcStatus.FailedPrecondition("Audio is already being recorded for this session.");
+
+        return null;
     }
 
     // BMP-sequence frame selection from the capture options ("frames" = "all" |
@@ -395,6 +482,9 @@ public sealed class CaptureServiceHost : ICaptureService
     {
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+
             return RegisterCapture(session, request, captureId);
         }
     }
@@ -419,8 +509,12 @@ public sealed class CaptureServiceHost : ICaptureService
 
         CaptureSessionDto stopped;
         bool wasActive;
+        IVideoCaptureSink? video = null;
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new StopCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             if (!session.CaptureSessions.TryGetValue(request.CaptureId, out var capture))
                 return ValueTask.FromResult(new StopCaptureResponse(RpcStatus.NotFound($"Capture '{request.CaptureId}' was not found."), null));
 
@@ -429,6 +523,8 @@ public sealed class CaptureServiceHost : ICaptureService
             wasActive = capture.IsActive;
             stopped = capture with { IsActive = false };
             session.CaptureSessions[request.CaptureId] = stopped;
+            if (wasActive && stopped.Kind == CaptureKind.Video)
+                video = session.DetachVideoCapture(request.CaptureId);
         }
 
         // Finalise the underlying recorder OUTSIDE session.SyncRoot - the writer
@@ -440,7 +536,7 @@ public sealed class CaptureServiceHost : ICaptureService
             switch (stopped.Kind)
             {
                 case CaptureKind.Video:
-                    session.EndVideoCapture();
+                    video?.Dispose();
                     break;
                 case CaptureKind.Audio:
                     session.EndAudioCapture();
@@ -484,6 +580,9 @@ public sealed class CaptureServiceHost : ICaptureService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return new CaptureFrameResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+
             var videoChip = session.Machine.Devices.GetByRole(DeviceRole.VideoChip) as IVideoChip;
             if (videoChip is null)
                 return new CaptureFrameResponse(RpcStatus.Unavailable("The session has no video chip."), null);

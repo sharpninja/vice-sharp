@@ -27,6 +27,7 @@ using Xunit;
 /// <c>Assert.Skip</c>), Category=Xbox. The env var is saved/restored in a finally so
 /// isolation holds (the harness disables test parallelization assembly-wide).
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: FR-XAV-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxAudioBackendFactoryTests
 {
@@ -47,6 +48,7 @@ public sealed class XboxAudioBackendFactoryTests
     /// that forwards submitted samples to that device (mirroring the desktop WinMm
     /// wrap).
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-XAV-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void CreateDefault_IsSilentHeadless_AndWrapsRealDeviceWhenEnabled()
@@ -97,6 +99,18 @@ public sealed class XboxAudioBackendFactoryTests
 
             // Enabled + creator returns null -> null (nothing to wrap).
             Assert.Null(XboxAudioBackendFactory.CreateDefault(() => null));
+        CheckEnabledBackendForwarding();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("VICESHARP_AUDIO", saved);
+        }
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckEnabledBackendForwarding sequence for CreateDefault_IsSilentHeadless_AndWrapsRealDeviceWhenEnabled.</summary>
+    /// <remarks>2026-12-12: FR-XAV-001/ac-01. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckEnabledBackendForwarding()
+    {
 
             // Enabled + creator returns a real device -> non-null, wrapped exactly as
             // the desktop WinMm path wraps its backend (CaptureAudioTap) and forwarding
@@ -109,11 +123,6 @@ public sealed class XboxAudioBackendFactoryTests
             var samples = new float[] { 0.1f, -0.2f, 0.3f };
             wrapped!.SubmitSamples(samples);
             Assert.Equal(samples.Length, fake.SubmittedSampleCount);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("VICESHARP_AUDIO", saved);
-        }
     }
 
     /// <summary>

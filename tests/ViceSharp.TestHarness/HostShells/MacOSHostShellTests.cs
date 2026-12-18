@@ -6,7 +6,7 @@ using System.Reflection;
 using Xunit;
 
 /// <summary>
-/// FR: FR-PLATFORM-CROSS-001, TR: PLATFORM-CROSS-001.
+/// TR: TR-PLAT-001.
 /// Use case: ViceSharp ships a macOS host shell project that reuses the
 /// existing ViceSharp.Avalonia App and ViceSharp.Host composition rather
 /// than re-implementing UI. The shell project must be discoverable by

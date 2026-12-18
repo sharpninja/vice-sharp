@@ -3,6 +3,7 @@ namespace ViceSharp.TestHarness;
 using System.Reflection;
 using Xunit;
 
+/// <remarks>2026-12-12, FR-HOST-DIAG-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 internal static class DiagnosticsReflectionTestHelpers
 {
     public static Type RequiredType(string assemblyQualifiedName)
@@ -40,21 +41,21 @@ internal static class DiagnosticsReflectionTestHelpers
     public static async Task<object> InvokeAsync(object target, string methodName, params object?[] arguments)
     {
         var value = Invoke(target, methodName, arguments);
-        return await AwaitAsync(value);
+        return await AwaitAsync(value).ConfigureAwait(true);
     }
 
     public static async Task<object> AwaitAsync(object value)
     {
         if (value is Task task)
         {
-            await task;
+            await task.ConfigureAwait(true);
             return RequiredTaskResult(task);
         }
 
         var asTask = value.GetType().GetMethod("AsTask", Type.EmptyTypes);
         if (asTask is not null && asTask.Invoke(value, null) is Task converted)
         {
-            await converted;
+            await converted.ConfigureAwait(true);
             return RequiredTaskResult(converted);
         }
 

@@ -11,7 +11,7 @@ using ViceSharp.Core;
 public sealed class CpuInterruptTests
 {
     /// <summary>
-    /// FR: FR-CPU-001, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-ISA-001, TR: TR-CYCLE-001.
     /// Use case: A fresh 6502 with reset vector bytes at $FFFC/$FFFD must
     /// load PC from the vector, clear the stack pointer to $00 and seed P
     /// with the documented post-reset flag bits.
@@ -39,7 +39,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: With the I (interrupt-disable) flag set, asserting an IRQ
     /// must not divert execution: PC stays put and no stack push occurs.
     /// Acceptance: After <c>Irq()</c> on a CPU with <c>P=0x04</c>, PC equals
@@ -63,7 +63,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: With the I flag clear, asserting an IRQ must dispatch through
     /// VICE's 7-cycle x64sc sequence (6510dtvcore.c DO_INTERRUPT + DO_IRQBRK:
     /// two dummy fetches, PCH/PCL/P pushes with B clear, I set with the $FFFE
@@ -123,7 +123,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: An NMI must always push the return PC and jump through the
     /// $FFFA/$FFFB vector regardless of the I flag, then set I to prevent
     /// IRQ recursion inside the handler.
@@ -158,7 +158,7 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2060428. VICE CLI sets OPINFO_ENABLES_IRQ when
     ///   I was set, then <c>interrupt_check_irq_delay</c> refuses to dispatch
     ///   (sets IK_IRQPEND) so the following instruction runs. Managed armed
@@ -217,146 +217,34 @@ public sealed class CpuInterruptTests
     }
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 sample 2093250. VICE RTS() LOADs then CLK_INC, then
-    ///   JUMP with no extra CLK; DO_INTERRUPT is paired with FETCH of the
-    ///   return insn. Managed <c>_delayNextFetch</c> after RTS is a host tick
-    ///   at the return PC with cycle 0, so IRQ dispatched and pushed (nPC=$EA0C
-    ///   nA=$20 nS=$EE mPC=$EA0A mA=$0E mS=$ED).
-    /// Acceptance: RTS returning to LDA #$20 with IRQ already pending does not
-    ///   decrement S on the jump-visible tick; LDA completes with A=$20 first.
+    /// 2026-11-28, FR-MOS6510-INTERRUPT-001 ac-01/ac-05 and TEST-CPU-001 ac-12.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Confirm the last RTS clock admits the IRQ too late to displace the LDA return fetch.
     /// </summary>
     [Fact]
-    public void Rts_DelayNextFetchTick_DoesNotTakeIrqBeforeReturnFetch()
-    {
-        var bus = new MockBus();
-        bus.SetMemory(0x8000, 0x60); // RTS
-        bus.SetMemory(0x8003, 0xA9); // LDA #$20
-        bus.SetMemory(0x8004, 0x20);
-        bus.SetMemory(0x01FE, 0x02);
-        bus.SetMemory(0x01FF, 0x80);
-        bus.SetMemory(0xFFFE, 0x00);
-        bus.SetMemory(0xFFFF, 0x09);
-
-        var irq = new InterruptLine(InterruptType.Irq);
-        var cpu = new Mos6502(bus)
-        {
-            PC = 0x8000,
-            S = 0xFD,
-            P = 0x20
-        };
-        var clock = new SystemClock(985_248, cpu, irq);
-        clock.Register(cpu);
-
-        for (var i = 0; i < 16 && cpu.PC != 0x8003; i++)
-            clock.Step();
-
-        Assert.Equal((ushort)0x8003, cpu.PC);
-        // Assert on the RTS JUMP tick (no CLK). VICE DO_INTERRUPT is the next
-        // FETCH; irq_clk+2 has not elapsed yet, so LDA #$20 still runs
-        // (Wolf64 2093250). IRQ already pending for a long time is 2109682.
-        irq.Assert(new StubIrqSource());
-
-        for (var i = 0; i < 24 && !(cpu.DebugOpcode == 0xA9 && cpu.DebugCycle == 0 && cpu.A == 0x20); i++)
-            clock.Step();
-
-        Assert.Equal((byte)0xA9, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x20, cpu.A);
-        Assert.True(cpu.S >= 0xFD, $"IRQ pushed before LDA #$20; S=${cpu.S:X2}");
-    }
+    public void Rts_DelayNextFetchTick_DoesNotTakeIrqBeforeReturnFetch() =>
+        C64RtsIrqContractTests.VerifyBoardTiming("irq-on-rts-last", fastCia: false, timer: 17);
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 sample 2093251. VICE LDA # GET_IMM CLK_INC then INC_PC
-    ///   with no extra CLK; the next host tick is DO_INTERRUPT plus FETCH of
-    ///   STA ($D1),Y at $EA0C. Managed stayed on opcode $A9 cycle 0 for one
-    ///   extra dwell, then took IRQ (nPC=$EA0E nS=$EE mS=$ED).
-    /// Acceptance: After RTS into LDA #$20 last CLK, the next Step fetches
-    ///   the following NOP; S is unchanged.
+    /// 2026-11-28, FR-MOS6510-INTERRUPT-001 ac-01/ac-05 and TEST-CPU-001 ac-12.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Confirm the RTS and LDA reads lead directly to the NOP fetch with no extra clock.
     /// </summary>
     [Fact]
-    public void RtsThenLdaImm_NextTick_FetchesFollowingOpcode()
-    {
-        var bus = new MockBus();
-        bus.SetMemory(0x8000, 0x60); // RTS
-        bus.SetMemory(0x8003, 0xA9); // LDA #$20
-        bus.SetMemory(0x8004, 0x20);
-        bus.SetMemory(0x8005, 0xEA); // NOP (stand-in for STA (zp),Y)
-        bus.SetMemory(0x01FE, 0x02);
-        bus.SetMemory(0x01FF, 0x80);
-
-        var irq = new InterruptLine(InterruptType.Irq);
-        var cpu = new Mos6502(bus)
-        {
-            PC = 0x8000,
-            S = 0xFD,
-            P = 0x20
-        };
-        var clock = new SystemClock(985_248, cpu, irq);
-        clock.Register(cpu);
-
-        for (var i = 0; i < 24 && !(cpu.DebugOpcode == 0xA9 && cpu.DebugCycle == 0 && cpu.A == 0x20); i++)
-            clock.Step();
-
-        Assert.Equal((byte)0xA9, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x20, cpu.A);
-        var stack = cpu.S;
-
-        clock.Step();
-
-        Assert.Equal((byte)0xEA, cpu.DebugOpcode);
-        Assert.Equal(stack, cpu.S);
-    }
+    public void RtsThenLdaImm_NextTick_FetchesFollowingOpcode() =>
+        C64RtsIrqContractTests.VerifyBoardTiming("rts-no-irq", fastCia: false, timer: -1);
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 sample 2093252. VICE C64 <c>interrupt_check_irq_delay</c>
-    ///   needs <c>irq_delay_cycles &gt;= INTERRUPT_DELAY</c> (2). IRQ that
-    ///   arrives on LDA # last CLK increments delay once; DO_INTERRUPT of the
-    ///   next insn still sees delay=1 and FETCHes. Managed extra dwell let
-    ///   wall-clock irq_clk+2 elapse at a fake boundary and pushed.
-    /// Acceptance: IRQ asserted on LDA #$20 last CLK does not decrement S on
-    ///   the next Step; that Step fetches the following NOP.
+    /// 2026-11-28, FR-MOS6510-INTERRUPT-001 ac-01/ac-05 and TEST-CPU-001 ac-12.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Confirm the IRQ first seen on the LDA operand gate does not displace the NOP fetch.
     /// </summary>
     [Fact]
-    public void LdaImm_IrqOnLastClk_DoesNotDispatchBeforeNextFetch()
-    {
-        var bus = new MockBus();
-        bus.SetMemory(0x8000, 0xA9); // LDA #$20
-        bus.SetMemory(0x8001, 0x20);
-        bus.SetMemory(0x8002, 0xEA); // NOP
-        bus.SetMemory(0xFFFE, 0x00);
-        bus.SetMemory(0xFFFF, 0x09);
-
-        var irq = new InterruptLine(InterruptType.Irq);
-        var cpu = new Mos6502(bus)
-        {
-            PC = 0x8000,
-            S = 0xFF,
-            P = 0x20
-        };
-        var clock = new SystemClock(985_248, cpu, irq);
-        clock.Register(cpu);
-
-        for (var i = 0; i < 8 && !(cpu.DebugOpcode == 0xA9 && cpu.DebugCycle == 0 && cpu.A == 0x20); i++)
-            clock.Step();
-
-        Assert.Equal((byte)0xA9, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x20, cpu.A);
-        Assert.Equal((byte)0xFF, cpu.S);
-
-        irq.Assert(new StubIrqSource());
-        clock.Step();
-
-        Assert.Equal((byte)0xEA, cpu.DebugOpcode);
-        Assert.Equal((byte)0xFF, cpu.S);
-    }
+    public void LdaImm_IrqOnLastClk_DoesNotDispatchBeforeNextFetch() =>
+        C64RtsIrqContractTests.VerifyBoardTiming("irq-on-lda-last", fastCia: false, timer: 19);
 
     /// <summary>
-    /// FR: FR-CPU-003, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// FR: FR-MOS6510-INTERRUPT-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2208208. VICE <c>interrupt_set_irq</c> updates
     ///   <c>irq_clk</c> only when <c>nirq</c> goes 0 to 1. A same-cycle Release
     ///   then Assert (CIA ack then RAISE0) must relatch. Polling

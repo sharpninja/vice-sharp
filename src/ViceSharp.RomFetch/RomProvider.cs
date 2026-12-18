@@ -3,6 +3,7 @@ using ViceSharp.Abstractions;
 
 namespace ViceSharp.RomFetch;
 
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-CFG-002/ac-2. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public class RomProvider : IRomProvider
 {
     private readonly IReadOnlyList<string> _romBasePaths;
@@ -144,7 +145,7 @@ public class RomProvider : IRomProvider
         ["chargen-901460-03.bin"] = ["chargen-901460-03.bin"],
     };
 
-    private static readonly Dictionary<string, RomEntry> RomDatabase = new()
+    private static readonly Dictionary<string, RomEntry> RomDatabase = new(StringComparer.Ordinal)
     {
         // VICE's GitHub mirror (svn-mirror) hosts the canonical ROM dumps; the sourceforge /roms/ paths
         // now 404. Same bytes, so the SHA256 checks are unchanged (verified against the mirror).

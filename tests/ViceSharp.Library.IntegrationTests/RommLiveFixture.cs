@@ -19,6 +19,7 @@ namespace ViceSharp.Library.IntegrationTests;
 /// $env:VICESHARP_ROMM_TOKEN='rmm_...'; dotnet test tests\ViceSharp.Library.IntegrationTests</c>.
 /// See docs/plans/PLAN-ROMM-phase-e-validation.md.
 /// </remarks>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class RommLiveFixture : IAsyncLifetime
 {
     /// <summary>The skip reason shown when the live suite is not opted in.</summary>
@@ -90,7 +91,7 @@ public sealed class RommLiveFixture : IAsyncLifetime
 
         // Reachability gate: a down or misconfigured server fails the class loudly (never a false pass).
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        _ = await Client.System.GetHeartbeatAsync(cts.Token);
+        _ = await (Client.System.GetHeartbeatAsync(cts.Token)).ConfigureAwait(true);
 
         Library = new RomMLibraryGateway(Client);
         Collections = new RomMCollectionsGateway(Client);

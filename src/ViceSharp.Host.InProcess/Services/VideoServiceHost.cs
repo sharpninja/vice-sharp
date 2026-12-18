@@ -4,6 +4,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Services;
 
+/// <summary>
+/// Handles video requests for registered emulator sessions.
+/// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume rejects queued
+/// requests at the owning lock when their session was fault-detached.
+/// </summary>
 public sealed class VideoServiceHost : IVideoService
 {
     private readonly EmulatorRuntimeRegistry _registry;
@@ -25,6 +30,9 @@ public sealed class VideoServiceHost : IVideoService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new GetVideoStatusResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var videoChip = session.Machine.Devices.GetByRole(DeviceRole.VideoChip) as IVideoChip;
             if (videoChip is null)
             {
@@ -50,6 +58,9 @@ public sealed class VideoServiceHost : IVideoService
 
         lock (session.SyncRoot)
         {
+            if (session.IsFaultDetached)
+                return ValueTask.FromResult(new GetVideoFrameResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
+
             var videoChip = session.Machine.Devices.GetByRole(DeviceRole.VideoChip) as IVideoChip;
             if (videoChip is null)
                 return ValueTask.FromResult(new GetVideoFrameResponse(RpcStatus.Unavailable("The session has no video chip."), null));

@@ -37,17 +37,21 @@ public sealed class TwoC64UserPortLinkTests
     /// FR/TR: ARCH-USERPORT-001
     /// Use case: Two C64s under one coordinator advance at the same PAL clock
     /// rate; user port bus is registered and ready for endpoint traffic.
-    /// Acceptance: After Step(50_000) both machines have 50_000 cycles.
+    /// Acceptance: After Step(50_000) both machines have advanced 50_000
+    /// cycles from their native reset epoch.
     /// </summary>
     [Fact]
     public void TwoC64s_OnUserPortBus_AdvanceLockstep_PalClock()
     {
         var rig = BuildLinkRig();
+        long resetClock = rig.a.Clock.TotalCycles;
+        resetClock.Should().Be(6);
+        rig.b.Clock.TotalCycles.Should().Be(resetClock);
 
         rig.coord.Step(50_000);
 
-        rig.a.Clock.TotalCycles.Should().Be(50_000);
-        rig.b.Clock.TotalCycles.Should().Be(50_000);
+        rig.a.Clock.TotalCycles.Should().Be(resetClock + 50_000);
+        rig.b.Clock.TotalCycles.Should().Be(resetClock + 50_000);
     }
 
     /// <summary>

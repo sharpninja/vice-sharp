@@ -13,6 +13,7 @@ namespace ViceSharp.Library.IntegrationTests;
 /// AC-AUI-*; the GUI-render + gamepad half is validated on the physical Xbox (the runbook). Opt-in via
 /// <see cref="RommLiveFixture.Enabled"/>; skips (never falsely passes) when no server is configured.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Integration")]
 public sealed class RommLiveE2ETests : IClassFixture<RommLiveFixture>
 {
@@ -43,7 +44,7 @@ public sealed class RommLiveE2ETests : IClassFixture<RommLiveFixture>
         IReadOnlyList<DiscoveredRomM> found = await new RomMSubnetDiscovery()
             .ScanAsync(port: configured.Port, cancellationToken: ct);
 
-        found.Should().Contain(d => d.BaseUrl.Host == configured.Host);
+        found.Should().Contain(d => string.Equals(d.BaseUrl.Host, configured.Host, StringComparison.Ordinal));
     }
 
     /// <summary>The active machine's slug resolves to a numeric platform id.</summary>
@@ -115,7 +116,7 @@ public sealed class RommLiveE2ETests : IClassFixture<RommLiveFixture>
 
         // Clean any leftover from a prior interrupted run so the round-trip starts fresh.
         IReadOnlyList<LibraryCollection> existing = await _fixture.Collections.GetCollectionsAsync(false, ct);
-        foreach (LibraryCollection stale in existing.Where(c => c.Name == name || c.Name == renamed))
+        foreach (LibraryCollection stale in existing.Where(c => string.Equals(c.Name, name, global::System.StringComparison.Ordinal) || string.Equals(c.Name, renamed, global::System.StringComparison.Ordinal)))
         {
             await _fixture.Collections.DeleteCollectionAsync(stale.Id, ct);
         }
@@ -129,7 +130,7 @@ public sealed class RommLiveE2ETests : IClassFixture<RommLiveFixture>
 
             await _fixture.Collections.RenameCollectionAsync(created.Id, renamed, ct);
             IReadOnlyList<LibraryCollection> afterRename = await _fixture.Collections.GetCollectionsAsync(false, ct);
-            afterRename.Should().Contain(c => c.Id == created.Id && c.Name == renamed);
+            afterRename.Should().Contain(c => c.Id == created.Id && string.Equals(c.Name, renamed, StringComparison.Ordinal));
         }
         finally
         {

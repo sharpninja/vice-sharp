@@ -4,7 +4,7 @@
 // shared ViceSharp.Avalonia.App so the Xbox build inherits the same view
 // model graph, in-process gRPC host wiring (ViceSharp.Host), and protocol
 // surface that the desktop build uses. Duplicating UI here would violate
-// FR-Host-UI-Boundary.
+// FR-UI-001.
 
 using System;
 using Avalonia;

@@ -20,6 +20,7 @@ using Xunit;
 /// View, X, Y, LB, RB, LT, L3). Pure MVVM (TR-MVVM-001): no engine, host, or XAML
 /// reference.
 /// </remarks>
+/// <remarks>2026-12-12, TR-MVVM-001 ac-1. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class InputMappingViewModelTests
 {
@@ -176,8 +177,8 @@ public sealed class InputMappingViewModelTests
 
         reloaded.ResetToDefaults();
         Assert.Contains(reloaded.Profile.Gameplay, b => b.Input == BindableInput.X && b.Command == AppCommand.AutostartDrive8);
-        Assert.Contains(reloaded.Rows, r => r.InputLabel == "Menu" && r.IsLocked);
-        Assert.Contains(reloaded.Rows, r => r.InputLabel == "X" && !r.IsLocked);
+        Assert.Contains(reloaded.Rows, r => global::System.String.Equals(r.InputLabel, "Menu", global::System.StringComparison.Ordinal) && r.IsLocked);
+        Assert.Contains(reloaded.Rows, r => global::System.String.Equals(r.InputLabel, "X", global::System.StringComparison.Ordinal) && !r.IsLocked);
     }
 
     private static void AssertRow(

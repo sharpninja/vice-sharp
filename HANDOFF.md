@@ -1,6 +1,808 @@
 # ViceSharp handoff
 
-## 2026-10-21T11:22 current handoff pointer
+## 2026-12-16 Phase E acceptance
+
+Phase E is accepted at `337c3a1a9f75984ed7317e66497267b56cc21b42`.
+Grok 4.7 High returned **AGREE** at 100% accuracy and 100% completeness with
+19 PASS, 0 FAIL, and 0 UNKNOWN. Task 5 passed 12 of 12 checks. Tasks 1 through 4
+had no regressions. The continuation completed both plan reads on the same
+immutable packet. Codex verified the full verdict byte for byte in the parent
+session log and read back Task 5 completion, Phase E acceptance, and all six
+reviewed C64 criteria in QBrain. The umbrella plan remains open for later work.
+
+- [Final verdict](docs/receipts/hv/20261216T160025-phase-e-exit-grok/verdict.md)
+- [Full plan read coverage](docs/receipts/hv/20261216T160025-phase-e-exit-grok/plan-read-coverage.json)
+- [QBrain acceptance readback](docs/receipts/hv/20261216T160025-phase-e-exit-grok/phase-e-final-acceptance-readback.json)
+- [Exact final Linux evidence index](/mnt/dev/local/state/vice-sharp/phase-e-forward-exit-index-20261216T142326.json)
+
+The post-acceptance DRY audit covers chip execution, snapshot and Host restore,
+and tests and selectors. The restore and fixture remediation is local commit
+`2259ae87`. The same 46 managed cases passed before and after the edits, plus
+28 native C64 cases and both VIC-20 cases after the edits. The chip findings
+remain recorded for follow-up. Phase F has not started.
+[DRY remediation and test evidence](docs/receipts/phase-e-dry-audit-337c3a1a/restore-remediation.md)
+
+The read-only integration preview
+at `337c3a1a` has the same 38 conflicts against `origin/develop`
+`da032b9a1dda64687140aa78a3d924906d9947dc`. The integration worktree and PR
+ownership and build prerequisites are documented. Preserve the accepted
+candidate and its evidence through integration and cleanup.
+[Current integration preview](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/develop-integration-preview-337c3a1a-da032b9a.json)
+[PR ownership](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/develop-integration-pr-ownership.md)
+
+## 2026-12-16 Phase E checkpoint
+
+The Phase E exit remains open. The reviewed candidate is
+`ae4baae1ef7265f14c7a25ce59c37c27fb0b0c63`, a test-only child of
+`e9de7fa936408eac7a5faaf3b76d6cb90ac69fff`. Pinned VICE remains
+`cc67418cba58e71d8e70fd353e9de47199ad2075`.
+
+- The Linux ordinary suite passed 59,880/59,880 on the child. Host integration
+  passed 108/108 and build tests passed 116/116. Retained native evidence on the
+  parent includes 54,213 opcode cases, 298 cumulative snapshot cases, two
+  scheduled READY comparisons, 314 Lorenz matches and six workload matches.
+  The two earlier pacing failures and the 19-case focused warp run stay in the
+  evidence. [Exit inventory](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/exit-current-inventory-20261216T061400.json)
+- Grok on LAB-OMARCHY returned **DISAGREE**, 88.24% accuracy, 100% reported
+  completeness, 45 PASS, 6 FAIL and 0 UNKNOWN. It closed E4.F4 and E5.F2 and
+  found no regression in Tasks 1 and 3. Tasks 2, 4 and 5 stayed open. The six
+  remaining findings are E2.F1, E4.F1, E4.F2, E5.F1, E5.F3 and X.F1. The
+  reviewer reported that it did not read the middle of both plans end to end.
+  [Verdict](docs/receipts/hv/20261216T064702-phase-e-exit-grok/verdict.md)
+- The holistic follow-up read both plans end to end and returned **DISAGREE**
+  at 88.24% accuracy and 100% completeness, with the same 45 PASS, 6 FAIL,
+  and 0 UNKNOWN. The review omitted the separately staged six-workload
+  result from its evidence conclusion. The pinned current source join and
+  raw workload result are reconciled in the follow-up receipt.
+  [Holistic verdict](docs/receipts/hv/20261216T070426-phase-e-exit-grok/verdict.md)
+  · [Workload reconciliation](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/holistic-verdict-workload-reconciliation.md)
+- The approved prospective recovery preserved the historical record and the
+  98/98 gate. Grok counted all six historical findings in the current verdict.
+  Apply the established HV scope rules using current plan obligations and
+  exact authority. Preserve the original verdicts and every finding, and
+  require the qualified independent verdict before changing Phase E
+  acceptance. The DRY audit follows acceptance and precedes Phase F.
+  [Recovery decision](docs/receipts/phase-e-resume/20261212T174819/prospective-recovery-operator-decision.json)
+  · [Current prerequisite order](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/prospective-prerequisite-order.json)
+- The prospective test-only follow-up is `6ec1210571d98cce4bb6af9a2b775b460ff973c2`.
+  It strengthens the R9 wait and resumed-fetch assertions and the cold VIC-II
+  PHI2 latch assertions. All 10 mock cases finished before the 10 bound cases.
+  Both sets passed across the two PAL boards. The full gate set and independent
+  review are pending for the follow-up.
+  [Focused test and commit evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/forward-cpu-vicii-evidence-freeze.json)
+- The next local commit, `bf86fcf1e171fd0481ba628b04e15c2ef5dca53b`, checks
+  the exact C64 reader-unit roster, including 18 mandatory units and the
+  optional `EVENT` unit. One scripted case and both fixture-bound cases passed
+  after the absent stock snapshots were staged and verified against the
+  manifest. The follow-up also corrects the description of current restore
+  order. The evidence is limited to classification and mapping.
+  [VSF test and commit evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/forward-vsf-manifest-freeze.json)
+- Current local candidate `c3c6502a4ccfec85fb7893bf1bb6d12e55788d6a` adds
+  live state assertions for nine more C64 restore boundaries. Five scripted
+  cases passed before six bound cases passed. The source commit changes tests
+  only. Linux passed 59,885 ordinary cases, including six pacing cases,
+  108 host integration cases, 116 build cases, and all 298 cumulative native
+  snapshot cases at this head. The current ordinary report carries all
+  54,213 accepted opcode cases. Phase E remains open for independent review.
+  [Final gate inventory](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/forward-exit-inventory.json)
+  [Stage evidence and scope](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/forward-restore-stage-coverage.md)
+- The forward exit review of `c3c6502a` returned **DISAGREE**, 88.24% accuracy,
+  100% completeness, 45 PASS, 6 FAIL, and 0 UNKNOWN. It recorded no regression
+  in Tasks 1 or 3. It cited the earlier evidence map for two claims about the
+  current snapshot tests. The current Git blobs and raw reports verify the
+  mandatory flag checks and the nine extra live stage observations. The new
+  crosswalk joins each Task 2 transaction scenario to its exact mock and bound
+  result. All historic findings and the independent acceptance requirement
+  remain in force. [Forward verdict](docs/receipts/hv/20261216T085800-phase-e-exit-grok/verdict.md)
+  [Verified reconciliation](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/forward-exit-verdict-reconciliation.md)
+- The subsequent independent review of the same candidate returned **DISAGREE**,
+  96.08% accuracy, 100% completeness, 49 PASS, 2 FAIL, and 0 UNKNOWN. Tasks 2
+  and 4 each received **AGREE** at 100% accuracy and completeness, with 6/6
+  and 11/11 passing checks respectively. Both task completions were verified
+  in QBrain. The remaining review findings were `X.ORD` and `E5.F3`.
+  [Verdict](docs/receipts/hv/20261216T092400-phase-e-exit-grok/verdict.md)
+  [QBrain task readback](docs/receipts/hv/20261216T092400-phase-e-exit-grok/accepted-cpu-task-readback.json)
+- The `X.ORD` evidence now includes all 59,885 current ordinary cases from
+  13 raw reports and a separate exact join for all 54,213 accepted opcode
+  cases. The ledgers carry method, display name, and current run and case
+  identities. They are ready for independent review. Task 5 still needs
+  evidence for each mandatory restore field and each in-flight pipeline
+  state imported or proven equivalent to pinned VICE.
+  [Current case ledger verification](/mnt/dev/local/state/vice-sharp/phase-e-forward-case-ledger-20261216T094400/result.json)
+- The forward worktree now has local commit `9a3a0189`. It restores the normal
+  PAL VIC-II raster canvas and its independent cursor, preserves the complete
+  continuation on admitted VIC-II 1.x minors, and preserves both CIA timers'
+  live START state from the loaded timer words. The grouped run
+  passed nine mocks before production edits and 29 bindings afterward, with
+  zero failures or skips. Both 100,000-cycle READY windows passed again.
+  Remaining work includes active CIA2 TOD and IRQ witnesses, first-close CIA
+  serial comparison, and the complete pre-clock VIC-II field proof.
+  [Focused runs and commit](/mnt/dev/local/state/vice-sharp/phase-e-forward-stages-20261216T101549/forward-c64-mandatory-field-freeze.json)
+  [Task 5 field evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/e5-f3-mandatory-c64-forward-work.md)
+- The next local commit, `be48119c`, aligns the CIA serial restore deadline
+  and Timer A dispatch with exact pinned VICE closing clocks. It also adds
+  pre-clock VIC-II field checks and active CIA2 TOD and interrupt witnesses.
+  Nine mocks passed before implementation. The first production run passed
+  20 of 22 and exposed a one-clock early Timer A serial event on both PAL
+  models. The corrected run passed all 22 with zero failures or skips.
+  The full exit gates and independent Task 5 verdict remain open.
+  [Focused runs and commit](/mnt/dev/local/state/vice-sharp/phase-e-forward-stages-20261216T104553/forward-c64-mandatory-field-freeze.json)
+- Commit `c711b1bb` adds 23 exact CIA1, CIA2 and VIC-II test mappings to the
+  restore manifest and plan. All original fixture pins and the module order
+  still match. [Traceability freeze](/mnt/dev/local/state/vice-sharp/phase-e-forward-stages-20261216T104553/field-traceability-freeze.json)
+- Stock VICE saved and reloaded a warm VIC-II reset window on both PAL
+  models with current flags zero and retained draw flags `$00498500`.
+  The current ViceSharp candidate rejects that pair. The pending regression
+  criterion is `TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags`,
+  mapped to `TEST-SNP-002`. A second fixture confirms a CIA2 Port B pulse
+  through the first guest read. Commit `fe3e2872` repairs the VIC-II
+  restore and records both witnesses. All 12 mocks passed before the
+  production edits. The first production group passed 11 of 13. Both
+  remaining results reached the right CIA2 value and clock, then sampled
+  PC before the instruction committed. The corrected adapter preserved
+  the expected clock and all 13 production bindings passed, including
+  both PAL READY windows.
+  [Focused runs and commit](/mnt/dev/local/state/vice-sharp/phase-e-forward-stages-20261216T112730/reset-window-freeze.json)
+  [VIC-II witness](docs/receipts/phase-e-task5-vicii-reset-window-20261216/REPORT.md)
+  [CIA2 witness](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/cia2-portb-stock-20261216T171320Z/README.md)
+- The first ordinary run at `fe3e2872` passed 59,920 of 59,921 cases. Its
+  251% live-audio case measured 185.0% against the 200% minimum. The same
+  six-case pacing group measured 193.9% on `fe3e2872` and 196.9% on the
+  earlier `ae4baae1` build. Both sampled workers spent over 96% of the
+  window on CPU. All six pacing cases passed at the start of the unchanged
+  ordinary retry. At the same revision all 59,921 ordinary cases passed
+  with zero failures or skips. The exact roster adds 36 planned cases and
+  joins all 54,213 accepted opcode cases without duplicates or misses.
+  Traceability shows the same 1,076 historical exception IDs. The final
+  cumulative snapshot gate passed 298 cases across 71 reports with the
+  exact prior case roster. Eight separate native cohorts also matched their
+  exact prior rosters with 192 passing results.
+  [Paired pacing evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/pacing-fe3e2872-paired-control.json)
+  [Ordinary result](/mnt/dev/local/state/vice-sharp/phase-e-forward-ordinary-20261216T113814/result.json)
+  [Case ledger](/mnt/dev/local/state/vice-sharp/phase-e-forward-case-ledger-20261216T113814/result.json)
+  [Cumulative gate](/mnt/dev/local/state/vice-sharp/phase-e-forward-cumulative-20261216T114400/result.json)
+  [Separate native gates](/mnt/dev/local/state/vice-sharp/phase-e-forward-native-exit-20261216T114400)
+  [Runtime results](/mnt/dev/local/state/vice-sharp/phase-e-current-lorenz-workloads-20261216T114400/lorenz314/results.jsonl)
+- All 314 Lorenz cases matched the pinned VICE exit results, and six
+  workloads matched, including both zero-difference PAL images. Both child
+  processes exited 0. The original wrapper stopped on extra stream-copy
+  return values. The independent join verified the child receipts, case
+  identities, and 384 private execution files, preserving the failed wrapper
+  summary.
+  [Runtime verification](/mnt/dev/local/state/vice-sharp/phase-e-forward-runtime-20261216T114400.json)
+- The host run on `fe3e2872` failed nine of 108. The eight ownership rows
+  called the live VIC-II renderer a retained prior object. The XML convention
+  check identified 16 incomplete method comments. The grouped repair
+  passed all 108. Each of the eight rows still tracks the separate owned
+  frame and canvas arrays. Local commit `337c3a1a` contains seven test files
+  and no product code changes. Its final Linux gates and independent review
+  remain in progress.
+  [Failed host gate](/mnt/dev/local/state/vice-sharp/phase-e-forward-host-20261216T114400/result.json)
+  [Passing grouped gate](/mnt/dev/local/state/vice-sharp/phase-e-forward-host-20261216T141224/host-convention-freeze.json)
+- On `337c3a1a`, all 59,921 ordinary cases passed and all 54,213 accepted
+  opcode identities matched. Traceability retained the existing historical
+  exception set. After that exact join, the cumulative gate passed all
+  298 cases across 71 reports. Eight native cohorts passed 192 results
+  with their prior rosters. Runtime assembly hashes differ from the earlier
+  run. The fresh runtime first stopped on the predecessor launcher hash,
+  before executing any cases. The updated packet pins the current launcher.
+  Four independent Lorenz ranges completed under run `20261216T150020`.
+  The exact join found all 314 exit matches. The six workloads also passed,
+  including both zero-difference PAL images. The final Host gate passed
+  108 cases on the same commit. Build and independent review remain open.
+  [Current ordinary and opcode ledger](/mnt/dev/local/state/vice-sharp/phase-e-forward-case-ledger-20261216T141510/result.json)
+  [Current cumulative gate](/mnt/dev/local/state/vice-sharp/phase-e-forward-cumulative-20261216T142326/result.json)
+  [Current native cohorts](/mnt/dev/local/state/vice-sharp/phase-e-forward-native-exit-20261216T142326)
+  [Final runtime join](/mnt/dev/local/state/vice-sharp/phase-e-forward-runtime-20261216T150020.json)
+  [Final Host result](/mnt/dev/local/state/vice-sharp/phase-e-forward-host-20261216T142326/result.json)
+- The current QBrain readback confirms Tasks 1–4 are accepted, Task 5
+  remains open, and the six C64 field criteria are pending. The full-plan
+  reads map shared requirements to regression checks for earlier tasks.
+  [Current task states](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/final-live-task-states-fe3e2872.json)
+  [CPU plan read](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/cpu-plan-preflight-fe3e2872-20261216T114704.md)
+  [Native snapshot plan read](docs/receipts/phase-e-task5-prehv-plan-read-20261216/REPORT.md)
+- The simulated merge of `fe3e2872` into live `origin/develop` at `da032b9a`
+  found the same 38 conflict paths. Each path has one owner across seven
+  proposed PR groups. Refresh `develop` before integration. Keep the current
+  worktrees and retained evidence available for follow-up review.
+  [Current merge preview](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/develop-integration-preview-fe3e2872-da032b9a.json)
+  [PR ownership](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/develop-integration-pr-ownership.md)
+
+## 2026-12-15 Phase E checkpoint
+
+The Phase E goal is active. Resume in `.worktrees/phase-e-c64` on
+`codex/phase-e-c64`, based on `34a630e1693b5fe3b3c79b689098d4bf77c9fa92`.
+The candidate includes the tested worktree changes. Pinned VICE remains
+`cc67418cba58e71d8e70fd353e9de47199ad2075`.
+
+- Grok on LAB-OMARCHY returned **AGREE**, accuracy 99%, completeness 98%, for
+  the MOS 6510 opcode prerequisite. QBrain readback confirmed 1,352 FR
+  criteria and 589 TEST criteria across 512 records.
+  [Opcode acceptance](docs/receipts/hv/20261215T164623-phase-e-opcode-grok/opcode-acceptance-verified.json)
+- After opcode acceptance, Linux passed all 54 reset and live-register cases
+  and both 100,000-cycle public READY restores for MOS6569 and MOS8565. The
+  result includes raw TRX paths and source, binary, and native input checks.
+  [Lockstep evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/lockstep-runtime-20261215T173225.json)
+- The current trace draft links 40 Lorenz CIA interrupt programs and 71
+  undocumented-opcode programs to their exact current criteria. The trace
+  ledger lists five remaining snapshot rows. Task and criterion dispositions
+  still require their own applicable acceptance evidence.
+  [Trace draft receipt](docs/receipts/phase-e-resume/20261212T174819/phase-e-plan-reconciliation/lorenz-trace-draft-20261215T174008/trace-readback.json)
+- The cumulative snapshot gate through VSF Task 3 passed all 295 cases with
+  zero failures and skips. The 71 raw TRX files match the prior passing case
+  roster. The source, binaries and native inputs retained their hashes.
+  [Cumulative roster](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/cumulative-roster-20261215T173842.json)
+- The Gate 0 audit identified two stale shim references in `TEST-SNP-002`.
+  QBrain confirmed the two revised criteria and their unsatisfied flags. The
+  matching plan and test documentation were applied after the terminal source
+  check.
+  [QBrain readback](docs/receipts/phase-e-resume/20261212T174819/vsf-gate-zero-20261215T172933/runtime-test-contract-20261215T175123/result.json)
+  · [Applied documentation](docs/receipts/phase-e-resume/20261212T174819/vsf-gate-zero-20261215T172933/runtime-test-contract-20261215T175123/candidate-docs-applied.json)
+- The immutable local review commit is
+  `80cfea5de1d91d0280b6ad31ec29423bb367db9b` on
+  `codex/phase-e-immutable-20261215T182040`. Grok's Gate 0 review of its
+  parent returned **DISAGREE**, 97.92% accuracy and 100% completeness,
+  with 47 PASS, 1 FAIL and 0 UNKNOWN. The one finding was contradictory
+  requirement status prose. The follow-up commit updates four
+  documentation files to match all six current QBrain statuses. The re-review
+  returned **AGREE**, 100% accuracy and 100% completeness, with 48 PASS,
+  0 FAIL and 0 UNKNOWN. QBrain readback confirms that Gate 0 is done and the
+  parent VSF plan and its other task states were preserved.
+  [Previous verdict](docs/receipts/hv/20261215T181020-phase-e-vsf-gate-zero-grok/verdict.md)
+  · [Commit receipt](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-immutable-20261215T182040/result.json)
+  · [Gate 0 verdict](docs/receipts/hv/20261215T182131-phase-e-vsf-gate-zero-grok/verdict.md)
+  · [Gate 0 task readback](docs/receipts/hv/20261215T182131-phase-e-vsf-gate-zero-grok/todo-gate-zero-readback.json)
+- The Phase E exit inventory pins 104 raw test reports and the evidence for
+  17 prior review findings. The supplemental run passed all 64 cases,
+  including the expanded READY-state, interrupt, and physical raster checks.
+  [Exit inventory](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/exit-raw-trx-inventory-20261215T182338.json)
+  · [Supplement result](</mnt/dev/local/state/vice-sharp/phase-e-supplement-reviewed-20261215T181139/result.json>)
+- Grok on LAB-OMARCHY returned **DISAGREE** for the Phase E exit, 84.31%
+  accuracy and 100% completeness, with 43 PASS, 8 FAIL and 0 UNKNOWN.
+  Tasks 1 and 3 each received **AGREE** at 100% accuracy and completeness.
+  Tasks 2, 4 and 5 received **DISAGREE**. The verdict preserved E2.F1,
+  E4.F1, E4.F2, E5.F1, E5.F3 and X.F1 as historical findings. It also
+  cites the opcode ledger denominator (E4.F4) and missing READY-window
+  assertions (E5.F2).
+  [Phase E exit request](docs/receipts/hv/20261215T183450-phase-e-exit-grok/request.jsonl)
+  · [Phase E response stream](docs/receipts/hv/20261215T183450-phase-e-exit-grok/response.jsonl)
+- QBrain readback confirms Phase E Task 1 is done and Task 3's acceptance is
+  recorded on `PLAN-VICBA-001`. The broader VIC-II plan stays open.
+  [Task readback](docs/receipts/hv/20261215T183450-phase-e-exit-grok/task-acceptance-readback.json)
+- An exact join of the opcode criterion ledger to the passing raw TRX
+  reconciled E4.F4. The 49,892 `VerifiedRows` identities are a subset of
+  the 50,564 ledger identities. `HardwareReuRows` and `LifecycleRows` supply
+  the 672 additional identities after deduplication. All 54,213 required
+  selector identities still resolve to one passing raw result each.
+  [Opcode ledger reconciliation](docs/receipts/hv/20261215T183450-phase-e-exit-grok/opcode-ledger-count-reconciliation.json)
+- Task 2's twenty original CPU regressions now have an exact direct join to
+  the current ordinary raw TRX. Every result passed and resolved to the
+  same fully qualified test method. E2.F1's historical chronology remains open.
+  [Task 2 roster](docs/receipts/hv/20261215T183450-phase-e-exit-grok/task-two-regression-roster.json)
+- For E5.F2, the debugger observer captured 100,000 closing gates per model
+  from pinned x64sc for MOS6569 and MOS8565. The focused mock passed and
+  rejects each of the ten perturbed VIC-II latch and CIA deadline values.
+  Both public restores then passed the new VIC-II latch, CIA deadline, and
+  exact physical bus comparisons at all 100,000 clocks per model.
+  [Native capture](TestResults/phase-e-ready-observer-probe-20261215T185852/result.json)
+  · [Mock gate](TestResults/phase-e-ready-scheduled-mock-20261215T190708/result.json)
+  · [Public restore results](TestResults/phase-e-ready-scheduled-public-20261215T191430/result.json)
+  · [Source and test contract](docs/receipts/hv/20261215T183450-phase-e-exit-grok/ready-continuation-follow-up.md)
+- Local follow-up candidate `945c3a0d5747797416bb8985daa41fba18c3808f`
+  adds only the scheduled continuation test file to the exit-reviewed
+  candidate. The freeze verified 2,083 pre-existing authored paths and
+  matched the compiled harness to both focused public runs. The ordinary Linux
+  gate failed the 251% pacing case at 161.5%. The other 58,969 harness cases
+  outside the pacing run passed. A focused rerun failed five of six pacing
+  cases. The pinned predecessor control failed three of six, including the
+  251% case. These runs establish the shortfall on both revisions. The
+  underlying cause still needs evidence.
+  [Follow-up candidate](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/result.json)
+  · [Ordinary gate](</mnt/dev/local/state/vice-sharp/phase-e-ordinary-20261215T192900-ready-followup/result.json>)
+  · [Focused pacing](TestResults/phase-e-ready-pacing-20261215T193600/result.json)
+  · [Pacing control](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/pacing-control.md)
+- The follow-up raw harness report independently matched all 54,213 passing
+  opcode test identities and definition methods. The cumulative VSF gate
+  passed all 295 cases with zero failures and skips on the same follow-up.
+  The 71 raw TRX files match the prior passing roster. The evidence stage
+  carries the failed ordinary gate and the passing opcode and READY evidence.
+  [Opcode join](</mnt/dev/local/state/vice-sharp/phase-e-ordinary-20261215T192900-ready-followup/opcode-selector-readback.json>)
+  · [Cumulative roster](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/cumulative-roster.json)
+  · [Evidence stage](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/evidence-stage-20261215T202300.json)
+- Scheduler accounting recorded 3.937 CPU seconds of the 4.011 sampled
+  seconds on the failing 251% worker, with 0.021 seconds of runnable wait.
+  A separate profile confirmed that the worker selects vsync and spends most
+  samples advancing emulation. See the pacing control for the active
+  SystemClock, VIC-II, and SID sample counts.
+- A bit-exact SID FIR experiment passed its mock and production assertion
+  bindings. The unchanged 251% test measured 152.1% on the original build
+  and 140.6% with the experiment. Reversing the run order measured 169.2%
+  with the experiment and 168.8% on the original. All four fell short of
+  200%. The original SID source is restored and hash-verified against
+  `945c3a0d`. The experiment and four raw test reports are retained.
+  [FIR trial](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/fir-pacing-trial/result.json)
+- A separate diagnostic ran the original Linux host for four four-second
+  windows per setup. With a verified SDL dummy sink, rates ranged from
+  151.34% to 175.78%. With no sink, rates ranged from 147.31% to 203.94%.
+  The late windows still varied substantially. These measurements leave
+  audio and host load as possible contributors and do not clear the gate.
+  [Dummy sink](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/fir-pacing-trial/phase-e-warmed-pacing-20261215T204750-Dummy.json)
+  · [No sink](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/fir-pacing-trial/phase-e-warmed-pacing-20261215T204810-Silent.json)
+- On the retained Linux binaries with a verified SDL dummy sink, both
+  orderings of the pacing control stayed below 200% in every window. Peaks
+  were 129.69% with the limiter, 163.60% in host warp, and 179.00% stepping
+  the machine directly. Pinned x64sc measured 194.33% limited and 516.66%
+  uncapped from startup through a native cycle-limit stop. The timings use
+  different windows and host CPU pressure varied. The managed direct loop
+  was also slow, so changing the host regulator alone has no demonstrated path
+  to the required rate.
+  [Matched setup and raw timings](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/clock-ceiling/diagnostic-index.json)
+- The experimental clock dispatcher hint preserved the scripted callback
+  sequences in both configurations. The two unchanged pacing pairs measured
+  147.9% → 188.0% and 156.6% → 151.0% in original-first and experiment-first
+  order. The hint is a local experiment. Every result remains below 200%.
+  [Clock trial](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/clock-specialization/result.json)
+- `TR-AUDIO-SPEED-001` owns a verified cadence discrepancy. At a 251%
+  limiter and a 44,100 Hz output device, pinned VICE configured reSID at
+  17,569 Hz. The managed SID uses its 200% cap, which schedules about 22,050
+  samples per emulated second while the live output leaf is suspended.
+  `TR-AUDIO-WARP-001` owns that leaf suspension. The cadence difference
+  increases scheduled convolution work by about 25.5% at this setting.
+  Its effect on host throughput still needs proof. The native dummy backend
+  logged overflow, so the startup rates do not compare equal audio work.
+  [Source and runtime cadence evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-cadence/comparison.json)
+- The worktree now derives the fixed-point SID cadence from VICE's integer
+  engine rate. The new criterion `TR-AUDIO-SPEED-001/ac-vice-limited-sid-cadence`
+  is pending. The mock rejected the old cap and wrong fixed-point steps.
+  The production group passed 13/13 across both SID models, the live
+  resampler, and live output suspension. With the clock hint also applied,
+  the six-case pacing group had three failures at 251% (183.6%, minimum
+  200%), 150% (133.5%, range 135%–170%), and warp (147.2%, minimum 150%).
+  The worktree edits have not been frozen as a new Phase E candidate.
+  [Exact binding and pacing results](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-cadence/binding-and-pacing.json)
+  · [Production cadence readback](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-cadence/production-cadence-readback.json)
+  · [Pending test and requirement mapping](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-cadence/test-mapping-readback.json)
+- The unchanged six-case test ran serially. A later diagnostic confined its
+  process to four physical cores selected by measured occupancy. The 251%
+  worker reached 133.0% despite receiving 3.485 CPU seconds in a 3.631-second
+  sampled window. The true-drive case reached 83.3% and also received over
+  95% of its sampled window on CPU. Four cases passed. A separate profiled
+  run at 70.3% had only 57.1% CPU residency, showing that host contention
+  can worsen the shortfall. Both observations keep the emulation loop in scope.
+  [Four-core test and scheduler accounting](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/worker-residency/summary.json)
+- The VIC-II sprite mask trial passed eight checks, including 130,560
+  comparisons across both PAL variants and both NTSC timings. In the
+  before/after pacing pair, 251% fast-forward measured 115.2% and 132.4%.
+  Worker CPU residency differed across the pair. A separate CPU-time
+  benchmark ran 9,828,000 cycles per trial and reached identical terminal
+  CPU state each time. The original produced 1.731–1.738 million cycles
+  per worker CPU second, and the mask trial produced 1.622–1.757 million.
+  I restored the original VIC-II source after finding no repeatable speed
+  gain. Use the previously verified SID cadence build for further pacing
+  diagnostics. The experimental VIC-II binaries and source remain in evidence.
+  [Mock, binding, and pacing results](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-dma-mask/result.json)
+  · [CPU-time comparison](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-dma-mask/cpu-cost-report.json)
+- A true-drive profile on the retained SID-cadence build measured 55.2%
+  of real time with 65.4% worker CPU residency. All 2,331 named samples were
+  in the vsync advance path. The clock dispatcher, VIC-II, drive CPU, and
+  coordinator were the four largest sampled leaf costs. The previous cold
+  coordinator advanced ordinary drives on every host tick. Stock VICE advances drives
+  through IEC and VSYNC catch-up points. The existing managed catch-up policy
+  handles restored schedules.
+  [True-drive profile](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/worker-residency/true-drive-worker-profile-summary.json)
+  · [VICE IEC synchronization](native/vice/vice/src/iecbus/iecbus.c#L221)
+  · [VICE drive VSYNC](native/vice/vice/src/drive/drive.c#L1025)
+- The C64 true-drive rig now uses that schedule from cold reset. The 1541
+  remains at clock zero until the first IEC request, then catches up by
+  complete drive instructions. The drive CPU also retires implied instructions
+  on their final fetch cycle, as VICE does. Both PAL profiles matched the
+  observed native clocks, targets and fractional carry at the first three
+  IEC requests and first two VSYNCs. The earliest cold PC observation remains
+  different before the first catch-up. The host integration run passed
+  108/108, and the focused native and managed regression run passed 10/10.
+  The pending criterion is `FR-DRVTRUE-001/ac-c64-cold-1541-iec-vsync`,
+  linked to `TEST-DRVTRUE-002`.
+  [Native comparison](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/cold-1541-clock/comparison.json)
+  · [Bindings and raw pacing evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/cold-1541-clock/binding-and-pacing.json)
+- The unchanged Linux pacing group passed two of six cases. The four
+  failures measured 140.8% at warp, 118.5% with the 150% audio limiter,
+  112.0% at warp with audio, and 120.1% with the 251% audio limiter.
+  [Pacing results](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/cold-1541-clock/pacing-result.json)
+- The 251% case alone measured 119.2% in a diagnostic run with 85.2% pump
+  thread CPU residency. All 3,153 named worker samples were taken inside
+  the vsync advance path. The largest leaf counts were PHI2 dispatch
+  (649), VIC-II tick (545), VIC-II phase 2 (257), and SID resampling (250).
+  Inspect those emulation paths with VICE as the ordering reference. The
+  profile did not change the test threshold or establish a pacing pass.
+  [Worker profile](TestResults/phase-e-ready-pacing-20261215T220715/worker-profile-summary.json)
+  · [Scheduler samples](TestResults/phase-e-ready-pacing-20261215T220715/worker-schedstat.json)
+- The direct BA dispatch trial passed its mock and all five binding cases.
+  Both PAL profiles reached the same terminal CPU state after 9,828,000
+  measured cycles in each comparison. The initial CPU-time gain did not
+  reproduce. On the same logical CPU, the candidate was 8.9% slower on
+  C64 and 2.28% faster on C64C. Restored the prior dispatcher byte for byte.
+  The candidate pacing run passed four of six, with the 150% and 251% audio
+  cases still below their floors at 127.6% and 120.7%. This was a trial on
+  the discarded candidate. The retained build's most recent pacing result
+  remains two of six. The next source comparison is the VIC-II drawing loop,
+  including piped graphics mode edges and collision timing in both PAL models.
+  [Clock arbitration evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/clock-arbitration/result.json)
+- The VIC-II drawing audit found a separate parity defect in Extended Color
+  Mode. Pinned VICE carries the selected `$D021` through `$D024` code to the
+  palette stage. ViceSharp had resolved the live register in the graphics
+  stage. The correction preserves the MOS6569's prior first-pixel lookup
+  and the MOS8565 grey dot when the selected register is written. The
+  independent mock passed before implementation, all eight baseline
+  bindings exposed the early lookup, and the corrected build passed
+  all eight bindings, the mock, and ten native draw continuation cases.
+  `FR-VIC-002` and `TEST-VIC-001` carry the pending
+  `ac-ecm-background-color-lookup` criterion.
+  [Pinned drawing source](native/vice/vice/src/viciisc/vicii-draw-cycle.c#L216)
+  · [Mock, baseline and binding evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-ecm-color/result.json)
+- The corrected build's unchanged Linux pacing group passed four of six.
+  The 150% audio case measured 124.1% against a 135% floor, and the 251%
+  audio case measured 143.6% against a 200% floor.
+  [Current managed and native pacing results](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-ecm-color/pacing-comparison.json)
+- The original native dummy-output control ran with zero mixer output
+  channels on this pinned build. GDB showed one SID chip, zero output
+  channels, and all 63 requested SID clocks left over at each of eight
+  warmed scanlines per model at 251%, and on C64 at 150%. The dummy device
+  has no initializer, and `sound_open` populates the mixer output count
+  inside the initializer branch. The replacement native control uses VICE's
+  built-in mono dump backend. GDB observed the actual reSID ring advancing
+  63 positions at consecutive scanlines. Including startup across 24,631,200
+  cycles, native PAL C64 ran at 240.4% and PAL C64C at 240.3% with zero
+  overflow warnings.
+- The managed build used the same Linux worker CPU for direct-frame and
+  instruction-pump diagnostics after 400 warmup frames. Over the next
+  500 frames, C64 measured 166.8% direct and 158.9% through the pump.
+  C64C measured 148.0% direct and 147.1% through the pump. All four runs
+  spent at least 92.6% of wall time on CPU. The shared core's throughput
+  is below the pacing floor even with the host regulator out of the path.
+  Keep the managed pacing criteria and audio behavior in place.
+  [CPU and native mixer evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/native-audio-control/result.json)
+- For the 8565 palette path, the retained local change resolves the previous
+  symbols into the line and copies the next eight symbols together. The
+  6569 keeps its original delayed palette loop. The final local build passed
+  23 focused tests, including both PAL palette contracts, the ECM cases, and
+  ten native draw continuation cases. Matching PAL C64C frame workloads
+  improved by 10.05% and 8.57% per worker CPU second with run order reversed.
+  C64 timings varied with either binary, so the measurements establish a
+  gain only for C64C. The optimization has not run the ordinary pace group.
+  [Model-specific palette trial](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-palette-cost-8565/result.json)
+- The FIR trial now has a matched CPU-time comparison. Pinned x64sc already
+  vectorizes the signed-word sums in reSID `clock_resample`. The managed
+  trial passed six focused cases with AVX2 enabled and six with AVX2 disabled.
+  PAL C64's fixed-work CPU rate improved 29.26% and 8.15%; C64C measured
+  +3.80% and -16.27%. The FIR code remains provisional. The unchanged
+  pacing group passed four of six. It reached 83.9% at the 251% limiter and
+  143.9% at audio warp. This run also began under higher host CPU pressure
+  than the preceding candidate's run, so it does not isolate a FIR cost
+  regression. An initial binding run used an older DLL because the archived
+  input timestamp was older than the output. The subsequent run rebuilt
+  the source and used the current stock SID continuations.
+  [FIR source, paired timings, and test results](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-cpu-cost/result.json)
+- The SID FIR parity discrepancy was reproduced on both PAL models. At 44.1 kHz
+  host output, managed and pinned VICE use the same 16.16 sample period at
+  100%, 150%, and 251%. VICE rebuilds the live FIR from its effective engine
+  rate, producing 1387 taps and 16 phase tables at 100%, 2079/16 at 150%,
+  and 3477/8 at 251%. ViceSharp keeps 1387/16 at every rate. QBrain now
+  tracks `TR-SID-RESAMPLE-001/ac-live-fir-uses-effective-sample-rate` and
+  `TEST-AUDIO-SPEED-001/ac-live-fir-uses-effective-sample-rate` as pending.
+  At 150% the original managed bindings measured 1387 taps where VICE uses
+  2079. Three pinned VICE debugger captures showed that `sound_flush`
+  finishes the 63-cycle line with the old rate, then resets the ring and
+  sample phase for the next line. Both PAL variants reproduced the 100%
+  to 150% transition. The C64 also reproduced 150% to 251%.
+  [Original geometry discrepancy](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/result.json)
+  · [PAL C64C transition](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/transition-20261215T231930-c64c-150.json)
+- The C64 live SID now applies the VICE effective rate to both sample
+  cadence and FIR geometry. The existing VIC-II draw boundary applies the
+  retune after the current line's last SID tick. Queued PCM stays available,
+  and managed checkpoints restore the active FIR before restoring the
+  ring and phase. QBrain read back the new pending
+  `TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close` criterion and
+  its `TEST-AUDIO-SPEED-001` mapping. The three mock tests passed before
+  product edits. The grouped Linux binding passed all 29 checks, including
+  both PAL variants, both local clock orders, and adjacent SID snapshot
+  and drive VSYNC checks.
+  [Mock and production evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/transition-binding.json)
+  · [QBrain criterion](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/transition-Tr-readback.json)
+- The same candidate failed all six Linux pacing checks. Measured rates
+  were 67.0% limited, 51.4% true-drive limited, 112.0% warp, 32.5% at
+  the 150% audio limiter, 77.8% at the 251% audio limiter, and 63.9% in
+  audio warp. The immutable predecessor also missed the 150% and 251%
+  audio targets and true-drive real time, while passing the other three.
+  Two fixed-work pairs per PAL model each completed 9,828,000 cycles
+  with identical terminal CPU state. The current build's speed per CPU
+  second changed by -0.37% and -10.75% on C64 and +18.36% and -8.33%
+  on C64C. These measurements do not establish a repeatable cost change
+  across both models.
+  [Pacing report](TestResults/phase-e-ready-pacing-20261215T233900/result.json)
+  · [Predecessor control](TestResults/phase-e-ready-pacing-20261215T234145/result.json)
+  · [Matched CPU work](TestResults/phase-e-sid-fir-rate-cost-20261215T234554.json)
+- Pinned VICE keeps reSID at the selected 150% engine rate when warp
+  starts. Both PAL variants retained period 2,196,232, 2,079 taps, 16
+  phase tables, and a running ring index across the first eight closes.
+  The managed host previously forced the SID to 200% in warp. QBrain
+  tracks pending `TR-AUDIO-WARP-001/ac-c64-warp-keeps-selected-sid-rate`
+  and its test mapping. The C64 SID now keeps the selected 150% through
+  warp entry and exit. The mock passed before the host edit, then all
+  six grouped Linux checks passed. The production tests verify sample
+  history and the independent playback and recorder destinations on
+  both PAL SID models.
+  [PAL C64 warp entry](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/warp-entry-20261215T234230-c64-150-result.json)
+  · [PAL C64C warp entry](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/warp-entry-20261215T234231-c64c-150-result.json)
+  · [QBrain warp criterion](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/warp-cadence-Tr-readback.json)
+  · [Warp cadence binding](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/warp-cadence-binding.json)
+- Pinned VICE discards queued PCM at the sound boundary in warp when there
+  is no recorder. On both PAL models, the managed control kept three
+  pending samples after two warp lines and through playback resume. The
+  new path discards PCM when playback and recording are both inactive,
+  preserving the running SID and resampler state. The one mock case ran
+  before implementation and all 17 Linux boundary, playback, and recording
+  checks passed afterward. QBrain retains the pending criterion
+  `TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm` and test mapping.
+  [Pre-fix PAL C64 observation](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/phase-e-warp-pending-pcm-20261215T235700-c64.json)
+  · [Discard binding](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-fir-geometry/warp-discard-binding.json)
+  · [Post-fix PAL C64C observation](TestResults/phase-e-warp-pending-pcm-20261216T000401-c64c.json)
+- The latest Linux pacing run passed four of six. The 150% audio limiter
+  measured 128.2% against its 135% floor, and 251% fast-forward measured
+  131.0% against its 200% floor. Worker residency for those cases was
+  90.58% and 91.15% in sampled windows spanning their warm-up and
+  measurement. The subsequent 251% worker trace had no FIR convolution
+  samples. The clock dispatcher and VIC-II draw path were the largest
+  sampled costs in both traces. The fixed-work C64 run sustained
+  1.851 million cycles per worker CPU second over 9,828,000 cycles.
+  [Pacing report](TestResults/phase-e-ready-pacing-20261216T000230/result.json)
+  · [Worker residency](TestResults/phase-e-ready-pacing-20261216T000230/case-worker-residency.json)
+  · [251% profile](TestResults/phase-e-ready-pacing-20261216T000425/worker-profile-summary.json)
+  · [150% profile](TestResults/phase-e-ready-pacing-20261216T000530/worker-profile-summary.json)
+  · [Fixed-work C64 run](TestResults/phase-e-frame-or-instruction-20261216T000850-c64-Frame.json)
+- A guarded VIC-II raster-index trial passed three mocks before the edit
+  and 20 grouped checks afterward. Fixed-work comparisons on the same CPU
+  changed throughput by -21.67% and +6.98% on C64 and -6.58% and +7.57%
+  on C64C. I restored the original raster index implementation after
+  finding no repeatable gain. The test still covers both bus phases
+  through the line wrap on five VIC-II models. All 20 grouped checks
+  passed again after the restore.
+  [Raster-index trial](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-raster-index/result.json)
+  · [Restored binding](TestResults/phase-e-vic-raster-index-binding-20261216T001728/result.json)
+- The four successive 251% app-pump windows on the retained SID build
+  measured 127.90%, 109.19%, 112.23%, and 148.43%. The shortfall
+  persisted after the first window. A separate diagnostic with tiered
+  compilation disabled passed one of six pacing cases.
+  [Warmed pacing](TestResults/phase-e-warmed-pacing-20261216T001950-Dummy.json)
+  · [Non-default JIT diagnostic](TestResults/phase-e-ready-pacing-20261216T001740/result.json)
+- A registration-time clock-dispatch trial passed six existing mocks and
+  29 source-order, VIC-II, SID and native drive checks. The two PAL C64 pairs
+  lost 10.24% and 5.41% of throughput per worker CPU second. The C64C pairs
+  lost 7.47% and 6.74%. Each run advanced 9,828,000 cycles and ended in the
+  same CPU state as its comparison. I restored the original dispatcher.
+  [Clock-dispatch trial](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/source-clock-dispatch-entries/result.json)
+- The provisional VIC-II sprite scan compares positions only for sprites
+  that can be pending before or after the pixel-four display latch.
+  All 13 Linux checks passed, including eight stock VICE sprite
+  continuations. The default pacing run passed five of six. The 150%
+  audio check passed and 251% fast-forward reached 165.1% against its
+  200% floor. Both matched-work series reversed direction between
+  pairs even when the Linux frequency counters reported the same
+  3.7 GHz state throughout each measured window. The timings do not
+  isolate a repeatable gain from the sprite change.
+  [Sprite-scan evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sprite-trigger-candidate-cost/result.json)
+  · [Pacing report](TestResults/phase-e-ready-pacing-20261216T003717/result.json)
+- The provisional blank standard-text path passed two independent mocks
+  before the source edit and 22 grouped Linux checks afterward, including
+  both PAL models and pinned VICE draw continuations. Over paired work of
+  9,828,000 cycles, C64 worker CPU throughput changed by +23.31% and
+  +3.85%. C64C changed by -0.93% and +2.19%. The unchanged pacing group
+  passed five of six. The 251% lane reached 138.9% grouped and 162.6%
+  alone, below its 200% floor. A further paired measurement found that
+  direct frame advancement was 3.5% to 6.0% faster than instruction-driven
+  advancement on C64C per worker CPU second. C64 results changed direction
+  between pairs as sibling CPU activity varied. The direct path itself
+  reached the pacing floor in only one of four diagnostic runs.
+  [Blank-text evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-blank-text-cost/result.json)
+  · [Paired frame and pump runs](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-blank-text-cost/frame-and-pump.json)
+- A uniform palette-tail trial preserved the 6569's carried first pixel and
+  the 8565's grey dot. Two mocks passed before the edit. All 20 binding
+  cases passed, including ten stock VICE snapshot continuations. Initial
+  timings reversed as sibling CPU activity varied. With the sibling busy
+  for every window and the reported clock at 3.7 GHz, matched throughput
+  changed by +0.73% and -2.21% on C64 and -0.23% and -1.08% on C64C.
+  Restore the prior `PixelSequencer.cs`, verified by SHA-256, and keep the
+  expanded model coverage. All 20 binding cases passed again after restore.
+  The 251% limiter remains the pacing failure.
+  [Trial and measured work](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-uniform-palette-cost/result.json)
+  · [Restored binding](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/vic-uniform-palette-cost/restored/result.json)
+- The SID now derives debugger envelope fields from the live envelope after a
+  single-cycle clock. Writes, batched clocks, and managed restore preserve
+  the existing capture boundaries. Eight pre-edit checks passed, including
+  the discriminating mocks, and the same eight passed with the change,
+  including both stock VICE SID continuations. In matched CPU measurements,
+  C64 changed by +1.52% and -1.07% and C64C by +7.23% and +2.73%. The
+  unchanged six-case Linux pacing group passed, including the 251% limiter.
+  Keep this candidate for the full Phase E exit gates.
+  [SID source, test, and pacing evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-envelope-projection-cost/result.json)
+- The frozen current opcode run passed 54,213/54,213 with unchanged source and
+  binary hashes. The current full Linux Nuke `Test` run passed 59,858 cases,
+  failed six and skipped zero. The 251% limiter reached 168.5% against its
+  200% floor. Both PAL models allocated 304 bytes in the true-drive step
+  window. Unit 8 and 9 snapshot restores recovered the captured clocks, but
+  the assertion that the drive advances on the next host clock failed. The
+  rollback test recovered the actual saved drive clock 33 while its old
+  fixture expected 37. All five true-drive failures reproduced on both SID
+  builds in one matched test group. Investigate the allocation and reconcile
+  the snapshot and rollback assertions against pinned VICE's IEC and VSYNC
+  schedule before refreshing the cumulative evidence and exit review.
+  [Full gate and grouped failure receipts](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/sid-envelope-projection-cost/ordinary-gate-result.json)
+- The first idle 1541 catch-up at host clock 19,656 accounted for every
+  observed allocation in the original step window. Both PAL rigs recorded
+  zero bytes over the following 20,000 instructions. The allocation check
+  now warms the drive through that boundary and retains its zero-byte and
+  50,000-clock assertions. The clock round-trip checks cover units 8 and 9 on
+  both PAL models, verifying that the idle host tick leaves the drive clock
+  at zero and the following CIA2 read resumes the uninterrupted schedule.
+  Rollback now checks the complete saved and resumed clock schedule against
+  a separately configured rig that never ran the failed transaction. The
+  grouped Linux check passed all 18 cases, including the pinned VSYNC tests.
+  [Allocation timing](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/ordinary-true-drive-regressions/allocation-diagnostic/ViceSharp.TestHarness.native-batch.trx)
+  · [Corrected true-drive group](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/ordinary-true-drive-regressions/corrected-group/result.json)
+- On the corrected build, the fresh opcode run passed 54,213/54,213 and the
+  full Linux run passed 59,865, failed two, and skipped zero. No true-drive
+  failures remained. Audio warp reached 102.4% (150% minimum) and the 251%
+  limiter reached 104.7% (200% minimum). Focused pacing on the same binaries
+  passed all six. The full run executed the non-audio cases first, while the
+  focused run executed the audio cases first. The two timings alone do not
+  establish that case order caused the failures. Source and binaries stayed
+  unchanged across the full gate. Phase E exit remains open.
+  [Full and focused pacing results](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/ordinary-true-drive-regressions/corrected-group/ordinary-gate-result.json)
+- Across 25 retained six-case reports, the 251% limiter passed 0 of 13
+  times with the non-audio tests first and 5 of 12 with the audio tests
+  first. That difference appears in both Nuke launch modes. The reports mix
+  build and host conditions, so run both orders on the same build before
+  attributing the failures to test order. Keep the exit thresholds fixed.
+  [Raw report identities and outcomes](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/ordinary-true-drive-regressions/corrected-group/pacing-order-history.json)
+- The cumulative native snapshot gate through VSF Task 3 passed 298 cases
+  across 71 TRX files with zero failures and skips. The only roster change
+  expands the two true-drive restore cases into all four combinations of
+  PAL model and drive unit, plus a clock-schedule negative control. The
+  source, compiled binaries, runner and pinned native inputs retained their
+  hashes throughout the gate. The remaining ordinary exit failures are the
+  two pacing cases above.
+  [Cumulative result](</mnt/dev/local/state/vice-sharp/phase-e-cumulative-20261216T020715/result.json>)
+  · [Case roster and delta](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/cumulative-roster-20261216T020715.json)
+- The isolated pacing comparison ran all six original checks in each of
+  four fresh processes against one compiled diagnostic assembly. The 251%
+  case missed the 200% floor in both orders. It measured 168.7%, 151.4%,
+  169.9%, and 185.1% in audio-first, core-first, core-first, audio-first
+  order. Corresponding worker CPU occupancy was 94.35%, 91.38%, 97.34%,
+  and 95.77%. All other assertions passed, including audio warp four of
+  four. Even scaling the measured rates to full CPU occupancy leaves all
+  four below the floor. Test order alone cannot explain the failure. The
+  original exit thresholds and ordinary gate results still apply.
+  [Raw comparison and worker counters](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/phase-e-ready-followup-20261215T192700/ordinary-true-drive-regressions/corrected-group/pacing-order-comparison/result.json)
+- The pacing profile led to a separate SID parity defect. Combined saw on
+  MOS6581 could clear accumulator bit 23 after ViceSharp had sampled it for
+  the pulse comparison. Pinned reSID compares the committed phase. The
+  source-derived mock rejected the stale pulse. The unchanged chip failed
+  both MOS6581 combined cases with `$FFF` instead of `$000`. The corrected
+  chip passed nine focused cases, including both stock PAL SID snapshot
+  continuations. `FR-SID-003/ac-combined-saw-pulse-writeback`, the matching
+  TEST criterion, and the corrected comparator text in `FR-SID-002/ac-03`
+  have verified QBrain readbacks and remain pending acceptance. The previous
+  ordinary and cumulative reports cover the pre-correction binary.
+  [Source, mock, baseline and binding evidence](docs/receipts/phase-e-resume/20261212T174819/phase-e-current-exit-map/sid-combined-pulse-20261216T030115/result.json)
+- SID waveform output now resolves the model's DAC tables and zero level
+  once per clock. The same five pre-edit and post-edit cases verify the
+  three signed voice outputs and the stock PAL snapshot continuations.
+  At matched work and 3.7 GHz, C64 throughput changed by +4.32% and -2.60%
+  across two pairs. C64C improved by 8.68% and 9.31%. Focused pacing then
+  measured 195.3% at the 251% limiter, below the unchanged 200% floor.
+  [Fixed-work results](TestResults/phase-e-sid-voice-output-model-cost-20261216T032739.json)
+- Both PAL VIC-II models now skip collision bookkeeping on draws with
+  neither fresh collisions nor a pending clear. Sprite, border, and color
+  drawing still run. The same 22 focused cases passed before and after,
+  including the stock checkpoint continuations and the quiet-clear controls.
+  All six unchanged pacing cases passed on the combined candidate. The
+  frozen opcode and full ordinary reruns started at `20261216T034301`.
+  [Focused collision result](TestResults/phase-e-vic-quiet-collision-20261216T033919/result.json)
+  · [Focused pacing result](TestResults/phase-e-ready-pacing-20261216T034100/result.json)
+  · [Ordinary gate output](</mnt/dev/local/state/vice-sharp/phase-e-ordinary-20261216T034301/stdout.log>)
+
+### 2026-12-16 Worktree cleanup
+
+The root `develop` checkout and active `codex/phase-e-c64` worktree are the
+only remaining checkouts. Four clean integrated checkouts were retired after
+verifying branch ancestry and preserving deployment output. The detached
+Phase E unit-path worktree was retired after the independent file comparison
+found its changes retained or superseded in the active candidate. Its source
+patch applies to the original base. The archive preserves the untracked
+files, raw test output, and all 16 pinned unit assemblies and symbol files.
+[Integrated checkout cleanup](</mnt/dev/local/state/vice-sharp/worktree-cleanup-20261216T032449/result.json>)
+· [Detached worktree retirement](</mnt/dev/local/state/vice-sharp/phase-e-unit-path-worktree-preservation-20261216T034008/retirement.json>)
+
+The Retro IDE checkout was archived and removed. Local branch
+`retro-ide-guest-isolation` retains `30ff4c10`. Its `Faulted` session stays
+registered and can be reset, while `develop` detaches the damaged session
+and rejects requests using its old handle. The lifecycle conflict remains
+open. GitHub retains `main`, `develop`, and the intentional benchmark anchor.
+[Retro IDE archive](</mnt/dev/local/state/vice-sharp/retro-ide-guest-checkout-20261216T033725/result.json>)
+· [Superseded branch archives](</mnt/dev/local/state/vice-sharp/superseded-branches-20261216T033116/result.json>)
+· [Closed PR 8 archive](</mnt/dev/local/state/vice-sharp/pr7-branch-cleanup-20261216T033459/result.json>)
+
+Preserve the historical chronology findings and the approved prospective recovery.
+Phase E exit remains open. After Phase E acceptance, complete the requested
+DRY audit before starting Phase F.
+
+## 2026-12-12 Phase E handoff
+
+At this checkpoint, Phase E and VSF Gate 0 were awaiting acceptance. The Codex
+goal was marked `blocked`. The candidate was `.worktrees/phase-e-c64` on
+`codex/phase-e-c64`.
+Its HEAD is `34a630e1693b5fe3b3c79b689098d4bf77c9fa92`, with substantial
+tracked and untracked candidate changes. Preserve that worktree and the
+separate pending changes in the root `develop` checkout at `63711e69`.
+The pinned VICE revision is `cc67418cba58e71d8e70fd353e9de47199ad2075`.
+[Phase E CPU plan](.worktrees/phase-e-c64/docs/plans/PLAN-PHASE-E-CPU-CYCLES.md) ·
+[VSF plan](.worktrees/phase-e-c64/docs/plans/PLAN-VSFLOCKSTEP-001.md) ·
+[Phase E exit criteria](.worktrees/phase-e-c64/docs/receipts/handoff/HANDOFF.lockstep-plan.md#phase-e-c64-half-cycle-lockstep-against-the-immutable-oracle)
+
+### Verified checkpoints
+
+- The latest retained verdict is R2 from November 28. Phase E was
+  **DISAGREE**, with 74.00% accuracy, 98.04% completeness, 37 PASS, 13 FAIL,
+  and 1 UNKNOWN. VSF Gate 0 was independently **DISAGREE**, with 66.67%
+  accuracy, 100.00% completeness, 6 PASS, 3 FAIL, and 0 UNKNOWN. The
+  receipt names each finding and the reviewer session and turn.
+  [R2 verdict](.worktrees/phase-e-c64/docs/receipts/hv/20261128T143655-vice-sharp-phase-e-exit-r2.verdict-summary.md)
+- R2 credited 256 opcode FR/TEST pairs, 1,352 leaves, and the corrected
+  54,213-case opcode cohort. It also credited the later 100,000-clock READY
+  comparisons on both PAL VIC-II variants. The earlier lockstep runs
+  predated the complete opcode cohort and remain a review finding.
+  [Opcode and reset verification](.worktrees/phase-e-c64/docs/plans/PLAN-PHASE-E-CPU-CYCLES.md#per-opcode-verification)
+- The prepared R3 bundle records an earlier candidate with 59,987 ordinary
+  cases. After it was staged, the November 28 analyzer-related changes
+  compiled with zero warnings or errors in the focused run, and
+  `NativeRestoreRegressionTest` passed 50,015 cases with zero failures or
+  skips. Full applicable gate results at the final candidate are still
+  needed.
+  [R3 bundle receipt](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-review-r3-current-evidence.verified.json>) ·
+  [Focused run log](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-analyzer-group-r1.log>) ·
+  [Focused TRX](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-analyzer-group-r1/ViceSharp.TestHarness.trx>)
+
+### Resume here
+
+1. Reconcile the R2 findings against the actual candidate and the prepared
+   R3 evidence. Establish dated pre-edit mock-to-binding evidence for the
+   remaining CPU/chip and VSF cohorts where it exists. Keep the historical
+   opcode and VSF Gate 0 sequence findings explicit and obtain an operator
+   disposition if the required approval sequence cannot be established.
+   Verify that the packed replay covers the full-field reset contract and
+   reconcile the authoritative VSF criteria and current GitHub wiki export.
+   [R3 finding index](</mnt/dev/local/state/vice-sharp/phase-e-batch-compile-20261127T2218/phase-e-review-r3-finding-index.json>)
+2. Confirm the complete opcode FR/AC inventory and a 100% passing opcode
+   TDD cohort for the current candidate before any further lockstep runs.
+   Resolve product failures from pinned VICE source and add a regression
+   AC and test to the responsible requirement. Test related fixes as a
+   group. Run the applicable Phase E exit gates once at the final candidate
+   and retain the TRX and raw oracle evidence.
+3. Validate emulator-core changes on Linux. Validate desktop changes on
+   both hosts with host-appropriate integration selection. Use SSH for
+   LEGION2, stage Linux-built Windows binaries there for execution, and
+   keep large Windows outputs on C: or E:.
+4. Submit the current evidence for independent review under the active
+   operator profile. Keep Phase E, Gate 0, and the affected tasks open
+   until the applicable verdicts meet the 98/98 threshold. After Phase E
+   acceptance, perform the DRY audit and remediation before Phase F.
+
+The November 29 cleanup removed 2,486 verified loose copies and retained
+1,133 gzip objects. All 198 indexed next-review inputs under `TestResults`
+remained in place with matching sizes and timestamps.
+[Cleanup receipt](</mnt/dev/local/state/vice-sharp/test-results-gzip-20261129T100050/loose-copy-cleanup.json>) ·
+[Archive index](</mnt/dev/local/state/vice-sharp/test-results-gzip-20261129T100050/files.jsonl>)
+
+## 2026-10-21T11:22 Phase D handoff pointer
 
 The [forward handoff](docs/receipts/handoff/HANDOFF.lockstep-plan.v3.md) records Phase D acceptance at `c6b71cb8` and the remaining Phase E work. `HANDOFF.lockstep-plan.v2.md` is retired and kept as the chronological record. Every entry below this one is historical.
 

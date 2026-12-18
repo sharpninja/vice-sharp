@@ -10,6 +10,8 @@ namespace ViceSharp.TestHarness.AdhocHelper;
 /// authoring helper. The view-model wraps <see cref="ViceSharp.Architectures.Adhoc.AdhocMachineYamlLoader"/>
 /// so it can be exercised without spinning up the Avalonia view.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Validate the headless machine-YAML authoring view model: empty-document diagnostics, a Tiny machine summary and unsupported schemaVersion rejection. Current effective exact-ID and semantic searches did not establish a specific owner; historical shorthand is not promoted into a canonical record. Scope: The historical FR-ARCH-ADHOC/TR-ARCH-ADHOC-HELPER-VM labels are not matching IDs in the current effective projection. Do not replace this authoring feature with an unrelated configuration or build-tool AC. Retain explicit current-association-unresolved disposition after exact and semantic searches. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class AdhocHelperViewModelTests
 {
     private const string ValidMinimalYaml = """
@@ -37,6 +39,8 @@ public sealed class AdhocHelperViewModelTests
     /// required-field path or the empty-yaml-document message) so the user
     /// knows what to fix.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Validate the headless machine-YAML authoring view model: empty-document diagnostics, a Tiny machine summary and unsupported schemaVersion rejection. Current effective exact-ID and semantic searches did not establish a specific owner; historical shorthand is not promoted into a canonical record. Scope: The historical FR-ARCH-ADHOC/TR-ARCH-ADHOC-HELPER-VM labels are not matching IDs in the current effective projection. Do not replace this authoring feature with an unrelated configuration or build-tool AC. Retain explicit current-association-unresolved disposition after exact and semantic searches. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Validate_EmptyYaml_ReportsRequiredFieldOrEmptyDocument()
     {
@@ -49,9 +53,9 @@ public sealed class AdhocHelperViewModelTests
 
         vm.ValidationMessage.Should().NotBeNullOrWhiteSpace();
         var message = vm.ValidationMessage!.ToLowerInvariant();
-        var validPrefix = message.StartsWith("required field")
-                       || message.StartsWith("yaml document")
-                       || message.StartsWith("yaml parse");
+        var validPrefix = message.StartsWith("required field", global::System.StringComparison.CurrentCulture)
+                       || message.StartsWith("yaml document", global::System.StringComparison.CurrentCulture)
+                       || message.StartsWith("yaml parse", global::System.StringComparison.CurrentCulture);
         validPrefix.Should().BeTrue(
             "empty yaml should report a required-field error or an empty-document error, but was: " + vm.ValidationMessage);
     }
@@ -64,6 +68,7 @@ public sealed class AdhocHelperViewModelTests
     /// declared machine name, chip count, and region count so the user can
     /// confirm the loader interpreted the document correctly.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Validate the headless machine-YAML authoring view model: empty-document diagnostics, a Tiny machine summary and unsupported schemaVersion rejection. Current effective exact-ID and semantic searches did not establish a specific owner; historical shorthand is not promoted into a canonical record. Scope: The historical FR-ARCH-ADHOC/TR-ARCH-ADHOC-HELPER-VM labels are not matching IDs in the current effective projection. Do not replace this authoring feature with an unrelated configuration or build-tool AC. Retain explicit current-association-unresolved disposition after exact and semantic searches. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Validate_ValidYaml_ReportsOkWithSummary()
     {
@@ -88,6 +93,7 @@ public sealed class AdhocHelperViewModelTests
     /// Acceptance: Validation message echoes the loader's "is not supported"
     /// language so the user can downgrade the document or upgrade the loader.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Validate the headless machine-YAML authoring view model: empty-document diagnostics, a Tiny machine summary and unsupported schemaVersion rejection. Current effective exact-ID and semantic searches did not establish a specific owner; historical shorthand is not promoted into a canonical record. Scope: The historical FR-ARCH-ADHOC/TR-ARCH-ADHOC-HELPER-VM labels are not matching IDs in the current effective projection. Do not replace this authoring feature with an unrelated configuration or build-tool AC. Retain explicit current-association-unresolved disposition after exact and semantic searches. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Validate_UnsupportedSchemaVersion_ReportsNotSupported()
     {

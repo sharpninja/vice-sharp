@@ -28,7 +28,7 @@ using Xunit;
 public sealed class AvaloniaVideoAspectTests
 {
     /// <summary>
-    /// FR-XVIDEO-002 / TR-MVVM-001 / TEST-AVASPECT-001: canonical C64 profiles
+    /// FR-XVIDEO-002 / TR-MVVM-001: canonical C64 profiles
     /// select their actual standard's PAR and content rows, even when the id does
     /// not spell NTSC. VIC-20 keeps its own canvas policy.
     /// </summary>

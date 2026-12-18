@@ -4,6 +4,7 @@ using Avalonia.RemoteControl.Protocol;
 
 namespace ViceSharp.RemoteControlCli;
 
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 internal sealed class RemoteControlSession : IAsyncDisposable
 {
     private RemoteControlSession(RemoteControlDesktopSession inner, CancellationTokenSource timeout)
@@ -44,6 +45,6 @@ internal sealed class RemoteControlSession : IAsyncDisposable
     {
         Inner.Dispose();
         Timeout.Dispose();
-        await ValueTask.CompletedTask;
+        await (ValueTask.CompletedTask).ConfigureAwait(true);
     }
 }

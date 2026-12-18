@@ -14,61 +14,18 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// is patched), selects the saved original by the current configuration, and rescans the current row
 /// each cycle. FR-VICE-001 AC4, TR-VICE-ORACLE-001 AC3/AC5, TEST-VICE-001 AC4.
 /// </summary>
-public sealed class BusObserverRowsContractTests
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+public sealed partial class BusObserverRowsContractTests
 {
-    private const int Rows = 32;
-    private static readonly BusEvent InitOk = new("init", "0");
-    private static readonly BusEvent Layout = new("layout", "32");
-    private static readonly BusEvent InitPatch = new("repatch", (Rows * 514) + ",1");
-
-    /// <summary>The single-row fixtures hold under the 32-row layout with the layout event and the larger patch count.</summary>
-    private static BusEvent[] Adapt(BusEvent[] single) =>
-        single.SelectMany(e => e == new BusEvent("repatch", "514,1") ? new[] { Layout, InitPatch } : [e]).ToArray();
-
-    public static Fixture GetFixture(string name) => name switch
-    {
-        "bank-switch" => new(
-            [new("init"), new("bank", 7), new("read", 0x1234), new("cycle"), new("read", 0x1234), new("cycle")],
-            [InitOk, Layout, InitPatch,
-             new("access", "missing,4660,145,0"), new("repatch", "0,1"), new("cycle", "0"),
-             new("access", "read,4660,145,0"), new("cycle", "0")]),
-        "rewrite-noncurrent-row" => new(
-            [new("init"), new("rewriterow", 3, 0x12), new("bank", 3), new("read", 0x1234), new("cycle"), new("read", 0x1234), new("cycle")],
-            [InitOk, Layout, InitPatch,
-             new("missing", "read,18"), new("repatch", "1,1"), new("cycle", "0"),
-             new("access", "read,4660,145,0"), new("cycle", "0")]),
-        "bank-then-rebuild" => new(
-            [new("init"), new("bank", 5), new("cycle"), new("init"), new("read", 0x0100), new("cycle")],
-            [InitOk, Layout, InitPatch,
-             new("repatch", "0,1"), new("cycle", "0"),
-             InitOk, Layout, InitPatch,
-             new("access", "read,256,165,0"), new("cycle", "0")]),
-        _ => new(BusObserverContractTests.GetFixture(name).Steps, Adapt(BusObserverContractTests.GetFixture(name).Expected))
-    };
-
-    public static readonly string[] FixtureNames =
-    [
-        .. BusObserverContractTests.FixtureNames, "bank-switch", "rewrite-noncurrent-row", "bank-then-rebuild"
-    ];
-
-    internal static void AssertProbe(IBusObserverProbe probe, string name)
-    {
-        var fixture = GetFixture(name);
-        var input = fixture.Steps.ToArray();
-        var actual = probe.Run(input);
-        Assert.NotNull(actual);
-        Assert.Equal(0, actual.ExitCode);
-        Assert.Equal(fixture.Expected, actual.Events);
-        Assert.Equal(fixture.Steps, input);
-    }
 
     [Fact]
     public void Fixture_names_cover_the_single_row_rules_plus_the_row_rules()
     {
         Assert.Equal(17, FixtureNames.Length);
-        Assert.Equal(FixtureNames.Length, FixtureNames.Distinct().Count());
+        Assert.Equal(FixtureNames.Length, FixtureNames.Distinct(global::System.StringComparer.Ordinal).Count());
         foreach (var name in FixtureNames) Assert.NotNull(GetFixture(name));
-        var kinds = FixtureNames.SelectMany(n => GetFixture(n).Expected).Select(e => e.Kind).Distinct().Order().ToArray();
+        var kinds = FixtureNames.SelectMany(n => GetFixture(n).Expected).Select(e => e.Kind).Distinct(global::System.StringComparer.Ordinal).Order(global::System.Collections.Generic.Comparer<string>.Default).ToArray();
         Assert.Equal(["access", "cycle", "foreign", "init", "layout", "missing", "repatch", "translate", "watch"], kinds);
         Assert.DoesNotContain(new BusEvent("repatch", "514,1"), FixtureNames.SelectMany(n => GetFixture(n).Expected));
     }
@@ -140,13 +97,13 @@ public sealed class BusObserverRowsContractTests
         }
 
         // A failed layout self-test must not be reported as success.
-        RejectVariant("init-only", e => e.Select(x => x.Kind == "layout" ? x with { Detail = "0" } : x).ToArray());
+        RejectVariant("init-only", e => e.Select(x => string.Equals(x.Kind, "layout", global::System.StringComparison.Ordinal) ? x with { Detail = "0" } : x).ToArray());
         // Patching only the live row (514 entries) is not the 32-row contract.
-        RejectVariant("init-only", e => e.Select(x => x.Kind == "repatch" ? x with { Detail = "514,1" } : x).ToArray());
+        RejectVariant("init-only", e => e.Select(x => string.Equals(x.Kind, "repatch", global::System.StringComparison.Ordinal) ? x with { Detail = "514,1" } : x).ToArray());
         // After a banking change the aliased dummy pointers must not yield a plain read.
-        RejectVariant("bank-switch", e => e.Select(x => x.Detail == "missing,4660,145,0" ? x with { Detail = "read,4660,145,0" } : x).ToArray());
+        RejectVariant("bank-switch", e => e.Select(x => string.Equals(x.Detail, "missing,4660,145,0", global::System.StringComparison.Ordinal) ? x with { Detail = "read,4660,145,0" } : x).ToArray());
         // A row rewritten while not current must surface as missing once it is current.
-        RejectVariant("rewrite-noncurrent-row", e => e.Where(x => x.Kind != "missing").ToArray());
+        RejectVariant("rewrite-noncurrent-row", e => e.Where(x => !string.Equals(x.Kind, "missing", global::System.StringComparison.Ordinal)).ToArray());
         // A banking change to a patched row is not foreign.
         RejectVariant("bank-switch", e => [.. e.Take(3), new("foreign", "read"), .. e.Skip(3)]);
     }

@@ -11,6 +11,9 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// manifest on this host (PLAN-NATIVERESTORE-001 D5). TR-VSFLOCKSTEP-RESUME-001 AC1, AC2; TEST-VSFLOCKSTEP-001;
 /// TEST-VICE-001 AC1, AC2. Absence is an assertion failure; a blocked xvic fixture fails with the BLOCKED prefix.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
+/// <remarks>2026-12-13, MEMORY-BESTPRACTICE-100 section 4: retain the existing documented requirement context, all assertion bodies and case inputs under separate integration compilation. No new requirement or acceptance claim.</remarks>
+[global::Xunit.Trait("Category", "Integration")]
 [Trait("Category", "VsfSlice1Real")]
 public sealed class NativeViceSnapshotPrerequisiteTests
 {
@@ -49,7 +52,7 @@ public sealed class NativeViceSnapshotPrerequisiteTests
             var manifest = File.Exists(VsfSlice1RealEvidence.ManifestPath) ? FixtureManifest.LoadOrCreate(VsfSlice1RealEvidence.ManifestPath) : new FixtureManifest();
             foreach (var (model, label) in new[] { ("vic20", "PAL"), ("vic20ntsc", "NTSC") })
             {
-                var entry = manifest.Fixtures.FirstOrDefault(f => f.Machine == "xvic" && f.Model == model);
+                var entry = manifest.Fixtures.FirstOrDefault(f => string.Equals(f.Machine, "xvic", global::System.StringComparison.Ordinal) && string.Equals(f.Model, model, global::System.StringComparison.Ordinal));
                 if (entry is null)
                 {
                     records.Add(new FixtureRecord("(not in the manifest)", "xvic", label, "", 0, XvicFixtureCheckpoint, 0, [], [], "", false));
@@ -103,8 +106,8 @@ public sealed class NativeViceSnapshotPrerequisiteTests
 
     private static void FailIfBlocked(string model)
     {
-        var fixtureId = model == "PAL" ? "xvic-pal-unexpanded" : "xvic-ntsc-unexpanded";
-        var blocker = FixtureBlockers.Load(VsfSlice1RealEvidence.BlockersPath).FirstOrDefault(b => b.FixtureId == fixtureId);
+        var fixtureId = string.Equals(model, "PAL", global::System.StringComparison.Ordinal) ? "xvic-pal-unexpanded" : "xvic-ntsc-unexpanded";
+        var blocker = FixtureBlockers.Load(VsfSlice1RealEvidence.BlockersPath).FirstOrDefault(b => string.Equals(b.FixtureId, fixtureId, global::System.StringComparison.Ordinal));
         if (blocker is not null)
             Assert.Fail(FixtureBlockers.Message(blocker));
     }
@@ -125,28 +128,4 @@ public sealed class NativeViceSnapshotPrerequisiteTests
 
     [Fact]
     public void LegacyNormalizationCapability_IsRequired() => Assert.True(Real.HasLegacyNormalization(), "the external v1.2 to v1.4 MAINCPU normalization must exist and apply to the supplied fixture");
-}
-
-/// <summary>
-/// PLAN-VSFLOCKSTEP-001 Slice 1 real-bound build tests: the builder's inventory receipt proves generated files
-/// stay outside native/vice and the pinned tree hashes unchanged after the build. TEST-VICE-001 AC1, AC2;
-/// TR-VICE-ORACLE-001 AC1, AC2.
-/// </summary>
-[Trait("Category", "VsfSlice1Real")]
-public sealed class ImmutableViceBuildTests
-{
-    private static readonly NativeViceSnapshotPrerequisiteTests.RealPrerequisiteProvider Real = new();
-
-    [Fact]
-    public void BuildInputsOutputsAndGeneratedFiles_StayOutsideNativeVice() => AssertMaterialization(Real.GetMaterialization());
-
-    [Fact]
-    public void PinnedSourceTree_IsIdenticalBeforeAndAfterBuild()
-    {
-        var m = Real.GetMaterialization();
-        AssertMaterialization(m);
-        var inventory = VsfSlice1RealEvidence.LatestReceipt("inventory")!;
-        using var doc = VsfSlice1RealEvidence.ReadJson(inventory);
-        Assert.True(doc.RootElement.GetProperty("OriginalFilesUnchanged").GetBoolean(), "the Inventory stage must report the original files unchanged");
-    }
 }

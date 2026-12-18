@@ -7,14 +7,8 @@ using ViceSharp.Core;
 using Xunit;
 
 /// <summary>
-/// FR/TR: FR-CIA-TOD (BACKFILL-CIA).
-/// Use case: MOS 6526 CIA Time-Of-Day clock at $D008-$D00B (CIA1) /
-/// $DD08-$DD0B (CIA2). Behaviour verified: 50/60Hz cycle-driven tick from
-/// CRA bit 7, HOUR-read latch + TENTHS-read unlatch, AM/PM bit 7 in HOUR,
-/// CRB bit 7 routes writes to ALARM, alarm match ORs bit 2 into ICR.
-/// Note: native VICE shim does not export TOD state in
-/// <c>vice_cia_state</c>, so these tests verify ViceSharp behaviour
-/// against the 6526 spec rather than VICE parity.
+/// 2026-11-26, FR-CIA-002 ac-02/ac-03/ac-04/ac-05/ac-06/ac-07.
+/// Verify MOS6526 TOD read, alarm, power-divider and clock behavior against pinned VICE.
 /// </summary>
 public sealed class CiaTodTests
 {
@@ -48,26 +42,23 @@ public sealed class CiaTodTests
     }
 
     /// <summary>
-    /// FR/TR: FR-CIA-TOD (BACKFILL-CIA).
-    /// Use case: CIA must clock its TOD from the configured 50/60Hz source
-    /// (CRA bit 7). After ticking enough host phi2 cycles to span at least
-    /// one TOD tenths-of-second period at 50Hz, the TENTHS register must
-    /// have advanced from 0.
-    /// Acceptance: With CRA bit 7 = 1 (50Hz), after PAL/50 cycles the
-    /// TENTHS register reads non-zero.
+    /// Use case: Tod Ticks At Configured Rate 50 Hz.
+    /// Acceptance:
+    /// 2026-11-26, FR-CIA-002 ac-02. Five configured power pulses advance one tenth.
     /// </summary>
     [Fact]
     public void Tod_TicksAtConfiguredRate_50Hz()
     {
         var cia = BuildCia();
 
-        // CRA bit 7 = 1 selects 50Hz source.
+        // CRA bit 7 selects the five-pulse divider match.
         cia.Write(0xDC0E, 0x80);
+        cia.Write(0xDC08, 0);
 
-        for (var i = 0; i < Pal50HzCyclesPerTick + 4; i++)
+        for (var i = 0; i < 5 * Pal50HzCyclesPerTick; i++)
             cia.Tick();
 
-        cia.Read(0xDC08).Should().NotBe((byte)0x00, "TOD tenths should have advanced after one 50Hz period");
+        cia.Read(0xDC08).Should().Be(0x01);
     }
 
     /// <summary>
@@ -90,7 +81,7 @@ public sealed class CiaTodTests
         cia.Write(0xDC0F, 0x00);
 
         // Set TOD to 12:34:56.7.
-        cia.Write(0xDC0B, 0x12); // HOUR = 12 (AM)
+        cia.Write(0xDC0B, 0x92); // Live HOUR write toggles the twelve-hour AM/PM bit.
         cia.Write(0xDC0A, 0x34); // MIN = 34
         cia.Write(0xDC09, 0x56); // SEC = 56
         cia.Write(0xDC08, 0x07); // TENTHS = 7
@@ -117,14 +108,13 @@ public sealed class CiaTodTests
     }
 
     /// <summary>
-    /// FR/TR: FR-CIA-TOD (BACKFILL-CIA).
-    /// Use case: Bit 7 of the HOUR register encodes AM/PM (1 = PM); the
-    /// CIA must preserve this bit across writes and reads of HOUR.
-    /// Acceptance: Writing 0x92 (12 PM BCD) reads back 0x92; writing 0x12
-    /// (12 AM BCD) reads back 0x12.
+    /// Use case: Tod Hour Am Pm Bit Toggles On Live Write Of Twelve.
+    /// Acceptance:
+    /// 2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry.
+    /// A live hours write at twelve toggles AM/PM.
     /// </summary>
     [Fact]
-    public void Tod_HourAmPmBit_IsPreservedOnWriteAndRead()
+    public void Tod_HourAmPmBit_TogglesOnLiveWriteOfTwelve()
     {
         var cia = BuildCia();
         cia.Write(0xDC0F, 0x00); // CRB bit 7 = 0 -> write goes to TOD
@@ -133,12 +123,12 @@ public sealed class CiaTodTests
         cia.Write(0xDC0B, 0x92);
         // Reads of MIN/SEC/TENTHS unlatch after TENTHS; read TENTHS to
         // ensure latch is clear before next assertion.
-        cia.Read(0xDC0B).Should().Be(0x92, "12 PM = $92");
+        cia.Read(0xDC0B).Should().Be(0x12);
         cia.Read(0xDC08); // unlatch
 
         // Write 12 AM (BCD 12 with AM/PM bit clear).
         cia.Write(0xDC0B, 0x12);
-        cia.Read(0xDC0B).Should().Be(0x12, "12 AM = $12");
+        cia.Read(0xDC0B).Should().Be(0x92);
         cia.Read(0xDC08); // unlatch
     }
 
@@ -192,16 +182,16 @@ public sealed class CiaTodTests
         // Configure CRA bit 7 = 1 (50Hz).
         cia.Write(0xDC0E, 0x80);
 
-        // CRB.7 = 1 -> writes target alarm. Set alarm = 12:00:00.1.
+        // CRB.7 = 1 -> writes target alarm. Set alarm = 03:00:00.1.
         cia.Write(0xDC0F, 0x80);
-        cia.Write(0xDC0B, 0x12);
+        cia.Write(0xDC0B, 0x03);
         cia.Write(0xDC0A, 0x00);
         cia.Write(0xDC09, 0x00);
         cia.Write(0xDC08, 0x01);
 
-        // CRB.7 = 0 -> writes target TOD. Set TOD = 12:00:00.0.
+        // CRB.7 = 0 -> writes target TOD. Set TOD = 03:00:00.0.
         cia.Write(0xDC0F, 0x00);
-        cia.Write(0xDC0B, 0x12);
+        cia.Write(0xDC0B, 0x03);
         cia.Write(0xDC0A, 0x00);
         cia.Write(0xDC09, 0x00);
         cia.Write(0xDC08, 0x00);
@@ -209,9 +199,8 @@ public sealed class CiaTodTests
         // Enable ICR mask bit 2 (alarm).
         cia.Write(0xDC0D, 0x84);
 
-        // Tick one TOD period at 50Hz -> TOD becomes 12:00:00.1 which
-        // matches the alarm.
-        for (var i = 0; i < Pal50HzCyclesPerTick + 4; i++)
+        // The fifth power pulse advances to the alarm time.
+        for (var i = 0; i < 5 * Pal50HzCyclesPerTick + 4; i++)
             cia.Tick();
 
         irq.IsAsserted.Should().BeTrue("alarm match should assert the IRQ line");
@@ -221,16 +210,13 @@ public sealed class CiaTodTests
     }
 
     /// <summary>
-    /// FR/TR: FR-CIA-TOD (BACKFILL-CIA #45 followup, 12-hour mode).
-    /// Use case: Real 6526 TOD HOUR is 12-hour BCD (01..12) plus AM/PM in
-    /// bit 7. The 11 -> 12 rollover stays within the same half-day and
-    /// must NOT toggle bit 7.
-    /// Acceptance: With TOD = 11:59:59.9 AM (HOUR = 0x11), one ClockTod()
-    /// advances HOUR to 0x12 (12 AM = noon-ish in 6526 convention) with
-    /// bit 7 still clear.
+    /// Use case: Tod Hour Rollover 11 To12 Toggles Pm.
+    /// Acceptance:
+    /// 2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry.
+    /// The 11-to-12 rollover changes AM to PM.
     /// </summary>
     [Fact]
-    public void Tod_HourRollover_11To12_DoesNotTogglePm()
+    public void Tod_HourRollover_11To12_TogglesPm()
     {
         var cia = BuildCia();
         cia.Write(0xDC0F, 0x00); // CRB.7 = 0 -> writes target live TOD
@@ -242,55 +228,53 @@ public sealed class CiaTodTests
 
         cia.ClockTod();
 
-        cia.Read(0xDC0B).Should().Be(0x12, "11 + 1 = 12 within same half-day; AM bit stays clear");
+        cia.Read(0xDC0B).Should().Be(0x92);
         cia.Read(0xDC08); // unlatch
     }
 
     /// <summary>
-    /// FR/TR: FR-CIA-TOD (BACKFILL-CIA #45 followup, 12-hour mode).
-    /// Use case: The 12 -> 1 rollover toggles AM/PM bit 7 on real 6526
-    /// hardware. Starting from 12:59:59.9 AM (HOUR = 0x12), one tenth
-    /// advances HOUR to 1 PM (0x81).
-    /// Acceptance: HOUR reads 0x81 (1 PM = 0x01 with bit 7 set).
+    /// Use case: Tod Hour Rollover 12 Am To1 Am Preserves Am Pm Bit.
+    /// Acceptance:
+    /// 2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry.
+    /// The 12-to-1 rollover preserves AM.
     /// </summary>
     [Fact]
-    public void Tod_HourRollover_12AmTo1Pm_TogglesAmPmBit()
+    public void Tod_HourRollover_12AmTo1Am_PreservesAmPmBit()
     {
         var cia = BuildCia();
         cia.Write(0xDC0F, 0x00);
 
-        cia.Write(0xDC0B, 0x12); // HOUR = 12 AM
+        cia.Write(0xDC0B, 0x92); // Live HOUR becomes 12 AM.
         cia.Write(0xDC0A, 0x59);
         cia.Write(0xDC09, 0x59);
         cia.Write(0xDC08, 0x09);
 
         cia.ClockTod();
 
-        cia.Read(0xDC0B).Should().Be(0x81, "12 AM rolls to 1 PM; bit 7 set, BCD = 0x01");
+        cia.Read(0xDC0B).Should().Be(0x01);
         cia.Read(0xDC08); // unlatch
     }
 
     /// <summary>
-    /// FR/TR: FR-CIA-TOD (BACKFILL-CIA #45 followup, 12-hour mode).
-    /// Use case: The 12 -> 1 rollover toggles AM/PM in the opposite
-    /// direction too. Starting from 12:59:59.9 PM (HOUR = 0x92), one
-    /// tenth advances HOUR to 1 AM (0x01).
-    /// Acceptance: HOUR reads 0x01 (1 AM = 0x01 with bit 7 clear).
+    /// Use case: Tod Hour Rollover 12 Pm To1 Pm Preserves Am Pm Bit.
+    /// Acceptance:
+    /// 2026-11-26, FR-CIA-002 ac-tod-pinned-hours-and-digit-carry.
+    /// The 12-to-1 rollover preserves PM.
     /// </summary>
     [Fact]
-    public void Tod_HourRollover_12PmTo1Am_TogglesAmPmBit()
+    public void Tod_HourRollover_12PmTo1Pm_PreservesAmPmBit()
     {
         var cia = BuildCia();
         cia.Write(0xDC0F, 0x00);
 
-        cia.Write(0xDC0B, 0x92); // HOUR = 12 PM
+        cia.Write(0xDC0B, 0x12); // Live HOUR becomes 12 PM.
         cia.Write(0xDC0A, 0x59);
         cia.Write(0xDC09, 0x59);
         cia.Write(0xDC08, 0x09);
 
         cia.ClockTod();
 
-        cia.Read(0xDC0B).Should().Be(0x01, "12 PM rolls to 1 AM; bit 7 clear, BCD = 0x01");
+        cia.Read(0xDC0B).Should().Be(0x81);
         cia.Read(0xDC08); // unlatch
     }
 

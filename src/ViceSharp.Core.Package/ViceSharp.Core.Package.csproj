@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Packaging shell for the ViceSharp.Core NuGet: one package carrying the
-       five emulation-core assemblies (Abstractions, Chips, RomFetch, Core,
-       Architectures). A dedicated pack project is required because the
+       emulation-core assemblies (Abstractions, Chips, RomFetch, Core,
+       Architectures, and Peripherals.C64). A dedicated pack project is required because the
        package is named after ViceSharp.Core but must also carry
        ViceSharp.Architectures, which sits ABOVE Core in the dependency
        graph (Core referencing Architectures would be a cycle).
@@ -17,10 +17,10 @@
          pack time (-p:PackageId). Setting it here would make NuGet restore
          treat this project's identity as "ViceSharp.Core" and collide with
          the real ViceSharp.Core project (NU: ambiguous project name). -->
-    <Description>ViceSharp emulation core - C# port of VICE (Versatile Commodore Emulator). Contains ViceSharp.Abstractions, ViceSharp.Chips, ViceSharp.RomFetch, ViceSharp.Core and ViceSharp.Architectures.</Description>
+    <Description>ViceSharp emulation core - C# port of VICE (Versatile Commodore Emulator). Contains ViceSharp.Abstractions, ViceSharp.Chips, ViceSharp.RomFetch, ViceSharp.Core, ViceSharp.Architectures and ViceSharp.Peripherals.C64.</Description>
     <PackageLicenseExpression>GPL-2.0-or-later</PackageLicenseExpression>
     <PackageTags>commodore;c64;emulator;vice;6502;sid;vic-ii</PackageTags>
-    <!-- The placeholder assembly must not ship; the five real assemblies are
+    <!-- The placeholder assembly must not ship; the core assemblies are
          added by the pack target. -->
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackViceSharpCoreAssemblies</TargetsForTfmSpecificContentInPackage>
@@ -34,6 +34,7 @@
          dependencies (their assemblies ship inside this package). -->
     <ProjectReference Include="..\ViceSharp.Abstractions\ViceSharp.Abstractions.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ViceSharp.Chips\ViceSharp.Chips.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../ViceSharp.Peripherals.C64/ViceSharp.Peripherals.C64.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ViceSharp.RomFetch\ViceSharp.RomFetch.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ViceSharp.Core\ViceSharp.Core.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\ViceSharp.Architectures\ViceSharp.Architectures.csproj" PrivateAssets="all" />
@@ -59,12 +60,13 @@
        is empty and the package ships without the assemblies. -->
   <Target Name="PackViceSharpCoreAssemblies" DependsOnTargets="ResolveReferences">
     <ItemGroup>
-      <!-- Only the five ViceSharp assemblies (plus their pdbs/xml docs when
+      <!-- Only the bundled ViceSharp assemblies (plus their pdbs/xml docs when
            present); external dependency assemblies stay OUT of lib/ because
            they are declared as package dependencies above. -->
       <_ViceSharpPackFiles Include="@(ReferenceCopyLocalPaths)"
                            Condition="'%(ReferenceCopyLocalPaths.Filename)' == 'ViceSharp.Abstractions'
                                    Or '%(ReferenceCopyLocalPaths.Filename)' == 'ViceSharp.Chips'
+                                   Or '%(ReferenceCopyLocalPaths.Filename)' == 'ViceSharp.Peripherals.C64'
                                    Or '%(ReferenceCopyLocalPaths.Filename)' == 'ViceSharp.RomFetch'
                                    Or '%(ReferenceCopyLocalPaths.Filename)' == 'ViceSharp.Core'
                                    Or '%(ReferenceCopyLocalPaths.Filename)' == 'ViceSharp.Architectures'" />

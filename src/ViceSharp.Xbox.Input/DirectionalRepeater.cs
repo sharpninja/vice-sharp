@@ -23,6 +23,7 @@ namespace ViceSharp.Xbox.Input;
 /// press from none) counts as a fresh press and re-arms the schedule.
 /// </para>
 /// </remarks>
+/// <remarks>2026-12-12: FR-CTX-003/ac-01. Name the zero direction flags explicitly while preserving navigation priority and repeat timing.</remarks>
 public sealed class DirectionalRepeater
 {
     /// <summary>Delay (ms) after the initial press before the first auto-repeat.</summary>
@@ -119,22 +120,22 @@ public sealed class DirectionalRepeater
     {
         GamepadButtonFlags directions = held & DirectionMask;
 
-        if ((directions & GamepadButtonFlags.DPadUp) != 0)
+        if ((directions & GamepadButtonFlags.DPadUp) != GamepadButtonFlags.None)
         {
             return GamepadButtonFlags.DPadUp;
         }
 
-        if ((directions & GamepadButtonFlags.DPadDown) != 0)
+        if ((directions & GamepadButtonFlags.DPadDown) != GamepadButtonFlags.None)
         {
             return GamepadButtonFlags.DPadDown;
         }
 
-        if ((directions & GamepadButtonFlags.DPadLeft) != 0)
+        if ((directions & GamepadButtonFlags.DPadLeft) != GamepadButtonFlags.None)
         {
             return GamepadButtonFlags.DPadLeft;
         }
 
-        if ((directions & GamepadButtonFlags.DPadRight) != 0)
+        if ((directions & GamepadButtonFlags.DPadRight) != GamepadButtonFlags.None)
         {
             return GamepadButtonFlags.DPadRight;
         }
