@@ -566,11 +566,8 @@ internal static class C64ViceSnapshotStateBridge
         sid!.InjectDataBus(devices.SidBusValue, (int)devices.SidBusLifetime);
         onModuleApplied?.Invoke("SID");
 
-        foreach (var drive in drives)
-        {
-            drive.Cpu.Apply();
-            drive.ApplyDevices();
-        }
+        // 2026-12-16, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order. Share the per-drive apply sequence.
+        NativeIecDriveRestore.ApplyPreparedDrives(drives);
         onModuleApplied?.Invoke("DRIVE");
         if (state.FsDrive is { } savedFilename)
             memory.SerialDrive!.RestoreFilename(savedFilename);

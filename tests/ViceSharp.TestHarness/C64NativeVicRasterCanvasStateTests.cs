@@ -125,8 +125,8 @@ public sealed class C64NativeVicRasterCanvasStateTests
     /// <param name="profile">The PAL C64 machine profile.</param>
     /// <param name="fixtureSha256">SHA-256 of the original stock VSF, before any input adapter.</param>
     [Theory]
-    [InlineData("c64", "8E2F7AB5AF8C65393376FE80F723087525A75045E674F2CE22A0D17E046480BE")]
-    [InlineData("c64c", "833EAAFFD29ADD89F32EC60955B309C1122BBD0BAD336680BBBB8A2478311077")]
+    [InlineData("c64", C64NativeVicStockFrameFixture.C64FrameSha256)]
+    [InlineData("c64c", C64NativeVicStockFrameFixture.C64CFrameSha256)]
     [Trait("Category", "Integration")]
     [Trait("Host", "Linux")]
     public async Task Native_public_restore_publishes_stock_raster_canvas_and_rolls_back(string profile,
@@ -174,14 +174,14 @@ public sealed class C64NativeVicRasterCanvasStateTests
     private static async Task<byte[]> ReadStockWrapAsync(string profile, string fixtureSha256,
         CancellationToken cancellation)
     {
-        string directory = Environment.GetEnvironmentVariable("VICESHARP_C64_VIC_DRAW_VSF_DIR") ??
+        string directory = Environment.GetEnvironmentVariable(C64NativeVicStockFrameFixture.DirectoryVariable) ??
             throw new InvalidOperationException("Supply the pinned stock VIC-II draw checkpoint directory.");
-        byte[] receipt = await File.ReadAllBytesAsync(Path.Combine(directory, "receipt.json"), cancellation)
+        byte[] receipt = await C64NativeVicStockFrameFixture.ReadDrawReceiptAsync(directory, cancellation)
             .ConfigureAwait(true);
-        Assert.Equal("3A2B5EECBCA56BE34BAF5EFF81FB8E4D41BBDFA97FB912C67A860640A23BEE2F",
+        Assert.Equal(C64NativeVicStockFrameFixture.DrawReceiptSha256,
             Convert.ToHexString(SHA256.HashData(receipt)));
-        byte[] fixture = await File.ReadAllBytesAsync(Path.Combine(directory, $"{profile}-frame", "step-24.vsf"),
-            cancellation).ConfigureAwait(true);
+        byte[] fixture = await C64NativeVicStockFrameFixture.ReadFrameWrapAsync(directory, profile, cancellation)
+            .ConfigureAwait(true);
         Assert.Equal(fixtureSha256, Convert.ToHexString(SHA256.HashData(fixture)));
         return fixture;
     }

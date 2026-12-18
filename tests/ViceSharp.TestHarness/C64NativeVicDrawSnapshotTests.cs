@@ -69,7 +69,6 @@ public sealed class C64NativeVicDrawSnapshotTests
             (vic.YScroll, vic.Peek(0xd011) & 7, vic.CaptureReg11Delay().Delay, vic.IsBadLine);
     }
 
-    private const string ReceiptHash = "3A2B5EECBCA56BE34BAF5EFF81FB8E4D41BBDFA97FB912C67A860640A23BEE2F";
     private const string Pin = "cc67418cba58e71d8e70fd353e9de47199ad2075";
 
     private sealed record Frame(long Clock, ushort Pc, ushort Line, byte Cycle, bool FrameStart, bool Vertical,
@@ -186,10 +185,10 @@ public sealed class C64NativeVicDrawSnapshotTests
     private static async Task<(Frame[] Expected, byte[] Source, byte[][] Resumed)> LoadStockAsync(string model, string window)
     {
         var cancellation = TestContext.Current.CancellationToken;
-        string? directory = Environment.GetEnvironmentVariable("VICESHARP_C64_VIC_DRAW_VSF_DIR");
+        string? directory = Environment.GetEnvironmentVariable(C64NativeVicStockFrameFixture.DirectoryVariable);
         Assert.False(string.IsNullOrWhiteSpace(directory), "Supply the stock VIC-II draw checkpoint directory.");
-        var bytes = await (File.ReadAllBytesAsync(Path.Combine(directory, "receipt.json"), cancellation)).ConfigureAwait(true);
-        Assert.Equal(ReceiptHash, Convert.ToHexString(SHA256.HashData(bytes)));
+        var bytes = await C64NativeVicStockFrameFixture.ReadDrawReceiptAsync(directory, cancellation).ConfigureAwait(true);
+        Assert.Equal(C64NativeVicStockFrameFixture.DrawReceiptSha256, Convert.ToHexString(SHA256.HashData(bytes)));
         using var receipt = JsonDocument.Parse(bytes);
         Assert.Equal(Pin, receipt.RootElement.GetProperty("pin").GetString());
         var item = Assert.Single(receipt.RootElement.GetProperty("cases").EnumerateArray(),

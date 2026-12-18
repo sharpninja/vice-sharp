@@ -93,14 +93,14 @@ public sealed class C64NativeVicCompatibleMinorStateTests
     [Trait("Host", "Linux")]
     public async Task Public_restore_preserves_complete_compatible_minor_state(string profile, byte minor)
     {
-        string? root = Environment.GetEnvironmentVariable("VICESHARP_C64_VIC_DRAW_VSF_DIR");
+        string? root = Environment.GetEnvironmentVariable(C64NativeVicStockFrameFixture.DirectoryVariable);
         Assert.False(string.IsNullOrWhiteSpace(root), "Supply the retained stock PAL draw fixtures.");
         var cancellation = TestContext.Current.CancellationToken;
-        string path = Path.Combine(root, $"{profile}-frame", "step-24.vsf");
-        byte[] original = await File.ReadAllBytesAsync(path, cancellation).ConfigureAwait(true);
+        byte[] original = await C64NativeVicStockFrameFixture.ReadFrameWrapAsync(root, profile, cancellation)
+            .ConfigureAwait(true);
         string hash = string.Equals(profile, "c64", StringComparison.Ordinal)
-            ? "8E2F7AB5AF8C65393376FE80F723087525A75045E674F2CE22A0D17E046480BE"
-            : "833EAAFFD29ADD89F32EC60955B309C1122BBD0BAD336680BBBB8A2478311077";
+            ? C64NativeVicStockFrameFixture.C64FrameSha256
+            : C64NativeVicStockFrameFixture.C64CFrameSha256;
         Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(original)), StringComparer.Ordinal);
         var rules = new ViceSnapshotManifest(ViceMachineKind.C64Sc, []);
         var envelope = new ViceVsfEnvelopeValidator().Validate(original, ViceMachineKind.C64Sc, rules);

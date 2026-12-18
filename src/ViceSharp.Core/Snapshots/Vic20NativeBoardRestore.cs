@@ -305,20 +305,8 @@ internal static class Vic20NativeBoardRestore
                 restoreDrive();
             restoreClock();
         };
-        return CreateSynchronizedRollback(rig, restoreIec, restoreDevices);
-    }
-
-    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001/ac-02/ac-03. Retain synchronization and restore physical line latches after devices.</summary>
-    private static Action CreateSynchronizedRollback(CoordinatorMachine? rig, Action<Action>? restoreIec, Action restoreDevices)
-    {
-        return () =>
-        {
-            using var synchronization = rig?.Coordinator.PausePeripheralSynchronization();
-            if (restoreIec is { } restore)
-                restore(restoreDevices);
-            else
-                restoreDevices();
-        };
+        // 2026-12-16, TR-LOCKSTEP-VSF-001/ac-03. Restore IEC line latches after devices under the shared pause.
+        return () => NativeIecDriveRestore.RestoreWithSynchronizationPaused(rig?.Coordinator, restoreIec, restoreDevices);
     }
 
     /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001/ac-02/ac-03. Apply the prepared VIC-20 board under the existing notification leases.</summary>
@@ -359,11 +347,8 @@ internal static class Vic20NativeBoardRestore
                 clock.AdoptPendingVicNmi(pipeline.NmiClk);
             if (rig is not null)
                 serial.RestoreNativeIecPulls(source.IecPulls);
-            foreach (var drive in drives)
-            {
-                drive.Cpu.Apply();
-                drive.ApplyDevices();
-            }
+            // 2026-12-16, TR-LOCKSTEP-VSF-001/ac-vic20-native-public-ready-restore. Share the per-drive apply sequence.
+            NativeIecDriveRestore.ApplyPreparedDrives(drives);
             serial.Server.RestoreFilename(filename);
             applyTape?.Invoke();
             keyboard.RestoreCheckpoint(keyboardState);

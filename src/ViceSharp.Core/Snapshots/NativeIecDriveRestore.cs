@@ -37,6 +37,38 @@ internal static class NativeIecDriveRestore
         C64Native1541MechanismContinuation State, byte PortB);
 
     /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-02, ac-c64-native-c1541-cpu-install,
+    /// ac-c64-native-c1541-via-install and ac-vic20-native-public-ready-restore.
+    /// Apply each drive's CPU and devices in source order after the host IEC outputs are installed.
+    /// </summary>
+    /// <param name="drives">The bound drives in the order returned by preparation.</param>
+    internal static void ApplyPreparedDrives(PreparedDrive[] drives)
+    {
+        foreach (var drive in drives)
+        {
+            drive.Cpu.Apply();
+            drive.ApplyDevices();
+        }
+    }
+
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-03 and ac-c1541-iec-ownership-rollback.
+    /// Pause peripheral synchronization for device rollback and the subsequent IEC latch restore.
+    /// </summary>
+    /// <param name="coordinator">The optional coordinator that owns peripheral synchronization.</param>
+    /// <param name="restoreIec">The optional captured IEC rollback that wraps device restore.</param>
+    /// <param name="restoreDevices">The board-specific rollback in its existing device order.</param>
+    internal static void RestoreWithSynchronizationPaused(SystemCoordinator? coordinator,
+        Action<Action>? restoreIec, Action restoreDevices)
+    {
+        using var synchronization = coordinator?.PausePeripheralSynchronization();
+        if (restoreIec is { } restore)
+            restore(restoreDevices);
+        else
+            restoreDevices();
+    }
+
+    /// <summary>
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-iec-restore.
     /// Bind each exported unit to the coordinated CPU, VIAs and connected IEC interface before reset.
     /// 2026-11-27, ac-c64-native-c1541-mechanism-install. Bind a stable empty mechanism to the same unit.

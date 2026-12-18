@@ -58,15 +58,10 @@ internal sealed class C64NativeSnapshotRollback
             : [];
     }
 
-    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-reu-rollback. Restore the exact staged clock and apply device checkpoints without new IRQ edges.</summary>
-    internal void Restore()
-    {
-        using var pause = _coordinator?.PausePeripheralSynchronization();
-        if (_restoreIecBus is { } restoreBus)
-            restoreBus(RestoreDevices);
-        else
-            RestoreDevices();
-    }
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-reu-rollback. Restore the exact staged clock and apply device checkpoints without new IRQ edges.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-03. Share the pause and IEC latch restore around the board-specific checkpoints.</summary>
+    internal void Restore() =>
+        NativeIecDriveRestore.RestoreWithSynchronizationPaused(_coordinator, _restoreIecBus, RestoreDevices);
 
     /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-ram-coordinator-rollback. Restore clocks after devices so saved IRQ edges win.
     /// 2026-12-16, ac-c64-native-vic-raster-canvas. Restore the canvas after the chip snapshot.</summary>
