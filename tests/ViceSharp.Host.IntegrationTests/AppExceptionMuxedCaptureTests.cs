@@ -40,18 +40,7 @@ public sealed class AppExceptionMuxedCaptureTests
             return;
         }
 
-        var architecture = MinimalHostArchitectureDescriptor.Instance;
-        var builder = new ArchitectureBuilder();
-        var tap = new CaptureAudioTap();
-        var owner = new EmulatorRuntimeSession("capture", architecture, builder.Build(architecture))
-        {
-            AudioCaptureTap = tap,
-        };
-        var sibling = new EmulatorRuntimeSession("sibling", architecture, builder.Build(architecture))
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
+        var (owner, sibling, tap) = CreateSessions();
         var target = Path.Combine(Path.GetTempPath(), $"vice-muxed-fault-{Guid.NewGuid():N}.mp4");
         var request = new StartCaptureRequest(owner.SessionId, CaptureKind.Video, target, "mp4");
         const string captureId = "video";
@@ -61,27 +50,8 @@ public sealed class AppExceptionMuxedCaptureTests
             ? (Exception)new OperationCanceledException("unrelated accept cancellation", new CancellationToken(true))
             : new IOException("controlled native audio accept failure");
         var cleanupFault = failCancelCallback ? new InvalidOperationException("controlled audio cancellation callback failure") : null;
-        Process? process = null;
-        TcpListener? listener = null;
-        SafeSocketHandle? listenerHandle = null;
-        CancellationTokenRegistration cancellationRegistration = default;
-        var logger = new RecordingLogger(onLog: call =>
-        {
-            if (!ReferenceEquals(call.Exception, fault))
-                return;
-
-            lock (owner.SyncRoot)
-            {
-                var registeredActive = owner.CaptureSessions[captureId].IsActive;
-                var videoActive = owner.IsVideoCaptureActive;
-                var tapAttached = tap.IsRecording;
-                reported.TrySetResult(new MuxedAudioFailureObservation(
-                    registeredActive, videoActive, tapAttached,
-                    RecorderReleased: process is { HasExited: true } && listenerHandle is { IsClosed: true },
-                    HealthySiblingAdvanced: false,
-                    StoppedBeforeReport: !registeredActive && !videoActive && !tapAttached));
-            }
-        });
+        var transport = new CaptureTransport(accept, cleanupFault);
+        var logger = CreateLogger(owner, tap, captureId, fault, transport, reported);
         var reporter = new AppExceptionBoundary(logger);
         var registry = new EmulatorRuntimeRegistry(reporter);
         registry.Add(owner);
@@ -91,26 +61,7 @@ public sealed class AppExceptionMuxedCaptureTests
             includeAudio: true, sampleRate: 44100, channels: 1);
         try
         {
-            recorder.StartForRegistration((audioListener, token) =>
-            {
-                listener = audioListener;
-                listenerHandle = audioListener.Server.SafeHandle;
-                if (cleanupFault is not null)
-                    cancellationRegistration = token.Register(() => throw cleanupFault);
-                return accept.Task;
-            });
-            var ownedProcess = Assert.IsType<Process>(typeof(FfmpegVideoRecorder)
-                .GetField("_ffmpeg", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(recorder));
-            process = Process.GetProcessById(ownedProcess.Id);
-
-            var start = CaptureServiceHost.RegisterFfmpegVideo(owner, request, captureId, recorder, includeAudio: true, reporter);
-            Assert.True(start.Capture?.IsActive);
-            Assert.True(owner.IsVideoCaptureActive);
-            Assert.True(tap.IsRecording);
-            Assert.False(process.HasExited);
-            Assert.True(listenerHandle is { IsClosed: false });
-            owner.RecordVideoFrameIfActive(new byte[64 * 64 * 4], 64, 64);
-            Assert.Equal(1, owner.VideoCaptureFrameCount);
+            StartAndRecordFrame(transport, recorder, owner, tap, request, captureId, reporter);
 
             var siblingStart = sibling.Machine.Clock.TotalCycles;
             accept.SetException(fault);
@@ -134,14 +85,103 @@ public sealed class AppExceptionMuxedCaptureTests
         {
             accept.TrySetCanceled(TestContext.Current.CancellationToken);
             owner.EndVideoCapture();
-            cancellationRegistration.Dispose();
-            listener?.Stop();
-            if (process is { HasExited: false })
+            transport.ReleaseAndDelete(target);
+        }
+    }
+
+    private static (EmulatorRuntimeSession Owner, EmulatorRuntimeSession Sibling, CaptureAudioTap Tap) CreateSessions()
+    {
+        var architecture = MinimalHostArchitectureDescriptor.Instance;
+        var builder = new ArchitectureBuilder();
+        var tap = new CaptureAudioTap();
+        var owner = new EmulatorRuntimeSession("capture", architecture, builder.Build(architecture))
+        {
+            AudioCaptureTap = tap,
+        };
+        var sibling = new EmulatorRuntimeSession("sibling", architecture, builder.Build(architecture))
+        {
+            RunState = EmulatorRunState.Running,
+            LimiterEnabled = false,
+        };
+        return (owner, sibling, tap);
+    }
+
+    private static RecordingLogger CreateLogger(
+        EmulatorRuntimeSession owner, CaptureAudioTap tap, string captureId, Exception fault,
+        CaptureTransport transport, TaskCompletionSource<MuxedAudioFailureObservation> reported)
+    {
+        return new RecordingLogger(onLog: call =>
+        {
+            if (!ReferenceEquals(call.Exception, fault))
+                return;
+
+            lock (owner.SyncRoot)
             {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit(5000);
+                var registeredActive = owner.CaptureSessions[captureId].IsActive;
+                var videoActive = owner.IsVideoCaptureActive;
+                var tapAttached = tap.IsRecording;
+                reported.TrySetResult(new MuxedAudioFailureObservation(
+                    registeredActive, videoActive, tapAttached,
+                    RecorderReleased: transport.IsReleased,
+                    HealthySiblingAdvanced: false,
+                    StoppedBeforeReport: !registeredActive && !videoActive && !tapAttached));
             }
-            process?.Dispose();
+        });
+    }
+
+    private static void StartAndRecordFrame(
+        CaptureTransport transport, FfmpegVideoRecorder recorder, EmulatorRuntimeSession owner,
+        CaptureAudioTap tap, StartCaptureRequest request, string captureId, AppExceptionBoundary reporter)
+    {
+        var process = transport.Start(recorder);
+
+        var start = CaptureServiceHost.RegisterFfmpegVideo(owner, request, captureId, recorder, includeAudio: true, reporter);
+        Assert.True(start.Capture?.IsActive);
+        Assert.True(owner.IsVideoCaptureActive);
+        Assert.True(tap.IsRecording);
+        Assert.False(process.HasExited);
+        Assert.True(transport.ListenerHandle is { IsClosed: false });
+        owner.RecordVideoFrameIfActive(new byte[64 * 64 * 4], 64, 64);
+        Assert.Equal(1, owner.VideoCaptureFrameCount);
+    }
+
+    private sealed class CaptureTransport(
+        TaskCompletionSource<TcpClient> accept, InvalidOperationException? cleanupFault)
+    {
+        private Process? _process;
+        private TcpListener? _listener;
+        private CancellationTokenRegistration _cancellationRegistration;
+
+        public SafeSocketHandle? ListenerHandle { get; private set; }
+
+        public bool IsReleased => _process is { HasExited: true } && ListenerHandle is { IsClosed: true };
+
+        public Process Start(FfmpegVideoRecorder recorder)
+        {
+            recorder.StartForRegistration((audioListener, token) =>
+            {
+                _listener = audioListener;
+                ListenerHandle = audioListener.Server.SafeHandle;
+                if (cleanupFault is not null)
+                    _cancellationRegistration = token.Register(() => throw cleanupFault);
+                return accept.Task;
+            });
+            var ownedProcess = Assert.IsType<Process>(typeof(FfmpegVideoRecorder)
+                .GetField("_ffmpeg", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(recorder));
+            _process = Process.GetProcessById(ownedProcess.Id);
+            return _process;
+        }
+
+        public void ReleaseAndDelete(string target)
+        {
+            _cancellationRegistration.Dispose();
+            _listener?.Stop();
+            if (_process is { HasExited: false })
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(5000);
+            }
+            _process?.Dispose();
             if (File.Exists(target))
                 File.Delete(target);
         }
