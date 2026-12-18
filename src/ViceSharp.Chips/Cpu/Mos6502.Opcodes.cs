@@ -436,34 +436,34 @@ partial class Mos6502
             case 0xF0: BranchRelative((P & 0x02) != 0); break; // BEQ
 
             // Logical AND
-            case 0x29: A &= _bus.Read(Immediate()); UpdateNZ(A); break;
-            case 0x25: A &= _bus.Read(ZeroPage()); UpdateNZ(A); break;
-            case 0x35: A &= _bus.Read(ZeroPageX()); UpdateNZ(A); break;
-            case 0x2D: A &= _bus.Read(Absolute()); UpdateNZ(A); break;
-            case 0x3D: A &= _bus.Read(AbsoluteX()); UpdateNZ(A); break;
-            case 0x39: A &= _bus.Read(AbsoluteY()); UpdateNZ(A); break;
-            case 0x21: A &= _bus.Read(IndirectX()); UpdateNZ(A); break;
-            case 0x31: A &= _bus.Read(IndirectY()); UpdateNZ(A); break;
+            case 0x29: ApplyAccumulatorLogic(opcode, A, _bus.Read(Immediate())); break;
+            case 0x25: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPage())); break;
+            case 0x35: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPageX())); break;
+            case 0x2D: ApplyAccumulatorLogic(opcode, A, _bus.Read(Absolute())); break;
+            case 0x3D: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteX())); break;
+            case 0x39: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteY())); break;
+            case 0x21: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectX())); break;
+            case 0x31: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectY())); break;
 
             // Logical OR
-            case 0x09: A |= _bus.Read(Immediate()); UpdateNZ(A); break;
-            case 0x05: A |= _bus.Read(ZeroPage()); UpdateNZ(A); break;
-            case 0x15: A |= _bus.Read(ZeroPageX()); UpdateNZ(A); break;
-            case 0x0D: A |= _bus.Read(Absolute()); UpdateNZ(A); break;
-            case 0x1D: A |= _bus.Read(AbsoluteX()); UpdateNZ(A); break;
-            case 0x19: A |= _bus.Read(AbsoluteY()); UpdateNZ(A); break;
-            case 0x01: A |= _bus.Read(IndirectX()); UpdateNZ(A); break;
-            case 0x11: A |= _bus.Read(IndirectY()); UpdateNZ(A); break;
+            case 0x09: ApplyAccumulatorLogic(opcode, A, _bus.Read(Immediate())); break;
+            case 0x05: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPage())); break;
+            case 0x15: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPageX())); break;
+            case 0x0D: ApplyAccumulatorLogic(opcode, A, _bus.Read(Absolute())); break;
+            case 0x1D: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteX())); break;
+            case 0x19: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteY())); break;
+            case 0x01: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectX())); break;
+            case 0x11: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectY())); break;
 
             // Logical Exclusive OR
-            case 0x49: A ^= _bus.Read(Immediate()); UpdateNZ(A); break;
-            case 0x45: A ^= _bus.Read(ZeroPage()); UpdateNZ(A); break;
-            case 0x55: A ^= _bus.Read(ZeroPageX()); UpdateNZ(A); break;
-            case 0x4D: A ^= _bus.Read(Absolute()); UpdateNZ(A); break;
-            case 0x5D: A ^= _bus.Read(AbsoluteX()); UpdateNZ(A); break;
-            case 0x59: A ^= _bus.Read(AbsoluteY()); UpdateNZ(A); break;
-            case 0x41: A ^= _bus.Read(IndirectX()); UpdateNZ(A); break;
-            case 0x51: A ^= _bus.Read(IndirectY()); UpdateNZ(A); break;
+            case 0x49: ApplyAccumulatorLogic(opcode, A, _bus.Read(Immediate())); break;
+            case 0x45: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPage())); break;
+            case 0x55: ApplyAccumulatorLogic(opcode, A, _bus.Read(ZeroPageX())); break;
+            case 0x4D: ApplyAccumulatorLogic(opcode, A, _bus.Read(Absolute())); break;
+            case 0x5D: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteX())); break;
+            case 0x59: ApplyAccumulatorLogic(opcode, A, _bus.Read(AbsoluteY())); break;
+            case 0x41: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectX())); break;
+            case 0x51: ApplyAccumulatorLogic(opcode, A, _bus.Read(IndirectY())); break;
 
             // Arithmetic Shift Left
             case 0x0A: A = ASL(A); break;
@@ -819,5 +819,18 @@ partial class Mos6502
         P = (byte)((P & 0x3C) | (binary & 0x80) | (overflow ? 0x40 : 0) |
             ((binary & 0xFF) == 0 ? 2 : 0) | (binary >= 0 ? 1 : 0));
         A = unchecked((byte)result);
+    }
+
+    /// <summary>FR-MOS6510-ISA-001/ac-01. Apply the resolved operand to A and update N and Z.</summary>
+    private void ApplyAccumulatorLogic(byte opcode, byte accumulator, byte value)
+    {
+        A = (opcode >> 5) switch
+        {
+            0 => (byte)(accumulator | value),
+            1 => (byte)(accumulator & value),
+            2 => (byte)(accumulator ^ value),
+            _ => throw new InvalidOperationException("Invalid accumulator logic opcode.")
+        };
+        UpdateNZ(A);
     }
 }

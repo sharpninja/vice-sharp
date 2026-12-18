@@ -191,17 +191,9 @@ public sealed class BasicBus : IBus
     /// </summary>
     public byte ReadInstruction(ushort instructionAddress, ushort address)
     {
-        if (_readInstruction is { } read)
-        {
-            foreach (var device in _devices)
-            {
-                if (!device.HandlesAddress(address))
-                    continue;
-                if (ReferenceEquals(device, _instructionReaderDevice))
-                    return read(instructionAddress, address);
-                break;
-            }
-        }
+        if (_readInstruction is { } read && FindInstructionOwner(address) is { } owner &&
+            ReferenceEquals(owner, _instructionReaderDevice))
+            return read(instructionAddress, address);
         return Read(address);
     }
 
@@ -228,19 +220,22 @@ public sealed class BasicBus : IBus
         {
             for (var address = (int)instructionAddress; address < instructionAddress + 4; address++)
             {
-                IAddressSpace? owner = null;
-                foreach (var device in _devices)
-                {
-                    if (!device.HandlesAddress((ushort)address))
-                        continue;
-                    owner = device;
-                    break;
-                }
-                if (!ReferenceEquals(owner, reader.Device))
+                if (!ReferenceEquals(FindInstructionOwner((ushort)address), reader.Device))
                     return false;
             }
         }
         return reader.CanCapture(instructionAddress);
+    }
+
+    /// <summary>FR-MOS6510-TIMING-001/ac-05. Resolve the first mapped device without performing a bus transfer.</summary>
+    private IAddressSpace? FindInstructionOwner(ushort address)
+    {
+        foreach (var device in _devices)
+        {
+            if (device.HandlesAddress(address))
+                return device;
+        }
+        return null;
     }
 
     /// <summary>

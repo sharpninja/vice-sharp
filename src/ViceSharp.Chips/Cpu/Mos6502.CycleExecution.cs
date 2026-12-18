@@ -159,6 +159,9 @@ partial class Mos6502
         internal enum OperandOperation : byte { Load, LoadAx, LoadStackAx, Compare, Store, Logic, Arithmetic, Modify, BitTest, MaskedStore }
         internal enum OperandRegister : byte { A, X, Y, Ax }
 
+        /// <summary>TR-CYCLE-001/ac-04. Addressing modes used by unmasked stores.</summary>
+        private enum StoreMode : byte { None, ZeroPage, ZeroPageX, ZeroPageY, Absolute, AbsoluteX, AbsoluteY, IndirectX, IndirectY }
+
         private InstructionFetch _fetch = new(cpu.PC);
         private BodyPhase _body;
         private byte _jsrOperandHigh;
@@ -513,6 +516,9 @@ partial class Mos6502
             if (TryCommitFetchedInstruction())
                 return false;
 
+            if (_fetch.Opcode is >= 0x81 and <= 0x9D && BeginOrdinaryStore())
+                return true;
+
             switch (_fetch.Opcode)
             {
                 case 0x00:
@@ -567,27 +573,10 @@ partial class Mos6502
                     _operandValue = Read(_address, BusCycleAccess.Read);
                     _body = BodyPhase.IndirectJumpHigh;
                     return true;
-                case 0x81: return BeginIndirect(OperandOperation.Store, OperandRegister.A, preIndex: true);
-                case 0x83: return BeginIndirect(OperandOperation.Store, OperandRegister.Ax, preIndex: true);
-                case 0x84: return BeginZeroPage(OperandOperation.Store, OperandRegister.Y);
-                case 0x85: return BeginZeroPage(OperandOperation.Store, OperandRegister.A);
-                case 0x86: return BeginZeroPage(OperandOperation.Store, OperandRegister.X);
-                case 0x87: return BeginZeroPage(OperandOperation.Store, OperandRegister.Ax);
-                case 0x8C: return BeginAbsolute(OperandOperation.Store, OperandRegister.Y);
-                case 0x8D: return BeginAbsolute(OperandOperation.Store, OperandRegister.A);
-                case 0x8E: return BeginAbsolute(OperandOperation.Store, OperandRegister.X);
-                case 0x8F: return BeginAbsolute(OperandOperation.Store, OperandRegister.Ax);
-                case 0x91: return BeginIndirect(OperandOperation.Store, OperandRegister.A, preIndex: false);
                 case 0x93: return BeginIndirect(OperandOperation.MaskedStore, OperandRegister.Ax, preIndex: false);
-                case 0x94: return BeginZeroPage(OperandOperation.Store, OperandRegister.Y, cpu.X);
-                case 0x95: return BeginZeroPage(OperandOperation.Store, OperandRegister.A, cpu.X);
-                case 0x96: return BeginZeroPage(OperandOperation.Store, OperandRegister.X, cpu.Y);
-                case 0x97: return BeginZeroPage(OperandOperation.Store, OperandRegister.Ax, cpu.Y);
-                case 0x99: return BeginAbsolute(OperandOperation.Store, OperandRegister.A, cpu.Y);
                 case 0x9B or 0x9C or 0x9E or 0x9F:
                     BeginMaskedAbsolute();
                     return true;
-                case 0x9D: return BeginAbsolute(OperandOperation.Store, OperandRegister.A, cpu.X);
                 case 0xA1: return BeginIndirect(OperandOperation.Load, OperandRegister.A, preIndex: true);
                 case 0xA3: return BeginIndirect(OperandOperation.LoadAx, OperandRegister.X, preIndex: true);
                 case 0xA4: return BeginZeroPage(OperandOperation.Load, OperandRegister.Y);
@@ -1210,6 +1199,48 @@ partial class Mos6502
             return true;
         }
 
+        /// <summary>TR-CYCLE-001/ac-04. Decode the shared addressing and source register for ordinary store dispatch and held reads.</summary>
+        private (StoreMode Mode, OperandRegister Register) DecodeOrdinaryStore() => _fetch.Opcode switch
+        {
+            0x81 => (StoreMode.IndirectX, OperandRegister.A),
+            0x83 => (StoreMode.IndirectX, OperandRegister.Ax),
+            0x84 => (StoreMode.ZeroPage, OperandRegister.Y),
+            0x85 => (StoreMode.ZeroPage, OperandRegister.A),
+            0x86 => (StoreMode.ZeroPage, OperandRegister.X),
+            0x87 => (StoreMode.ZeroPage, OperandRegister.Ax),
+            0x8C => (StoreMode.Absolute, OperandRegister.Y),
+            0x8D => (StoreMode.Absolute, OperandRegister.A),
+            0x8E => (StoreMode.Absolute, OperandRegister.X),
+            0x8F => (StoreMode.Absolute, OperandRegister.Ax),
+            0x91 => (StoreMode.IndirectY, OperandRegister.A),
+            0x94 => (StoreMode.ZeroPageX, OperandRegister.Y),
+            0x95 => (StoreMode.ZeroPageX, OperandRegister.A),
+            0x96 => (StoreMode.ZeroPageY, OperandRegister.X),
+            0x97 => (StoreMode.ZeroPageY, OperandRegister.Ax),
+            0x99 => (StoreMode.AbsoluteY, OperandRegister.A),
+            0x9D => (StoreMode.AbsoluteX, OperandRegister.A),
+            _ => default
+        };
+
+        /// <summary>TR-CYCLE-001/ac-04. Start the decoded store's existing addressing sequence.</summary>
+        private bool BeginOrdinaryStore()
+        {
+            var (mode, register) = DecodeOrdinaryStore();
+            const OperandOperation store = OperandOperation.Store;
+            return mode switch
+            {
+                StoreMode.ZeroPage => BeginZeroPage(store, register),
+                StoreMode.ZeroPageX => BeginZeroPage(store, register, cpu.X),
+                StoreMode.ZeroPageY => BeginZeroPage(store, register, cpu.Y),
+                StoreMode.Absolute => BeginAbsolute(store, register),
+                StoreMode.AbsoluteX => BeginAbsolute(store, register, cpu.X),
+                StoreMode.AbsoluteY => BeginAbsolute(store, register, cpu.Y),
+                StoreMode.IndirectX => BeginIndirect(store, register, preIndex: true),
+                StoreMode.IndirectY => BeginIndirect(store, register, preIndex: false),
+                _ => false
+            };
+        }
+
         /// <summary>
         /// 2026-11-26, FR-MOS6510-OP-STA-INDX-001 ac-pc/ac-bus-hold,
         /// FR-MOS6510-OP-STA-ABSX-001 ac-pc/ac-bus-hold and
@@ -1219,10 +1250,10 @@ partial class Mos6502
         /// </summary>
         private bool PrepareStoreOnHold()
         {
-            var length = _fetch.Opcode switch
+            var length = DecodeOrdinaryStore().Mode switch
             {
-                0x81 or 0x83 or 0x91 or 0x94 or 0x95 or 0x96 or 0x97 => 2,
-                0x99 or 0x9D => 3,
+                StoreMode.IndirectX or StoreMode.IndirectY or StoreMode.ZeroPageX or StoreMode.ZeroPageY => 2,
+                StoreMode.AbsoluteX or StoreMode.AbsoluteY => 3,
                 _ => 0
             };
             if (length == 0)
@@ -1361,17 +1392,7 @@ partial class Mos6502
         /// Apply the latched AND, ORA or EOR operand without a second
         /// read. The operation changes A, N and Z and preserves C and V.
         /// </summary>
-        private void ApplyLogic(byte value)
-        {
-            cpu.A = (_fetch.Opcode >> 5) switch
-            {
-                0 => (byte)(cpu.A | value),
-                1 => (byte)(cpu.A & value),
-                2 => (byte)(cpu.A ^ value),
-                _ => throw new InvalidOperationException("Invalid accumulator logic opcode.")
-            };
-            cpu.UpdateNZ(cpu.A);
-        }
+        private void ApplyLogic(byte value) => cpu.ApplyAccumulatorLogic(_fetch.Opcode, cpu.A, value);
 
         /// <summary>
         /// 2026-11-26, FR-MOS6510-ISA-001 ac-03 and TR-CYCLE-001 ac-04.

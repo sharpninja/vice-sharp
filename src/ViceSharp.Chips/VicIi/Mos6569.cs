@@ -1657,7 +1657,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001:
     // PAL x64sc sprite p-/s-access pairs from VICE cycle_tab_pal in
     // native/vice/vice/src/viciisc/vicii-chip-model.c:111+ (SprPtr/SprDma*/BaSpr* entries).
-    private static readonly SpriteDmaAccess[] PalSpriteDmaAccesses =
+    private static readonly SpriteDmaAccess[] PalSpriteDmaSlots =
     [
         new(3, 0),
         new(4, 2),
@@ -1675,7 +1675,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // (SprDma1(3) at Phi1(1) etc, early wrap slots for sprites 0-2 at end of line).
     // Data-fetch side effects (latch at model check cycles, BA windows) now have the table
     // BACKFILL-VIDEO-001 / TR-VIC-EDGE-004: NTSC table (VICE vicii-chip-model.c:272+). Dispatch now active (see ComputeIsInSpriteDmaStallWindow / cached _inSpriteDmaStallWindow*).
-    private static readonly SpriteDmaAccess[] NtscSpriteDmaAccesses =
+    private static readonly SpriteDmaAccess[] NtscSpriteDmaSlots =
     [
         new(3, 0),
         new(4, 2),
@@ -1690,7 +1690,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001:
     // Old NTSC (64 cpl) per-model sprite DMA access table (for 6567R56A).
     // Derived from VICE cycle_tab_ntsc_old (vicii-chip-model.c:437+ per 019e6acc report) for 64cpl 6567R56A. Dispatch active.
-    private static readonly SpriteDmaAccess[] NtscOldSpriteDmaAccesses =
+    private static readonly SpriteDmaAccess[] NtscOldSpriteDmaSlots =
     [
         new(3, 0),
         new(4, 2),
@@ -1701,6 +1701,20 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         new(1, 60),
         new(2, 62),
     ];
+
+    // Keep the test-visible arrays separate from the canonical draw coordinates.
+    private static readonly SpriteDmaAccess[] PalSpriteDmaAccesses = [.. PalSpriteDmaSlots];
+    private static readonly SpriteDmaAccess[] NtscSpriteDmaAccesses = [.. NtscSpriteDmaSlots];
+    private static readonly SpriteDmaAccess[] NtscOldSpriteDmaAccesses = [.. NtscOldSpriteDmaSlots];
+
+    /// <summary>FR-VIC-010/ac-01. Read the stock sprite DMA coordinates for the selected timing family.</summary>
+    internal static ReadOnlySpan<SpriteDmaAccess> GetCanonicalSpriteDmaSlots(int cyclesPerLine) =>
+        cyclesPerLine switch
+        {
+            NtscCyclesPerLine => NtscSpriteDmaSlots,
+            NtscOldCyclesPerLine => NtscOldSpriteDmaSlots,
+            _ => PalSpriteDmaSlots,
+        };
 
     // Public only for harness test access (Get*ForTest); real DMA dispatch now uses tables for non-PAL (cached in _inSpriteDmaStallWindow* after UpdateSpriteDmaLatchForCurrentCycle).
     // BACKFILL-VIDEO-001 / TR-VIC-EDGE-004 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001 (mocks validated, prod active).

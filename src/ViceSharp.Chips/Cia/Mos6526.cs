@@ -982,11 +982,7 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     private void WriteTimerAControl(int register, byte value)
     {
         var wasOutput = (_timerA.Control & 0x40) != 0;
-        if ((value & 1) != 0 && (_timerA.Control & 1) == 0)
-            _timerPortToggles |= TimerAPortBit;
-        _timerA.Control = (byte)(value & 0xEF);
-        _registers[register] = _timerA.Control;
-        _timerA.Running = (value & 0x01) != 0;
+        UpdateTimerControl(ref _timerA, register, value, TimerAPortBit);
         var nowOutput = (_timerA.Control & 0x40) != 0;
         if (wasOutput != nowOutput)
             ChangeSerialDirection(nowOutput);
@@ -1001,14 +997,21 @@ public sealed partial class Mos6526 : IClockedDevice, IAddressSpace, IInterruptS
     /// <param name="value">Original guest control byte.</param>
     private void WriteTimerBControl(int register, byte value)
     {
-        if ((value & 1) != 0 && (_timerB.Control & 1) == 0)
-            _timerPortToggles |= TimerBPortBit;
-        _timerB.Control = (byte)(value & 0xEF);
-        _registers[register] = _timerB.Control;
-        _timerB.Running = (value & 0x01) != 0;
+        UpdateTimerControl(ref _timerB, register, value, TimerBPortBit);
         ScheduleForceLoad(ref _timerB, value);
         ArmTimerAlarms(TimerBCountsTimerAUnderflow() ? TimerInterrupts : TimerBInterrupt);
         PublishPortB();
+    }
+
+    /// <summary>FR-CIA-001/ac-07. Apply the shared START edge and control-register writes before timer-specific scheduling.</summary>
+    private void UpdateTimerControl(ref TimerState timer, int register, byte value, byte portBit)
+    {
+        bool starts = (value & 1) != 0;
+        if (starts && (timer.Control & 1) == 0)
+            _timerPortToggles |= portBit;
+        timer.Control = (byte)(value & 0xEF);
+        _registers[register] = timer.Control;
+        timer.Running = starts;
     }
 
     public bool HandlesAddress(ushort address) => address >= BaseAddress && address < BaseAddress + 0x0100;

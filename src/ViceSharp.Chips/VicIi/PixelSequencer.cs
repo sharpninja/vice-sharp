@@ -226,97 +226,29 @@ internal sealed class PixelSequencer
     // Must be reset to 0 at line/frame start (vicii_draw_cycle_init).
     internal int BorderState;
 
-    // PAL cycle DMA tables: index = managed RasterX (0-62).
-    // _s_palDmaCycle0[rx] = sprite bitmask for Phi1(SprPtr) cycles (VICE dma_cycle_0).
-    // _s_palDmaCycle2[rx] = sprite bitmask for Phi1(SprDma1) cycles (VICE dma_cycle_2,
-    //   fires update_sprite_data and also halt-release at pixel 7).
-    // Phi1(N) -> managed RasterX = N-1 (VICE uses 1-based cycles).
-    private static readonly byte[] s_palDmaCycle0 = new byte[63];
-    private static readonly byte[] s_palDmaCycle2 = new byte[63];
+    private static readonly (byte[] Pointer, byte[] Data) s_palDma = BuildSpriteDmaMasks(Mos6569.PalCyclesPerLine);
+    private static readonly (byte[] Pointer, byte[] Data) s_ntscDma = BuildSpriteDmaMasks(Mos6569.NtscCyclesPerLine);
+    private static readonly (byte[] Pointer, byte[] Data) s_ntscOldDma = BuildSpriteDmaMasks(Mos6569.NtscOldCyclesPerLine);
 
-    // audit M11: NTSC-65 tables (cycle_tab_ntsc, vicii-chip-model.c:272-403).
-    // Sprite 3's pair wraps the line: SprDma1(3) at rc0, SprPtr(3) at rc64.
-    private static readonly byte[] s_ntscDmaCycle0 = new byte[65];
-    private static readonly byte[] s_ntscDmaCycle2 = new byte[65];
-
-    // audit M11: old-NTSC tables (cycle_tab_ntsc_old, vicii-chip-model.c:437-566).
-    private static readonly byte[] s_ntscOldDmaCycle0 = new byte[64];
-    private static readonly byte[] s_ntscOldDmaCycle2 = new byte[64];
-
-    static PixelSequencer()
+    /// <summary>
+    /// FR-VIC-010/ac-01. Project the stock PHI1 pointer and first data slots
+    /// into draw masks. On NTSC-65 the pointer precedes the recorded data slot.
+    /// </summary>
+    private static (byte[] Pointer, byte[] Data) BuildSpriteDmaMasks(int cyclesPerLine)
     {
-        InitializePalSpriteDmaClocks();
-        InitializeNtscSpriteDmaClocks();
-        InitializeOldNtscSpriteDmaClocks();
-    }
-
-    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered PixelSequencer operations without changing their observations.</summary>
-    private static void InitializePalSpriteDmaClocks()
-    {
-        // SprPtr (Phi1 type) -> dma_cycle_0. vicii-chip-model.c PAL table lines 112-238.
-        s_palDmaCycle0[57] = 0x01; // Phi1(58) SprPtr(0)
-        s_palDmaCycle0[59] = 0x02; // Phi1(60) SprPtr(1)
-        s_palDmaCycle0[61] = 0x04; // Phi1(62) SprPtr(2)
-        s_palDmaCycle0[ 0] = 0x08; // Phi1(1)  SprPtr(3)
-        s_palDmaCycle0[ 2] = 0x10; // Phi1(3)  SprPtr(4)
-        s_palDmaCycle0[ 4] = 0x20; // Phi1(5)  SprPtr(5)
-        s_palDmaCycle0[ 6] = 0x40; // Phi1(7)  SprPtr(6)
-        s_palDmaCycle0[ 8] = 0x80; // Phi1(9)  SprPtr(7)
-        // SprDma1 (Phi1 type) -> dma_cycle_2. vicii-chip-model.c PAL table lines 112-238.
-        s_palDmaCycle2[58] = 0x01; // Phi1(59) SprDma1(0)
-        s_palDmaCycle2[60] = 0x02; // Phi1(61) SprDma1(1)
-        s_palDmaCycle2[62] = 0x04; // Phi1(63) SprDma1(2)
-        s_palDmaCycle2[ 1] = 0x08; // Phi1(2)  SprDma1(3)
-        s_palDmaCycle2[ 3] = 0x10; // Phi1(4)  SprDma1(4)
-        s_palDmaCycle2[ 5] = 0x20; // Phi1(6)  SprDma1(5)
-        s_palDmaCycle2[ 7] = 0x40; // Phi1(8)  SprDma1(6)
-        s_palDmaCycle2[ 9] = 0x80; // Phi1(10) SprDma1(7)
-    }
-
-    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered PixelSequencer operations without changing their observations.</summary>
-    private static void InitializeNtscSpriteDmaClocks()
-    {
-
-        // NTSC-65 (vicii-chip-model.c:272-403).
-        s_ntscDmaCycle0[ 1] = 0x10; // Phi1(2)  SprPtr(4)
-        s_ntscDmaCycle0[ 3] = 0x20; // Phi1(4)  SprPtr(5)
-        s_ntscDmaCycle0[ 5] = 0x40; // Phi1(6)  SprPtr(6)
-        s_ntscDmaCycle0[ 7] = 0x80; // Phi1(8)  SprPtr(7)
-        s_ntscDmaCycle0[58] = 0x01; // Phi1(59) SprPtr(0)
-        s_ntscDmaCycle0[60] = 0x02; // Phi1(61) SprPtr(1)
-        s_ntscDmaCycle0[62] = 0x04; // Phi1(63) SprPtr(2)
-        s_ntscDmaCycle0[64] = 0x08; // Phi1(65) SprPtr(3)
-        s_ntscDmaCycle2[ 0] = 0x08; // Phi1(1)  SprDma1(3)
-        s_ntscDmaCycle2[ 2] = 0x10; // Phi1(3)  SprDma1(4)
-        s_ntscDmaCycle2[ 4] = 0x20; // Phi1(5)  SprDma1(5)
-        s_ntscDmaCycle2[ 6] = 0x40; // Phi1(7)  SprDma1(6)
-        s_ntscDmaCycle2[ 8] = 0x80; // Phi1(9)  SprDma1(7)
-        s_ntscDmaCycle2[59] = 0x01; // Phi1(60) SprDma1(0)
-        s_ntscDmaCycle2[61] = 0x02; // Phi1(62) SprDma1(1)
-        s_ntscDmaCycle2[63] = 0x04; // Phi1(64) SprDma1(2)
-    }
-
-    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered PixelSequencer operations without changing their observations.</summary>
-    private static void InitializeOldNtscSpriteDmaClocks()
-    {
-
-        // Old NTSC (vicii-chip-model.c:437-566).
-        s_ntscOldDmaCycle0[ 0] = 0x08; // Phi1(1)  SprPtr(3)
-        s_ntscOldDmaCycle0[ 2] = 0x10; // Phi1(3)  SprPtr(4)
-        s_ntscOldDmaCycle0[ 4] = 0x20; // Phi1(5)  SprPtr(5)
-        s_ntscOldDmaCycle0[ 6] = 0x40; // Phi1(7)  SprPtr(6)
-        s_ntscOldDmaCycle0[ 8] = 0x80; // Phi1(9)  SprPtr(7)
-        s_ntscOldDmaCycle0[58] = 0x01; // Phi1(59) SprPtr(0)
-        s_ntscOldDmaCycle0[60] = 0x02; // Phi1(61) SprPtr(1)
-        s_ntscOldDmaCycle0[62] = 0x04; // Phi1(63) SprPtr(2)
-        s_ntscOldDmaCycle2[ 1] = 0x08; // Phi1(2)  SprDma1(3)
-        s_ntscOldDmaCycle2[ 3] = 0x10; // Phi1(4)  SprDma1(4)
-        s_ntscOldDmaCycle2[ 5] = 0x20; // Phi1(6)  SprDma1(5)
-        s_ntscOldDmaCycle2[ 7] = 0x40; // Phi1(8)  SprDma1(6)
-        s_ntscOldDmaCycle2[ 9] = 0x80; // Phi1(10) SprDma1(7)
-        s_ntscOldDmaCycle2[59] = 0x01; // Phi1(60) SprDma1(0)
-        s_ntscOldDmaCycle2[61] = 0x02; // Phi1(62) SprDma1(1)
-        s_ntscOldDmaCycle2[63] = 0x04; // Phi1(64) SprDma1(2)
+        var pointer = new byte[cyclesPerLine];
+        var data = new byte[cyclesPerLine];
+        bool slotIsData = cyclesPerLine == Mos6569.NtscCyclesPerLine;
+        foreach (var slot in Mos6569.GetCanonicalSpriteDmaSlots(cyclesPerLine))
+        {
+            int current = slot.FirstCurrentCycle;
+            int pointerCycle = slotIsData ? (current + cyclesPerLine - 1) % cyclesPerLine : current;
+            int dataCycle = slotIsData ? current : (current + 1) % cyclesPerLine;
+            byte mask = (byte)(1 << slot.SpriteNumber);
+            pointer[pointerCycle] = mask;
+            data[dataCycle] = mask;
+        }
+        return (pointer, data);
     }
 
     /// <summary>Test-only: sprite_x_pipe[n] (one-cycle-lagged X, VICE vicii.sprite_x_pipe).</summary>
@@ -785,11 +717,11 @@ internal sealed class PixelSequencer
         // piped cycle (vicii-draw-cycle.c:481-486 reading the passed flags);
         // audit M11: per-model tables matching the cycle_tab layouts.
         byte[] dma0Table = cyclesPerLine == Mos6569.NtscCyclesPerLine
-            ? s_ntscDmaCycle0
-            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDmaCycle0 : s_palDmaCycle0;
+            ? s_ntscDma.Pointer
+            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDma.Pointer : s_palDma.Pointer;
         byte[] dma2Table = cyclesPerLine == Mos6569.NtscCyclesPerLine
-            ? s_ntscDmaCycle2
-            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDmaCycle2 : s_palDmaCycle2;
+            ? s_ntscDma.Data
+            : cyclesPerLine == Mos6569.NtscOldCyclesPerLine ? s_ntscOldDma.Data : s_palDma.Data;
         byte dmaCycle0 = (uint)flagsRasterX < (uint)dma0Table.Length ? dma0Table[flagsRasterX] : (byte)0;
         byte dmaCycle2 = (uint)flagsRasterX < (uint)dma2Table.Length ? dma2Table[flagsRasterX] : (byte)0;
         if (resetDrawCycleFlags != 0)
