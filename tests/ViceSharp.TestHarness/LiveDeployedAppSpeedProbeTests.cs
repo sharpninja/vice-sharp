@@ -23,6 +23,7 @@ public sealed class LiveDeployedAppSpeedProbeTests
 
     /// <summary>
     /// Diagnostic probe TEST-AUDIO-PACE-07.
+    /// TR: TR-CYCLE-PACE-001 (worker-driven cycle advancement).
     /// Use case: the deployed app must sustain real time while running the
     /// demo the user reported at about 50 percent. Acceptance: (diagnostic)
     /// the app's own effective clock percent averages at least 90 over the

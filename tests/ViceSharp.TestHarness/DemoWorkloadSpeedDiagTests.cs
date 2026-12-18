@@ -22,6 +22,7 @@ public sealed class DemoWorkloadSpeedDiagTests : IClassFixture<Audio.WindowsAudi
 
     /// <summary>
     /// Diagnostic probe TEST-AUDIO-PACE-05.
+    /// TR: TR-CYCLE-PACE-001 (worker-driven cycle advancement).
     /// Use case: with audio disabled, warp during the demo measures the raw
     /// core headroom on the demo workload. The boot screen measures ~500
     /// percent; if the demo drops this far below real time the core itself is
@@ -54,6 +55,7 @@ public sealed class DemoWorkloadSpeedDiagTests : IClassFixture<Audio.WindowsAudi
 
     /// <summary>
     /// Diagnostic probe TEST-AUDIO-PACE-06.
+    /// TR: TR-CYCLE-PACE-001 (worker-driven cycle advancement).
     /// Use case: the user's exact deployed configuration - live audio, the
     /// VICE pacing gate, limiter enabled at rate 1000 - during the demo. The
     /// user reports about 50 percent. Acceptance: (diagnostic) at least 90

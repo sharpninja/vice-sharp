@@ -9,6 +9,7 @@ using Avalonia.RemoteControl.Server.Commands;
 using Avalonia.RemoteControl.Server.Snapshots;
 using Avalonia.RemoteControl.Server.Threading;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -102,7 +103,7 @@ public sealed class Vic20SettingsRemoteControlInventoryTests
     /// <summary>
     /// FR: FR-UISETTINGS-001, FR: FR-VIC20-002, TEST-UISET-002.
     /// Use case: Headless tree snapshot of SettingsView with VIC-20 selected.
-    /// Acceptance: Every inventory AutomationId is present on a node.
+    /// Acceptance: Every inventory AutomationId is present after expanding the advanced pacing and filesystem IEC groups.
     /// </summary>
     /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
     /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-UISETTINGS-001, FR-VIC20-002, TEST-UISET-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
@@ -424,6 +425,12 @@ public sealed class Vic20SettingsRemoteControlInventoryTests
         var window = new Window { Content = view, Width = 420, Height = 900 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
+        foreach (var header in new[] { "Advanced pacing", "Filesystem IEC (uIEC)" })
+        {
+            var expander = Assert.Single(view.GetVisualDescendants().OfType<Expander>(),
+                group => string.Equals(group.Header as string, header, StringComparison.Ordinal));
+            expander.IsExpanded = true;
+        }
         window.Measure(new Size(420, 900));
         window.Arrange(new Rect(0, 0, 420, 900));
         Dispatcher.UIThread.RunJobs();
