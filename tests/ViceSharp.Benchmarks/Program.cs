@@ -10,13 +10,34 @@ namespace ViceSharp.Benchmarks;
 /// Special arg: --perf-probe runs the quick stopwatch perf probe instead of
 /// BenchmarkDotNet (for Phase 1 PERF-TUNING-001 cycle-per-second snapshot).
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public static class Program
 {
     public static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == "--perf-probe")
-        {
-            long budget = args.Length > 1 && long.TryParse(args[1], out var b)
+        if (args.Length > 0 && string.Equals(args[0], "--perf-probe", global::System.StringComparison.Ordinal))
+        { return RunPerfProbe(args); }
+
+        if (args.Length > 0 && string.Equals(args[0], "--runframe-probe", global::System.StringComparison.Ordinal))
+        { return RunFrameProbe(args); }
+
+        if (args.Length > 0 && string.Equals(args[0], "--native-probe", global::System.StringComparison.Ordinal))
+        { return RunNativeProbe(args); }
+
+        if (args.Length > 0 && string.Equals(args[0], "--pubsub-probe", global::System.StringComparison.Ordinal))
+        { return RunPubSubProbe(args); }
+
+        if (args.Length > 0 && string.Equals(args[0], "--perf-compare", global::System.StringComparison.Ordinal))
+        { return RunPerfComparison(args); }
+
+        var switcher = BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly);
+        switcher.Run(args);
+        return 0;
+    }
+
+    /// <summary>2026-12-12: Preserve this benchmark command's parsing, execution order and output.</summary>
+    private static int RunPerfProbe(string[] args) {
+            long budget = args.Length > 1 && long.TryParse(args[1], global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.CurrentCulture, out var b)
                 ? b
                 : PerfProbe.DefaultBudgetCycles;
             var (cycles, elapsed, cps) = PerfProbe.Run(budget);
@@ -25,8 +46,8 @@ public static class Program
             return 0;
         }
 
-        if (args.Length > 0 && args[0] == "--runframe-probe")
-        {
+    /// <summary>2026-12-12: Preserve this benchmark command's parsing, execution order and output.</summary>
+    private static int RunFrameProbe(string[] args) {
             var warmupFrames = args.Length > 1 && int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var warmup)
                 ? warmup
                 : RunFramePerfProbe.DefaultWarmupFrames;
@@ -41,9 +62,9 @@ public static class Program
             return 0;
         }
 
-        if (args.Length > 0 && args[0] == "--native-probe")
-        {
-            long budget = args.Length > 1 && long.TryParse(args[1], out var nb)
+    /// <summary>2026-12-12: Preserve this benchmark command's parsing, execution order and output.</summary>
+    private static int RunNativeProbe(string[] args) {
+            long budget = args.Length > 1 && long.TryParse(args[1], global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.CurrentCulture, out var nb)
                 ? nb
                 : PerfProbe.DefaultBudgetCycles;
             string? model = args.Length > 2 ? args[2] : null;
@@ -61,9 +82,9 @@ public static class Program
             }
         }
 
-        if (args.Length > 0 && args[0] == "--pubsub-probe")
-        {
-            var messageCount = args.Length > 1 && int.TryParse(args[1], out var pc)
+    /// <summary>2026-12-12: Preserve this benchmark command's parsing, execution order and output.</summary>
+    private static int RunPubSubProbe(string[] args) {
+            var messageCount = args.Length > 1 && int.TryParse(args[1], global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.CurrentCulture, out var pc)
                 ? pc
                 : PubSubPerfProbe.DefaultMessageCount;
             var result = PubSubPerfProbe.Run(messageCount);
@@ -71,9 +92,9 @@ public static class Program
             return 0;
         }
 
-        if (args.Length > 0 && args[0] == "--perf-compare")
-        {
-            long budget = args.Length > 1 && long.TryParse(args[1], out var cb)
+    /// <summary>2026-12-12: Preserve this benchmark command's parsing, execution order and output.</summary>
+    private static int RunPerfComparison(string[] args) {
+            long budget = args.Length > 1 && long.TryParse(args[1], global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.CurrentCulture, out var cb)
                 ? cb
                 : PerfProbe.DefaultBudgetCycles;
             var (_, mElapsed, mCps) = PerfProbe.Run(budget);
@@ -92,9 +113,4 @@ public static class Program
             }
             return 0;
         }
-
-        var switcher = BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly);
-        switcher.Run(args);
-        return 0;
-    }
 }

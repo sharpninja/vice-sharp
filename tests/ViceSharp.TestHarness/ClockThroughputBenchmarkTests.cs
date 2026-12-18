@@ -27,6 +27,7 @@ using Xunit;
 ///   dotnet test --filter FullyQualifiedName~MeasureGuiFramePumpThroughput
 /// Results are written to artifacts/clock-benchmark.log.
 /// </summary>
+/// <remarks>2026-12-12, FR-PRF-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Diagnostic")]
 public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsAudioSessionMute>
 {
@@ -38,7 +39,7 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
     [Fact]
     public async Task MeasureGuiFramePumpThroughput()
     {
-        if (Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH") != "1")
+        if (!global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH"), "1", global::System.StringComparison.Ordinal))
             Assert.Skip("Set VICESHARP_CLOCK_BENCH=1 to run the clock-throughput benchmark.");
 
         // Diagnostics for ROM resolution (explains C64-vs-minimal selection).
@@ -86,26 +87,7 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
         var fps = frames / seconds;
         var msPerFrame = sw.Elapsed.TotalMilliseconds / Math.Max(1, frames);
 
-        var report = new StringBuilder()
-            .AppendLine("=== ViceSharp GUI frame-pump throughput (LocalVideoFrameSource.GetFrameAsync) ===")
-            .AppendLine(Line("architecture", architecture))
-            .AppendLine(Line("VICESHARP_ROM_PATH", romEnv))
-            .AppendLine(Line("VICE_DATA_PATH", viceDataEnv))
-            .AppendLine(Line("data roots found", dataRoots.Count == 0 ? "(none)" : string.Join(" | ", dataRoots)))
-            .AppendLine(Line("limiterEnabled", limiterEnabled.ToString()))
-            .AppendLine(Line("nominalClockHz", $"{nominalClockHz:N0} ({nominalClockHz / 1e6:0.000} MHz)"))
-            .AppendLine(Line("frames produced", frames.ToString(CultureInfo.InvariantCulture)))
-            .AppendLine(Line("elapsed (s)", seconds.ToString("0.000", CultureInfo.InvariantCulture)))
-            .AppendLine(Line("cycles executed", cycles.ToString("N0", CultureInfo.InvariantCulture)))
-            .AppendLine(Line("raw clock", $"{rawClockHz / 1e6:0.000} MHz"))
-            .AppendLine(Line("EffectiveClockPercent", $"{rawClockPercent:0.0}%  (status-bar metric; 100% = real time)"))
-            .AppendLine(Line("fps", $"{fps:0.0}  (PAL real time ~50.1)"))
-            .AppendLine(Line("ms / frame", $"{msPerFrame:0.000}  (real-time budget {1000.0 / 50.125:0.00} ms)"))
-            .AppendLine(Line("processor count", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)))
-            .AppendLine(Line("verdict", rawClockPercent >= 95
-                ? "emulator sustains real time; a live <100% reading is GUI-timer/limiter bound, not emulator-bound"
-                : "emulator is CPU-bound below real time; this is the EffectiveClockPercent ceiling the GUI shows"))
-            .ToString();
+        var report = CreateGuiThroughputReport(architecture, romEnv, viceDataEnv, dataRoots, limiterEnabled, nominalClockHz, frames, seconds, cycles, rawClockHz, rawClockPercent, fps, msPerFrame);
 
         var logPath = Path.Combine(RepoRoot, "artifacts", "clock-benchmark.log");
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
@@ -127,7 +109,7 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
     [Fact]
     public void MeasureC64ChipsetFrameCost()
     {
-        if (Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH") != "1")
+        if (!global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH"), "1", global::System.StringComparison.Ordinal))
             Assert.Skip("Set VICESHARP_CLOCK_BENCH=1 to run the C64 chipset benchmark.");
 
         // Build a full C64 PAL with the audio backend attached so the SID's
@@ -174,18 +156,7 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
         var fps = frames / seconds;
         var msPerFrame = sw.Elapsed.TotalMilliseconds / Math.Max(1, frames);
 
-        var report = new StringBuilder()
-            .AppendLine("=== ViceSharp C64 chipset frame cost (raw Clock.Step, audio active) ===")
-            .AppendLine(Line("architecture", machine.Architecture.MachineName))
-            .AppendLine(Line("nominalClockHz", $"{nominalClockHz:N0} ({nominalClockHz / 1e6:0.000} MHz)"))
-            .AppendLine(Line("frames produced", frames.ToString(CultureInfo.InvariantCulture)))
-            .AppendLine(Line("elapsed (s)", seconds.ToString("0.000", CultureInfo.InvariantCulture)))
-            .AppendLine(Line("cycles executed", cycles.ToString("N0", CultureInfo.InvariantCulture)))
-            .AppendLine(Line("raw clock", $"{rawClockHz / 1e6:0.000} MHz"))
-            .AppendLine(Line("EffectiveClockPercent", $"{rawClockPercent:0.0}%  (100% = real time)"))
-            .AppendLine(Line("fps", $"{fps:0.0}  (PAL real time ~50.1)"))
-            .AppendLine(Line("ms / frame", $"{msPerFrame:0.000}  (real-time budget {1000.0 / 50.125:0.00} ms)"))
-            .ToString();
+        var report = CreateChipsetThroughputReport(machine, nominalClockHz, frames, seconds, cycles, rawClockHz, rawClockPercent, fps, msPerFrame);
 
         var logPath = Path.Combine(RepoRoot, "artifacts", "c64-chipset-benchmark.log");
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
@@ -208,7 +179,7 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
     [Fact]
     public async Task MeasurePumpLoopPacedClock()
     {
-        if (Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH") != "1")
+        if (!global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH"), "1", global::System.StringComparison.Ordinal))
             Assert.Skip("Set VICESHARP_CLOCK_BENCH=1 to run the pump-loop pacing benchmark.");
 
         IMachine machine;
@@ -282,9 +253,8 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
     [Fact]
     public async Task MeasurePumpLoopPacedClockUnderPullLoad()
     {
-        if (Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH") != "1")
+        if (!global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH"), "1", global::System.StringComparison.Ordinal))
             Assert.Skip("Set VICESHARP_CLOCK_BENCH=1 to run the pump-pull-load benchmark.");
-
         IMachine machine;
         try
         {
@@ -299,7 +269,6 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
             Assert.Skip("No complete C64 ROM set resolved; cannot measure pump pacing.");
             return;
         }
-
         var registry = new EmulatorRuntimeRegistry();
         var session = new EmulatorRuntimeSession("pump-pull", machine.Architecture, machine)
         {
@@ -308,13 +277,10 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
             LimiterEnabled = true,
         };
         registry.Add(session);
-
         var pump = new EmulationPumpService(registry);
         var source = new LocalVideoFrameSource(registry);
         var nominalClockHz = machine.Clock.FrequencyHz;
-
         await pump.StartAsync(TestContext.Current.CancellationToken);
-
         // Concurrent 50 Hz frame-pull loop = the UI render timer's exact behaviour
         // (clone the committed framebuffer under the session lock).
         using var pullCts = new CancellationTokenSource();
@@ -326,7 +292,6 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
                 await Task.Delay(20, pullCts.Token).ConfigureAwait(false);
             }
         }, pullCts.Token);
-
         var startCycle = machine.Clock.TotalCycles;
         var sw = Stopwatch.StartNew();
         await Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
@@ -338,19 +303,8 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
         await pump.StopAsync(TestContext.Current.CancellationToken);
 
         var cycles = endCycle - startCycle;
-        var seconds = sw.Elapsed.TotalSeconds;
-        var achievedHz = cycles / seconds;
-        var percent = nominalClockHz > 0 ? achievedHz / nominalClockHz * 100.0 : 0;
 
-        var report = new StringBuilder()
-            .AppendLine("=== ViceSharp pump-loop paced clock UNDER 50Hz pull load ===")
-            .AppendLine(Line("nominalClockHz", $"{nominalClockHz:N0}"))
-            .AppendLine(Line("elapsed (s)", seconds.ToString("0.000", CultureInfo.InvariantCulture)))
-            .AppendLine(Line("cycles executed", cycles.ToString("N0", CultureInfo.InvariantCulture)))
-            .AppendLine(Line("achieved clock", $"{achievedHz / 1e6:0.000} MHz"))
-            .AppendLine(Line("EffectiveClockPercent", $"{percent:0.0}%  (100% = real time)"))
-            .AppendLine(Line("frames (counter)", session.FrameCount.ToString(CultureInfo.InvariantCulture)))
-            .ToString();
+        var report = CalculatePullLoadReport(sw, cycles, nominalClockHz, session);
 
         var logPath = Path.Combine(RepoRoot, "artifacts", "pump-pull-benchmark.log");
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
@@ -371,7 +325,7 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
     [Fact]
     public async Task MeasureVicePacedClock()
     {
-        if (Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH") != "1")
+        if (!global::System.String.Equals(Environment.GetEnvironmentVariable("VICESHARP_CLOCK_BENCH"), "1", global::System.StringComparison.Ordinal))
             Assert.Skip("Set VICESHARP_CLOCK_BENCH=1 to run the VICE-gate pacing benchmark.");
 
         IMachine machine;
@@ -445,5 +399,73 @@ public sealed class ClockThroughputBenchmarkTests : IClassFixture<Audio.WindowsA
             Assert.NotNull(dir);
             return dir!.FullName;
         }
+    }
+
+    /// <summary>2026-12-12, FR-PRF-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static string CreateGuiThroughputReport(string architecture, string romEnv, string viceDataEnv, IReadOnlyList<string> dataRoots, bool limiterEnabled, long nominalClockHz, int frames, double seconds, long cycles, double rawClockHz, double rawClockPercent, double fps, double msPerFrame)
+    {
+        return new StringBuilder()
+            .AppendLine("=== ViceSharp GUI frame-pump throughput (LocalVideoFrameSource.GetFrameAsync) ===")
+            .AppendLine(Line("architecture", architecture))
+            .AppendLine(Line("VICESHARP_ROM_PATH", romEnv))
+            .AppendLine(Line("VICE_DATA_PATH", viceDataEnv))
+            .AppendLine(Line("data roots found", dataRoots.Count == 0 ? "(none)" : string.Join(" | ", dataRoots)))
+            .AppendLine(Line("limiterEnabled", limiterEnabled.ToString()))
+            .AppendLine(Line("nominalClockHz", $"{nominalClockHz:N0} ({nominalClockHz / 1e6:0.000} MHz)"))
+            .AppendLine(Line("frames produced", frames.ToString(CultureInfo.InvariantCulture)))
+            .AppendLine(Line("elapsed (s)", seconds.ToString("0.000", CultureInfo.InvariantCulture)))
+            .AppendLine(Line("cycles executed", cycles.ToString("N0", CultureInfo.InvariantCulture)))
+            .AppendLine(Line("raw clock", $"{rawClockHz / 1e6:0.000} MHz"))
+            .AppendLine(Line("EffectiveClockPercent", $"{rawClockPercent:0.0}%  (status-bar metric; 100% = real time)"))
+            .AppendLine(Line("fps", $"{fps:0.0}  (PAL real time ~50.1)"))
+            .AppendLine(Line("ms / frame", $"{msPerFrame:0.000}  (real-time budget {1000.0 / 50.125:0.00} ms)"))
+            .AppendLine(Line("processor count", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture)))
+            .AppendLine(Line("verdict", rawClockPercent >= 95
+                ? "emulator sustains real time; a live <100% reading is GUI-timer/limiter bound, not emulator-bound"
+                : "emulator is CPU-bound below real time; this is the EffectiveClockPercent ceiling the GUI shows"))
+            .ToString();
+    }
+
+    /// <summary>2026-12-12, FR-PRF-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static string CreateChipsetThroughputReport(IMachine machine, long nominalClockHz, int frames, double seconds, long cycles, double rawClockHz, double rawClockPercent, double fps, double msPerFrame)
+    {
+        return new StringBuilder()
+            .AppendLine("=== ViceSharp C64 chipset frame cost (raw Clock.Step, audio active) ===")
+            .AppendLine(Line("architecture", machine.Architecture.MachineName))
+            .AppendLine(Line("nominalClockHz", $"{nominalClockHz:N0} ({nominalClockHz / 1e6:0.000} MHz)"))
+            .AppendLine(Line("frames produced", frames.ToString(CultureInfo.InvariantCulture)))
+            .AppendLine(Line("elapsed (s)", seconds.ToString("0.000", CultureInfo.InvariantCulture)))
+            .AppendLine(Line("cycles executed", cycles.ToString("N0", CultureInfo.InvariantCulture)))
+            .AppendLine(Line("raw clock", $"{rawClockHz / 1e6:0.000} MHz"))
+            .AppendLine(Line("EffectiveClockPercent", $"{rawClockPercent:0.0}%  (100% = real time)"))
+            .AppendLine(Line("fps", $"{fps:0.0}  (PAL real time ~50.1)"))
+            .AppendLine(Line("ms / frame", $"{msPerFrame:0.000}  (real-time budget {1000.0 / 50.125:0.00} ms)"))
+            .ToString();
+    }
+
+    /// <summary>2026-12-12, FR-PRF-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static string CreatePullLoadThroughputReport(long nominalClockHz, double seconds, long cycles, double achievedHz, double percent, EmulatorRuntimeSession session)
+    {
+        return new StringBuilder()
+            .AppendLine("=== ViceSharp pump-loop paced clock UNDER 50Hz pull load ===")
+            .AppendLine(Line("nominalClockHz", $"{nominalClockHz:N0}"))
+            .AppendLine(Line("elapsed (s)", seconds.ToString("0.000", CultureInfo.InvariantCulture)))
+            .AppendLine(Line("cycles executed", cycles.ToString("N0", CultureInfo.InvariantCulture)))
+            .AppendLine(Line("achieved clock", $"{achievedHz / 1e6:0.000} MHz"))
+            .AppendLine(Line("EffectiveClockPercent", $"{percent:0.0}%  (100% = real time)"))
+            .AppendLine(Line("frames (counter)", session.FrameCount.ToString(CultureInfo.InvariantCulture)))
+            .ToString();
+    }
+
+    /// <summary>2026-12-12, FR-PRF-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim. Copies the original contiguous operation without reordering assertions or side effects.</summary>
+    private static string CalculatePullLoadReport(Stopwatch sw, long cycles, long nominalClockHz, EmulatorRuntimeSession session)
+    {
+        var seconds = sw.Elapsed.TotalSeconds;
+        var achievedHz = cycles / seconds;
+        var percent = nominalClockHz > 0 ? achievedHz / nominalClockHz * 100.0 : 0;
+
+        var report = CreatePullLoadThroughputReport(nominalClockHz, seconds, cycles, achievedHz, percent, session);
+
+        return report;
     }
 }

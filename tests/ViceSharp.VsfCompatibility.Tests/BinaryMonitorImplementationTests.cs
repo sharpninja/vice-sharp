@@ -8,6 +8,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// assertions now execute the external codec. No native build or emulator is loaded.
 /// Real snapshot acknowledgements and all bus/state parity gates remain separate.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class BinaryMonitorImplementationTests
 {
     private static readonly IProtocol Real = new ProductionAdapter();
@@ -29,7 +30,7 @@ public sealed class BinaryMonitorImplementationTests
     [Theory]
     [MemberData(nameof(ReadCases), MemberType = typeof(BinaryMonitorContractTests))]
     public void Reader_preserves_fields_and_exact_frame_boundary(string name, int fragment) =>
-        AssertRead(Real, GoodFixtures().Single(f => f.Name == name), fragment);
+        AssertRead(Real, GoodFixtures().Single(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal)), fragment);
 
     [Fact]
     public void Reader_accepts_inclusive_body_limit() => AssertRead(Real, MaximumReadFixture(), 65536);
@@ -40,7 +41,7 @@ public sealed class BinaryMonitorImplementationTests
     [Theory]
     [MemberData(nameof(RejectedCases), MemberType = typeof(BinaryMonitorContractTests))]
     public void Reader_rejects_every_mock_validated_malformed_frame(string name) =>
-        AssertRejected(Real, BadFixtures().Single(f => f.Name == name));
+        AssertRejected(Real, BadFixtures().Single(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal)));
 
     [Theory]
     [MemberData(nameof(AckCases), MemberType = typeof(BinaryMonitorContractTests))]

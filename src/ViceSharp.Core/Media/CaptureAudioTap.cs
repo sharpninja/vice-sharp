@@ -25,12 +25,14 @@ using ViceSharp.Abstractions;
 /// returns the previously-attached recorder (or null) and restores
 /// pass-through.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MED-005 ac-05. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class CaptureAudioTap : IAudioBackend
 {
     private readonly IAudioBackend? _downstream;
-    private readonly object _sync = new();
+    private readonly System.Threading.Lock _sync = new();
     private readonly short[] _scratch;
     private IAudioRecorder? _recorder;
+    private volatile bool _playbackPaused;
 
     /// <summary>
     /// Constructs a tap forwarding to <paramref name="downstream"/> (the real
@@ -52,6 +54,13 @@ public sealed class CaptureAudioTap : IAudioBackend
     /// 2026-11-23, FR-SNDREG-001: playback timing comes from the live output device.
     /// </summary>
     public bool IsTimingSource => _downstream?.IsTimingSource ?? false;
+
+    /// <summary>
+    /// 2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm.
+    /// Keep producing PCM for an attached recorder or active playback.
+    /// </summary>
+    public bool ConsumesPcmSamples =>
+        System.Threading.Volatile.Read(ref _recorder) is not null || (!_playbackPaused && _downstream is not null);
 
     /// <inheritdoc/>
     public int QueuedSampleCount => _downstream?.QueuedSampleCount ?? 0;
@@ -124,11 +133,26 @@ public sealed class CaptureAudioTap : IAudioBackend
     }
 
     /// <inheritdoc/>
-    public void Pause() => _downstream?.Pause();
+    /// <remarks>2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm: suspend the tap's playback demand.</remarks>
+    public void Pause()
+    {
+        _playbackPaused = true;
+        _downstream?.Pause();
+    }
 
     /// <inheritdoc/>
-    public void Resume() => _downstream?.Resume();
+    /// <remarks>2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm: restore PCM demand after playback resumes.</remarks>
+    public void Resume()
+    {
+        _downstream?.Resume();
+        _playbackPaused = false;
+    }
 
     /// <inheritdoc/>
-    public void Stop() => _downstream?.Stop();
+    /// <remarks>2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm: stop playback demand even if a recorder stays attached.</remarks>
+    public void Stop()
+    {
+        _playbackPaused = true;
+        _downstream?.Stop();
+    }
 }

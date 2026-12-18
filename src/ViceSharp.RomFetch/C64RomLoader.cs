@@ -6,6 +6,7 @@ namespace ViceSharp.RomFetch;
 /// <summary>
 /// C64 Official ROM loader with checksum validation.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-CFG-002/ac-2. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class C64RomLoader
 {
     private const string KernalNoneRomName = "kernal-none.bin";
@@ -207,16 +208,4 @@ public sealed class C64RomLoader
             Sha1Hash = string.Empty
         };
     }
-}
-
-/// <summary>
-/// ROM image descriptor
-/// </summary>
-public record RomDescriptor
-{
-    public string Name { get; init; } = string.Empty;
-    public ushort Address { get; init; }
-    public int Size { get; init; }
-    public string Md5Hash { get; init; } = string.Empty;
-    public string Sha1Hash { get; init; } = string.Empty;
 }

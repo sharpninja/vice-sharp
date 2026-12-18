@@ -24,7 +24,8 @@ public sealed class VirtualDriveServerTests
     private static readonly byte[] PrgStream =
         new byte[] { 0x01, 0x08 }.Concat(ProgramAt0801).ToArray();
 
-    private static D64Image BuildDisk()
+    /// <summary>2026-11-26, TEST-IECVDRIVE-002. Provide the same deterministic TEST file to virtual IEC rollback tests.</summary>
+    internal static D64Image BuildDisk()
     {
         var image = new D64Image(new byte[D64Image.DiskSize35Track]);
         image.Format();

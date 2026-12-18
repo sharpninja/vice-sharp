@@ -15,4 +15,6 @@ namespace ViceSharp.Xbox.ViewModels;
 /// <param name="Width">Frame width in pixels.</param>
 /// <param name="Height">Frame height in pixels.</param>
 /// <param name="BufferLength">Length in bytes of the video chip's BGRA8888 frame buffer.</param>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-XVIDEO-001/ac-01. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public readonly record struct FrameGeometry(int Width, int Height, int BufferLength);

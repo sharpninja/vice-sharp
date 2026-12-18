@@ -50,6 +50,7 @@ The x64sc C64-family variants are the first acceptance testbed for this requirem
 8. VIA behavior is implemented once as a shared chip, and C1541 drive wiring is encapsulated in drive/device adapters rather than in the VIA implementation.
 9. C64/device helpers that are not shared chips, including IEC drive runtime, standard cartridge mapping, datasette, C64 input/VKM, and media capture helpers, no longer live in `src/ViceSharp.Chips`.
 10. `TEST-ARCH-CHIPGLUE-001` and the x64sc lockstep/checkpoint gate pass with 0 failed and 0 skipped tests for the chip-glue remediation scope.
+11. `ac-c1541-mechanism-compiled-owner`. The public sealed C1541 drive mechanism adapter is compiled into ViceSharp.Core. ViceSharp.Chips does not define the adapter. The boundary test uses compiled type metadata so an equivalent partial type declaration preserves the same ownership contract.
 
 ### Verification Method
 

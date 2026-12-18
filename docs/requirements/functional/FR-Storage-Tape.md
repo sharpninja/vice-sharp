@@ -41,36 +41,41 @@ The Commodore Datasette tape drive motor is controlled by bit 3 of the 6510 I/O 
 
 ---
 
-## FR-TAP-002: TAP Format Support (v0 and v1)
+## FR-TAP-002: TAP Format Support (v0, v1 and v2 native behavior)
 
 **ID:** FR-TAP-002
-**Title:** TAP File Format Support (v0 and v1)
+**Title:** TAP File Format Support (v0, v1 and v2 native behavior)
 **Priority:** P1 -- Important
 **Iteration:** 2
 
 ### Description
 
-The TAP file format stores raw tape pulse timing data. TAP v0 stores pulse lengths as single bytes (with 0 indicating an overflow requiring 3 additional bytes). TAP v1 extends the overflow encoding. The emulator shall read and write both TAP format versions.
+Read and write TAP behavior matches the pinned VICE block decoder and live datasette. TAP v0 uses one byte per pulse. TAP v1 and v2 can encode a long pulse with a three-byte extension. The selected machine determines live halfwave behavior.
 
 ### Acceptance Criteria
 
-1. TAP v0 files are correctly parsed: each byte represents a pulse half-period in units of 8 system clock cycles.
-2. A byte value of 0 in TAP v0 indicates the next 3 bytes form a 24-bit little-endian overflow value.
-3. TAP v1 files use an extended header and the same pulse encoding with improved overflow handling.
+1. `ac-01`. For nonzero TAP bytes, the block decoder returns pulse units. The live datasette uses the byte times eight before applying its timing resources.
+2. `ac-02`. A v0 zero consumes one byte. The block decoder returns 256 pulse units. The live datasette uses `DatasetteZeroGapDelay` and its timing adjustments. Following bytes remain independent pulses.
+3. `ac-03`. For a v1 or v2 zero, cover complete, truncated and all-zero three-byte little-endian extensions. The v2 block decoder combines two halfwaves. The live behavior follows the selected machine.
 4. The TAP header (magic bytes, version, platform, video standard, data length) is validated on load.
 5. Tape images can be mounted and unmounted at runtime via `ITapeUnit.Mount()`/`ITapeUnit.Eject()`.
 6. Writing to TAP format captures the pulse timing from emulated writes.
 7. The platform byte in the header distinguishes C64, VIC-20, and C16/Plus4 tapes.
+8. `ac-v1-live-extension-cursor`. For regular C64 and VIC-20 playback of a TAP v1 pulse stream, a zero marker plus three little-endian bytes advances the position by four only after all three bytes are available. A nonzero decoded interval uses that exact value. An all-zero extension consumes the same four bytes and uses the saved DatasetteZeroGapDelay, including a configured zero interval that ends pulse scheduling. A missing extension byte produces no gap and leaves the position at the zero marker on repeated reads. The next complete pulse starts at the next byte after the extension. Source pin cc67418cba58e71d8e70fd353e9de47199ad2075 datasette/datasette.c:503-533,603-629,810-826.
+9. `ac-v0-default-live-adjacent-bytes`. On the regular C64 live playback path at the default zero-gap setting, TAP v0 bytes `00 40 1F 00` produce four consecutive gaps of 2500, 512, 248 and 2500 cycles. The fifth read reaches end of tape. VICE reads each zero and each following byte independently in `datasette/datasette.c:503-533`.
 
 ### Source References
 
 - `native/vice/vice/doc/vice.texi`: disk/tape image handling, tape settings, tape resources, and TAP file behavior.
+- Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075` implements the block path in `tape/tap.c:389` and the live path in `datasette/datasette.c:503`.
 
 ### Traceability
 
 - **Interfaces:** `ITapeUnit`, `ITapCodec`
 - **Boundary:** FR-HOST-002 exposes TAP mount/eject/status through the host service.
 - **Test Suite:** `TapV0ReadTests`, `TapV1ReadTests`, `TapWriteTests`, `TapHeaderValidationTests`
+- `TapImageTests.Mock_live_v1_extension_and_cursor` and `Live_v1_extension_and_cursor` use the same assertions for timing, following-byte alignment, and repeated reads of a truncated pulse.
+- `StorageRuntimeTests.Tap_V0_ZeroConsumesOneByteAndUsesDefaultGap` checks all four live v0 gaps and end of tape for `ac-v0-default-live-adjacent-bytes`.
 
 ---
 

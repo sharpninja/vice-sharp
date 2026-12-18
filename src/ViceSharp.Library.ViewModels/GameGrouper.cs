@@ -13,6 +13,9 @@ public static class GameGrouper
     /// </summary>
     /// <param name="tiles">The page items in server order.</param>
     /// <returns>One group per distinct name run.</returns>
+    /// <remarks>2026-12-12: FR-ROMM-BROWSE-001/ac-04. Retain the public concrete-list return contract and page-boundary grouping behavior; the analyzer exception is limited to this member.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016:Prefer using collection abstraction instead of implementation",
+        Justification = "2026-12-12, FR-ROMM-BROWSE-001/ac-04: Preserve the existing public List<GameGroup> return signature for binary and source compatibility with mutable grouping consumers. Replacing it with an interface changes the public API.")]
     public static List<GameGroup> GroupConsecutive(IEnumerable<RomTile> tiles)
     {
         ArgumentNullException.ThrowIfNull(tiles);

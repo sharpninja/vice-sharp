@@ -8,6 +8,7 @@ using ViceSharp.RomFetch;
 using Xunit;
 
 /// <summary>FR-INP-006 / TEST-INPUT-001: discover the desktop's shipped VICE maps.</summary>
+/// <remarks>2026-12-12, FR-INP-006 ac-1. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class BundledKeyboardMapTests
 {
     /// <summary>
@@ -21,7 +22,7 @@ public sealed class BundledKeyboardMapTests
     public async Task ListKeyboardMapsAsync_NoExternalVice_ListsBundledMaps()
     {
         var names = new[] { "VICESHARP_ROM_PATH", "VICE_DATA_PATH", "VICE_HOME", "PATH", "XDG_DATA_HOME" };
-        var previous = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        var previous = names.ToDictionary(name => name, Environment.GetEnvironmentVariable, global::System.StringComparer.Ordinal);
         var temporary = Path.Combine(Path.GetTempPath(), "ViceSharpBundledKeymaps", Guid.NewGuid().ToString("N"));
         try
         {
@@ -52,9 +53,9 @@ public sealed class BundledKeyboardMapTests
 
             Assert.Equal(RpcStatusCode.Ok, response.Status.Code);
             Assert.Equal(files.Length, response.KeyboardMaps.Count);
-            Assert.Contains(response.KeyboardMaps, map => map.Id == "c64:gtk3_pos");
-            Assert.Contains(response.KeyboardMaps, map => map.Id == "c64:gtk3_sym_de");
-            Assert.Contains(response.KeyboardMaps, map => map.Id == "c64:sdl_sym_uk");
+            Assert.Contains(response.KeyboardMaps, map => global::System.String.Equals(map.Id, "c64:gtk3_pos", global::System.StringComparison.Ordinal));
+            Assert.Contains(response.KeyboardMaps, map => global::System.String.Equals(map.Id, "c64:gtk3_sym_de", global::System.StringComparison.Ordinal));
+            Assert.Contains(response.KeyboardMaps, map => global::System.String.Equals(map.Id, "c64:sdl_sym_uk", global::System.StringComparison.Ordinal));
             Assert.All(response.KeyboardMaps, map => Assert.StartsWith(bundledRoot, map.SourcePath));
         }
         finally

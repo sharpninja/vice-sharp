@@ -1,0 +1,14 @@
+<Project TreatAsLocalProperty="PathMap">
+  <!--
+    2026-12-13: The operator forbids absolute paths in unit tests, including
+    source paths injected by CallerFilePath and xUnit v3 test attributes.
+    A local compiler map preserves relative repository source locations even
+    when a Windows validation build supplies a global staging PathMap.
+    MSBuild forwards that original global value to referenced projects.
+    This import is restricted to the ordinary unit-project ownership roster.
+  -->
+  <PropertyGroup>
+    <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))=./</PathMap>
+    <PathMap Condition="'$(NuGetPackageRoot)' != ''">$(PathMap),$([MSBuild]::NormalizeDirectory('$(NuGetPackageRoot)'))=./packages/</PathMap>
+  </PropertyGroup>
+</Project>

@@ -10,6 +10,7 @@ using Xunit;
 /// <summary>
 /// FR-VIC20-006. Vic20 unit 8 defaults to 1540; C64 remains 1541.
 /// </summary>
+/// <remarks>2026-12-12: FR-VIC20-006. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class Vic20DriveDefaultTests
 {
     [Fact]
@@ -22,13 +23,16 @@ public sealed class Vic20DriveDefaultTests
         Assert.Equal("dos1540-325302+3-01.bin", profile.DefaultDriveDosRomName);
     }
 
+    /// <summary>Runs the existing C64Profile_DefaultDrivePath_Remains1541 contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: FR-VIC20-006. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-VIC20-006: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void C64Profile_DefaultDrivePath_Remains1541()
     {
         // C64 does not store DefaultDriveModel on profile; production drive default
         // for true-drive / topology is C1541 DOS name.
         Assert.Equal("dos1541-325302-01+901229-05.bin", C1541ViceRomNames.Dos1541);
-        Assert.NotEqual(C1541ViceRomNames.Dos1540, C1541ViceRomNames.Dos1541);
+        Assert.NotEqual(C1541ViceRomNames.Dos1540, C1541ViceRomNames.Dos1541, global::System.StringComparer.Ordinal);
 
         // Topology for x64sc drive attach does not inject dos1540.
         var args = ViceArgsParser.Parse("x64sc", new[] { "-8", "disk.d64" });

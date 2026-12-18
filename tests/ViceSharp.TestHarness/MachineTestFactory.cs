@@ -4,6 +4,8 @@ using ViceSharp.Abstractions;
 using ViceSharp.Architectures.C64;
 using ViceSharp.Architectures.Vic20;
 using ViceSharp.Core;
+using ViceSharp.Host.Runtime;
+using ViceSharp.Protocol;
 using ViceSharp.RomFetch;
 
 internal static class MachineTestFactory
@@ -18,6 +20,19 @@ internal static class MachineTestFactory
     {
         var builder = new ArchitectureBuilder(CreateC64RomProvider());
         return builder.Build(descriptor);
+    }
+
+    /// <summary>
+    /// 2026-11-28, FR-IECVDRIVE-001 ac-c64-clocked-simulated-unit-mode.
+    /// Build a real C64 host session using the selected IEC drive mode.
+    /// </summary>
+    public static EmulatorRuntimeSession CreateC64RuntimeSession(string modelSelector = "c64", bool trueDrive = false)
+    {
+        var descriptor = new C64Descriptor(modelSelector);
+        var builder = new ArchitectureBuilder(CreateC64RomProvider());
+        var factory = new DefaultEmulatorRuntimeFactory(builder, [descriptor], descriptor.Profile.Id);
+        var request = new CreateEmulatorSessionRequest(descriptor.Profile.Id, "C64 test runtime");
+        return factory.Create(request, trueDrive);
     }
 
     public static IMachine CreateVic20Machine()

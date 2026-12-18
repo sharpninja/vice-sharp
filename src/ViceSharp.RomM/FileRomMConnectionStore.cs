@@ -10,6 +10,7 @@ namespace ViceSharp.RomM;
 /// FR-ROMM-CONN-001 (AC-CONN-05). File-backed connection metadata with the credential protected
 /// for the current Windows user. Legacy plaintext files are migrated on first successful load.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-ROMM-CONN-001/ac-05. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class FileRomMConnectionStore : IRomMConnectionStore
 {
     private static readonly JsonTypeInfo<RomMConnection> LegacyInfo =
@@ -148,9 +149,3 @@ public sealed class FileRomMConnectionStore : IRomMConnectionStore
         }
     }
 }
-
-internal sealed record StoredRomMConnection(
-    string BaseUrl,
-    RomMAuthMode AuthMode,
-    string ProtectedToken,
-    string? Username);

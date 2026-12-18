@@ -22,6 +22,8 @@ ViceSharp.Abstractions     55 public interface declarations, value types, attrib
     |       |
     |       +-- ViceSharp.Chips          CPU, VIC-II, SID, CIA, VIA, PLA implementations
     |       |
+    |       +-- ViceSharp.Peripherals.C64  Commodore 64-family peripheral implementations
+    |       |
     |       +-- ViceSharp.Architectures  C64, VIC-20, C1541, ad-hoc, and multisystem definitions
     |
     +-- ViceSharp.SourceGen    Roslyn source generator
@@ -55,7 +57,17 @@ ViceSharp.Host.Xbox remain frozen legacy projects. Xbox/UWP is outside
 the supported product scope.
 ```
 
+### Peripheral libraries and discovery
+
+Organize peripheral implementations by hardware family. Use `ViceSharp.Peripherals.Shared` for peripherals shared across families, `ViceSharp.Peripherals.C64` for C64 hardware, `ViceSharp.Peripherals.CBM264` for C16 and Plus/4 hardware, and `ViceSharp.Peripherals.PET` for PET-family hardware. Use `PET` and `CBM264` as the namespace suffixes for those system families.
+
+C64 peripherals are also compatible with C128. List that compatibility in the C64 peripheral catalog so the same entry appears for either system. Use distinct supported-system IDs for individual systems within a family where a compatibility distinction is needed.
+
+Expose a stable identifier, display name, description, supported systems and feature identifiers through `IPeripheral.Metadata`. Catalog entries and attached devices share this information. The host can query catalog metadata before attaching a device, and a UI can filter choices by system or feature.
+
 ## Host/UI gRPC Boundary
+
+Validate acceptance criteria at the boundary where the behavior is specified. Evidence from a CQRS handler can satisfy a handler-level criterion. Run UI validation for criteria that specify UI behavior.
 
 `ViceSharp.Host` is the composition boundary for UI-facing emulator sessions. It creates machines from architecture descriptors, owns media and state services, and exposes control, remote output, input, media, snapshot, capture, and diagnostic operations through TR-GRPC-BOUNDARY-001.
 

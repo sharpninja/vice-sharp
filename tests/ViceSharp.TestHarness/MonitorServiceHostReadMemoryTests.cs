@@ -16,6 +16,7 @@ using Xunit;
 /// Third MonitorService RPC slice in BACKFILL-HOSTUI-001 after
 /// ReadRegistersAsync (#90) and DisassembleAsync (#98).
 /// </summary>
+/// <remarks>2026-12-12, FR-MON-002 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class MonitorServiceHostReadMemoryTests
 {
     private const int AddressSpaceSize = 0x10000;
@@ -199,7 +200,7 @@ public sealed class MonitorServiceHostReadMemoryTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await monitorService.ReadMemoryAsync(
                 new MonitorReadMemoryRequest(session.SessionId, 0xC000, 4),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     private static EmulatorRuntimeSession CreateMinimalSession()

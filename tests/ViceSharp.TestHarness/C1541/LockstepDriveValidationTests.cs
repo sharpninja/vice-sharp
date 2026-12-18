@@ -18,6 +18,7 @@ using Xunit;
 /// shim-level toggle for VICE's DriveTrueEmulation resource, which is
 /// separate from the read accessors landed here.
 /// </summary>
+/// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class LockstepDriveValidationTests : IAsyncLifetime
 {
@@ -26,7 +27,7 @@ public sealed class LockstepDriveValidationTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _fixture = new ViceMachineValidationFixture("c64");
-        await _fixture.InitializeAsync();
+        await _fixture.InitializeAsync().ConfigureAwait(true);
     }
 
     public ValueTask DisposeAsync()

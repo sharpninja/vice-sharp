@@ -11,6 +11,41 @@ using Xunit;
 public sealed class SemaphoreEmulationGatePacingTests
 {
     /// <summary>
+    /// TR-PACESEL-STRAT-001 ac-semaphore-no-wait-while-behind.
+    /// Use case: Apply independent timer and CPU-cycle samples to the pacing assertions.
+    /// Acceptance: A timer wait while the emulated clock is behind, or skipping the wait when caught up, fails.
+    /// </summary>
+    [Fact]
+    public void Mock_semaphore_wait_assertions_reject_late_and_early_waits()
+    {
+        AssertSemaphoreWaits((now, cycles) => cycles >= 2000 * now);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSemaphoreWaits((_, _) => true));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSemaphoreWaits((_, _) => false));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSemaphoreWaits((now, cycles) => cycles > 2000 * now));
+    }
+
+    /// <summary>TR-PACESEL-STRAT-001 ac-semaphore-no-wait-while-behind. One MHz at 200% targets two thousand clocks per millisecond.</summary>
+    private static void AssertSemaphoreWaits(Func<long, long, bool> shouldWait)
+    {
+        Assert.False(shouldWait(100, 199999));
+        Assert.True(shouldWait(100, 200000));
+        Assert.True(shouldWait(100, 200001));
+        Assert.False(shouldWait(101, 200001));
+    }
+
+    /// <summary>
+    /// TR-PACESEL-STRAT-001 ac-semaphore-no-wait-while-behind.
+    /// Use case: The live desktop limiter makes its decision from the clock after the batch.
+    /// Acceptance: The exact 200% clock target enables timer wait, while one clock of debt continues.
+    /// </summary>
+    [Fact]
+    public void Semaphore_waits_at_or_ahead_of_its_rate_after_each_batch()
+    {
+        AssertSemaphoreWaits((now, cycles) => SemaphoreEmulationGate.ShouldWaitAtLatestCycle(
+            1_000_000, 200, 1_000, 0, 0, now, cycles));
+    }
+
+    /// <summary>
     /// FR-PACESEL-001 / TR-PACESEL-STRAT-001 / BUG-THROTTLE-001 / TEST-SYSINDEP-001.
     /// Use case: true-drive IEC LOAD is sensitive to pump fragmentation. The Semaphore gate
     ///   must advance one full paced quantum even when the persistent anchor says the master

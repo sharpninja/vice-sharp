@@ -3,18 +3,6 @@ using System.Text;
 namespace ViceSharp.Launcher;
 
 /// <summary>
-/// Parsed descriptor from a topology YAML that may include testbench keys.
-/// ARCH-TESTBENCH-001 / CLI-LAUNCHER-001.
-/// </summary>
-public sealed record ViceTopologyDescriptor
-{
-    public bool? DebugCart { get; init; }
-    public long? LimitCycles { get; init; }
-    public string? HostKind { get; init; }
-    public string RawYaml { get; init; } = string.Empty;
-}
-
-/// <summary>
 /// Maps a <see cref="ViceArgs"/> bundle to a multi-system YAML topology
 /// string the main ViceSharp.Console host can consume via
 /// <c>--machine-yaml</c>.
@@ -30,6 +18,7 @@ public sealed record ViceTopologyDescriptor
 /// emulated cheap path (deferred; current implementation always uses
 /// kind C1541). VIC-20 default DOS is 1540 when a drive image is attached.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-CFG-001/ac-02. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public static class ViceTopologyBuilder
 {
     public static string BuildYaml(ViceArgs args)
@@ -86,8 +75,8 @@ public static class ViceTopologyBuilder
         value = false;
         if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
         var rest = line[prefix.Length..].Trim().ToLowerInvariant();
-        if (rest == "true") { value = true; return true; }
-        if (rest == "false") { value = false; return true; }
+        if (string.Equals(rest, "true", StringComparison.Ordinal)) { value = true; return true; }
+        if (string.Equals(rest, "false", StringComparison.Ordinal)) { value = false; return true; }
         return false;
     }
 
@@ -95,7 +84,7 @@ public static class ViceTopologyBuilder
     {
         value = 0;
         if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-        return long.TryParse(line[prefix.Length..].Trim(), out value);
+        return long.TryParse(line[prefix.Length..].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.CurrentCulture, out value);
     }
 
     private static bool TryParseYamlString(string line, string prefix, out string value)
@@ -145,15 +134,15 @@ public static class ViceTopologyBuilder
 
     private static void AppendDrive(StringBuilder yaml, int deviceNumber, string imagePath, string? dosRomName = null)
     {
-        yaml.AppendLine($"    - id: drive-{deviceNumber}");
+        yaml.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"    - id: drive-{deviceNumber}");
         yaml.AppendLine($"      kind: C1541");
-        yaml.AppendLine($"      deviceNumber: {deviceNumber}");
+        yaml.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"      deviceNumber: {deviceNumber}");
         if (!string.IsNullOrWhiteSpace(dosRomName))
             yaml.AppendLine($"      dosRomName: {dosRomName}");
         yaml.AppendLine($"      diskImagePath: {imagePath.Replace('\\', '/')}");
         yaml.AppendLine($"      busAttachments:");
         yaml.AppendLine($"        - busId: IEC");
-        yaml.AppendLine($"          endpointName: drive-{deviceNumber}");
+        yaml.AppendLine(System.Globalization.CultureInfo.CurrentCulture, $"          endpointName: drive-{deviceNumber}");
     }
 
     /// <summary>

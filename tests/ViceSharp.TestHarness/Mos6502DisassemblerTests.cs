@@ -127,6 +127,7 @@ public sealed class Mos6502DisassemblerTests
     /// seven expected instruction texts in order, proving the stream never desyncs on
     /// absolute-mode stores.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-c64-coordinator-reset-epoch, ac-c64-cartridge-packed-banks). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void WalkStream_LoaderStub_DoesNotDesyncOnAbsoluteStores()
     {
@@ -148,7 +149,7 @@ public sealed class Mos6502DisassemblerTests
 
         Assert.Equal(
             new[] { "SEI", "LDA #$1B", "STA $0314", "LDA #$15", "STA $0315", "LDX #$01", "STX $D01A" },
-            decoded);
+            decoded, StringComparer.Ordinal);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -9,6 +10,8 @@ using ViceSharp.Avalonia.Persistence;
 using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Avalonia.Views;
 using Xunit;
+
+[assembly: AvaloniaTestApplication(typeof(ViceSharp.Heads.Tests.DesktopContractApp))]
 
 namespace ViceSharp.Heads.Tests;
 
@@ -31,7 +34,7 @@ public sealed class SettingsDesktopLayoutTests
             var footer = Assert.IsType<WrapPanel>(layout.Children[0]);
             var scroll = Assert.IsType<ScrollViewer>(layout.Children[1]);
             var restart = Assert.Single(footer.Children.OfType<Button>(),
-                button => AutomationProperties.GetAutomationId(button) == "Settings.ApplyRestart");
+                button => string.Equals(AutomationProperties.GetAutomationId(button), "Settings.ApplyRestart", StringComparison.Ordinal));
             Assert.True(footer.Bounds.Bottom <= layout.Bounds.Height);
             Assert.True(restart.Bounds.Right <= footer.Bounds.Width);
             Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
@@ -39,7 +42,7 @@ public sealed class SettingsDesktopLayoutTests
             var memory = Assert.Single(view.GetVisualDescendants().OfType<Expander>(),
                 group => Equals(group.Header, "VIC-20 memory"));
             Assert.False(memory.IsVisible);
-            model.SelectedMachineProfile = Assert.Single(model.MachineProfiles, profile => profile.Id == "vic20");
+            model.SelectedMachineProfile = Assert.Single(model.MachineProfiles, profile => string.Equals(profile.Id, "vic20", StringComparison.Ordinal));
             Dispatcher.UIThread.RunJobs();
             Assert.True(memory.IsVisible);
             Assert.True(memory.IsExpanded);
@@ -48,7 +51,7 @@ public sealed class SettingsDesktopLayoutTests
             memory.IsExpanded = true;
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(memory.GetVisualDescendants().OfType<ToggleSwitch>(),
-                control => AutomationProperties.GetAutomationId(control) == "Settings.Vic20Blk0");
+                control => string.Equals(AutomationProperties.GetAutomationId(control), "Settings.Vic20Blk0", StringComparison.Ordinal));
         }
         finally
         {

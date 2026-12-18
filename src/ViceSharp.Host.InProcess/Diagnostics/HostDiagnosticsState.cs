@@ -2,9 +2,11 @@ using ViceSharp.Protocol;
 
 namespace ViceSharp.Host.Diagnostics;
 
+/// <remarks>2026-12-12, FR-HOST-005 ac-06. Mechanical analyzer repair preserves the existing declarations, operation order, defaults and public contracts; no acceptance claim.</remarks>
 public sealed class HostDiagnosticsState
 {
-    private readonly object _syncRoot = new();
+    /// <remarks>2026-12-12: FR-HOST-005/ac-06. Use a private typed lock while retaining all existing critical-section boundaries and operation order.</remarks>
+    private readonly System.Threading.Lock _syncRoot = new();
 
     private Uri? _endpoint;
     private string _currentSessionId = string.Empty;
@@ -74,10 +76,3 @@ public sealed class HostDiagnosticsState
             snapshot.LastFrameUpdateUtc);
     }
 }
-
-public sealed record HostDiagnosticsStateSnapshot(
-    Uri? Endpoint,
-    string CurrentSessionId,
-    DateTimeOffset StartedAtUtc,
-    DateTimeOffset LastStatusUpdateUtc,
-    DateTimeOffset LastFrameUpdateUtc);

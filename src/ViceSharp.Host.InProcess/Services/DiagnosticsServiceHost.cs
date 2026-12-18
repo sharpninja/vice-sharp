@@ -85,6 +85,11 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
         return ValueTask.FromResult(new PerformanceSnapshotResponse(RpcStatus.Ok(), BuildSnapshot(status)));
     }
 
+        /// <summary>Configure both service awaits without a UI synchronization-context dependency; preserve yield and delay order.</summary>
+    /// <param name="request">The original host request.</param>
+    /// <param name="cancellationToken">Cancellation for the existing operation.</param>
+    /// <returns>The result of the existing operation, including its unchanged failure or default outcome.</returns>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001/ac-04. Configure both service awaits without a UI synchronization-context dependency; preserve yield and delay order.</remarks>
     public async IAsyncEnumerable<PerformanceSnapshotResponse> WatchPerformanceAsync(
         WatchPerformanceRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -96,9 +101,9 @@ public sealed class DiagnosticsServiceHost : IDiagnosticsService
         {
             yield return await GetPerformanceSnapshotAsync(
                 new PerformanceSnapshotRequest(request.SessionId, request.IntervalMs),
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
 
-            await Task.Delay(interval, cancellationToken);
+            await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
         }
     }
 

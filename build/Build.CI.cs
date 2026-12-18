@@ -2,6 +2,7 @@ using Nuke.Common;
 using Nuke.Common.Tools.DotNet;
 using static Nuke.Common.Tools.DotNet.DotNetTasks;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0047:Declare types in namespaces", Justification = "Retain the existing global Nuke Build entry-point identity across every partial declaration; introducing a namespace would change the bootstrap type contract during analyzer-only maintenance.")]
 partial class Build
 {
     [Parameter("Force a full rebuild (skip incremental caches)")]

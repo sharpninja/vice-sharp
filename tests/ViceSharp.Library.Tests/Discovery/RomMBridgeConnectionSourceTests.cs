@@ -13,6 +13,7 @@ namespace ViceSharp.Library.Tests.Discovery;
 /// RomM connection (URL + Client API Token) from its <c>/romm/v1/connection</c> endpoint, so it can
 /// connect without a pairing code. A non-same-subnet caller gets 403 (-> null); a malformed body -> null.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class RomMBridgeConnectionSourceTests
 {
@@ -23,7 +24,7 @@ public sealed class RomMBridgeConnectionSourceTests
         var ct = TestContext.Current.CancellationToken;
 
         static HttpResponseMessage Router(HttpRequestMessage req) =>
-            req.RequestUri!.AbsolutePath == "/romm/v1/connection"
+            string.Equals(req.RequestUri!.AbsolutePath, "/romm/v1/connection", global::System.StringComparison.Ordinal)
                 ? FakeRomMHandler.Json("""{"url":"http://192.168.1.182:8080","token":"per-user-jwt"}""")
                 : FakeRomMHandler.NotFound();
 

@@ -1,10 +1,11 @@
+using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Cpu;
 
 namespace ViceSharp.Chips.Serial;
 
 /// <summary>
-/// VICE-faithful KERNAL serial-bus traps for the C64 (the "virtual device
+/// VICE-faithful KERNAL serial-bus traps for Commodore machines (the "virtual device
 /// traps" used when True Drive is OFF). It is a direct port of
 /// native/vice/vice/src/serial/serial-trap.c plus the C64 trap table in
 /// src/c64/c64.c: the five low-level KERNAL serial primitives (LISTEN, talk
@@ -13,12 +14,12 @@ namespace ViceSharp.Chips.Serial;
 /// instead of bit-banging the IEC lines. This makes LOAD"$",8 / LOAD"*",8,1 /
 /// LOAD"NAME",8 work without the real serial protocol, exactly as VICE does.
 ///
-/// The trap is installed unconditionally on the simulated C64 CPU but, like
-/// VICE's <c>device_uses_serial_traps()</c>, declines (leaves the instruction
-/// to execute unchanged) unless the addressed device 8-11 has a virtual disk
-/// inserted. With no disk - including every native cycle-parity rig and the
-/// true-drive host C64 (whose disk lives in the emulated 1541, not the simulated
-/// drive) - behaviour is byte-for-byte identical to an untrapped CPU.
+/// The legacy instruction hook uses mounted virtual media to select a device.
+/// The clocked ROM registry uses explicit trap device flags and patches an
+/// instruction-only copy of the KERNAL when a supported device is enabled.
+/// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+/// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-vic20-native-fsdrive-filename. Share the serial
+/// primitives and accept the machine's ROM addresses and signatures as parameters.
 /// </summary>
 public sealed class KernalSerialTrap
 {
@@ -26,7 +27,8 @@ public sealed class KernalSerialTrap
     private const ushort Bsour = 0x95;       // buffered character for the serial bus
     private const ushort StRegister = 0x90;  // KERNAL status byte (ST)
     private const ushort TmpIn = 0xA4;        // serial input temp (C64: serial_trap_init(0xa4))
-    private const ushort ResumeAddress = 0xEDAB; // common KERNAL serial routine tail
+    private const ushort KernalStart = 0xE000;
+    private const byte TrapOpcode = 0x02;
 
     // Command nibbles on the bus under attention.
     private const byte Listen = 0x20;
@@ -47,7 +49,9 @@ public sealed class KernalSerialTrap
     private readonly Mos6502 _cpu;
     private readonly IBus _bus;
     private readonly VirtualDriveServer _server;
-    private readonly TrapEntry[] _traps;
+    private readonly RomSite[] _traps;
+    private readonly ushort _resumeAddress;
+    private readonly ushort _romTrapDriveMask;
     private readonly ushort _minAddress;
     private readonly ushort _maxAddress;
 
@@ -55,9 +59,40 @@ public sealed class KernalSerialTrap
     private byte _trapSecondary;
     private int _activeDevice = -1;
 
-    private readonly record struct TrapEntry(ushort Address, byte Check0, byte Check1, byte Check2, Func<bool> Handler);
+    /// <summary>2026-11-27, ac-vic20-native-fsdrive-filename. The shared serial primitives named by the board's ROM table.</summary>
+    internal enum Primitive { Attention, Send, Receive, Ready }
+
+    /// <summary>2026-11-27, ac-vic20-native-fsdrive-filename. Original ROM signature and its shared handler.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct RomSite(ushort Address, byte Check0, byte Check1, byte Check2, Primitive Operation);
+
+    /// <summary>2026-11-27, ac-vic20-native-fsdrive-filename. Preserve the C64 table from pinned c64/c64.c.</summary>
+    private static readonly RomSite[] C64Sites =
+    [
+        new(0xED24, 0x20, 0x97, 0xEE, Primitive.Attention),
+        new(0xED37, 0x20, 0x8E, 0xEE, Primitive.Attention),
+        new(0xED41, 0x20, 0x97, 0xEE, Primitive.Send),
+        new(0xEE14, 0xA9, 0x00, 0x85, Primitive.Receive),
+        new(0xEEA9, 0xAD, 0x00, 0xDD, Primitive.Ready),
+    ];
 
     public KernalSerialTrap(Mos6502 cpu, IBus bus, VirtualDriveServer server)
+        : this(cpu, bus, server, 0)
+    {
+    }
+
+    /// <summary>
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// Bind the clocked registry to the machine's independent device enable flags.
+    /// </summary>
+    internal KernalSerialTrap(Mos6502 cpu, IBus bus, VirtualDriveServer server, ushort romTrapDriveMask)
+        : this(cpu, bus, server, romTrapDriveMask, 0xEDAB, C64Sites)
+    {
+    }
+
+    /// <summary>2026-11-27, ac-vic20-native-fsdrive-filename. Bind the original ROM sites and successful resume address for the board.</summary>
+    internal KernalSerialTrap(Mos6502 cpu, IBus bus, VirtualDriveServer server, ushort romTrapDriveMask,
+        ushort resumeAddress, ReadOnlySpan<RomSite> sites)
     {
         ArgumentNullException.ThrowIfNull(cpu);
         ArgumentNullException.ThrowIfNull(bus);
@@ -66,17 +101,9 @@ public sealed class KernalSerialTrap
         _cpu = cpu;
         _bus = bus;
         _server = server;
-
-        // c64_serial_traps[] from native/vice/vice/src/c64/c64.c. Check bytes are
-        // the original opcodes at each address in the 901227-03 KERNAL.
-        _traps = new[]
-        {
-            new TrapEntry(0xED24, 0x20, 0x97, 0xEE, Attention),     // SerialListen
-            new TrapEntry(0xED37, 0x20, 0x8E, 0xEE, Attention),     // SerialSaListen
-            new TrapEntry(0xED41, 0x20, 0x97, 0xEE, Send),          // SerialSendByte
-            new TrapEntry(0xEE14, 0xA9, 0x00, 0x85, Receive),       // SerialReceiveByte
-            new TrapEntry(0xEEA9, 0xAD, 0x00, 0xDD, Ready),         // SerialReady
-        };
+        _romTrapDriveMask = (ushort)(romTrapDriveMask & 0x0F00);
+        _resumeAddress = resumeAddress;
+        _traps = sites.ToArray();
 
         _minAddress = ushort.MaxValue;
         _maxAddress = ushort.MinValue;
@@ -96,6 +123,21 @@ public sealed class KernalSerialTrap
         _server.Reset();
     }
 
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. Native restore rollback image of the virtual trap.</summary>
+    internal sealed record Checkpoint(byte Device, byte Secondary, int ActiveDevice, VirtualDriveServer.Checkpoint Server);
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. Capture the command latches and channel data.</summary>
+    internal Checkpoint CaptureCheckpoint() => new(_trapDevice, _trapSecondary, _activeDevice, _server.CaptureCheckpoint());
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. Resume the specific device and secondary address.</summary>
+    internal void RestoreCheckpoint(Checkpoint checkpoint)
+    {
+        _server.RestoreCheckpoint(checkpoint.Server);
+        _trapDevice = checkpoint.Device;
+        _trapSecondary = checkpoint.Secondary;
+        _activeDevice = checkpoint.ActiveDevice;
+    }
+
     /// <summary>
     /// CPU instruction-boundary hook. Invoked with the address about to be
     /// fetched. Returns true when a serial routine was serviced (the handler has
@@ -104,45 +146,95 @@ public sealed class KernalSerialTrap
     /// </summary>
     public bool TryHandle(ushort pc)
     {
-        if (pc < _minAddress || pc > _maxAddress)
+        if (FindTrap(pc) is not { } trap)
             return false;
 
-        for (var i = 0; i < _traps.Length; i++)
-        {
-            ref readonly var trap = ref _traps[i];
-            if (trap.Address != pc)
-                continue;
+        // The prefetch shortcut checks the unmodified ROM signature without I/O side effects.
+        if (_bus.Peek(pc) != trap.Check0 || _bus.Peek((ushort)(pc + 1)) != trap.Check1
+            || _bus.Peek((ushort)(pc + 2)) != trap.Check2)
+            return false;
 
-            // VICE check[] guard: only fire if the KERNAL ROM is banked in and
-            // matches the expected opcode bytes. Peek avoids any I/O side effects.
-            if (_bus.Peek(pc) != trap.Check0
-                || _bus.Peek((ushort)(pc + 1)) != trap.Check1
-                || _bus.Peek((ushort)(pc + 2)) != trap.Check2)
-            {
-                return false;
-            }
-
-            if (!trap.Handler())
-                return false;
-
-            _cpu.PC = ResumeAddress;
-            return true;
-        }
-
-        return false;
+        return ServiceTrap(trap, mapped: false);
     }
 
-    // serial-trap.c device_uses_serial_traps(): only disk devices 8-11 with a
-    // disk inserted are served (printers are not emulated here).
-    private bool DeviceUsesTraps(int device)
+    /// <summary>
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// Apply VICE's three signature checks to a fresh private KERNAL fetch image.
+    /// </summary>
+    internal void InstallRomPatches(byte[] fetchRom)
+    {
+        if (_romTrapDriveMask == 0)
+            return;
+
+        foreach (var trap in _traps)
+        {
+            var offset = trap.Address - KernalStart;
+            if (fetchRom[offset] == trap.Check0 && fetchRom[offset + 1] == trap.Check1 &&
+                fetchRom[offset + 2] == trap.Check2)
+                fetchRom[offset] = TrapOpcode;
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-trap-handled/ac-trap-substitute.
+    /// Dispatch a fetched trap by PC. A declined handler returns the packed
+    /// original instruction. An unknown address returns the JAM sentinel.
+    /// </summary>
+    internal uint DispatchRomTrap(ushort pc)
+    {
+        if (FindTrap(pc) is not { } trap)
+            return uint.MaxValue;
+        return ServiceTrap(trap, mapped: true) ? 0 : (uint)(trap.Check0 | trap.Check1 << 8 | trap.Check2 << 16);
+    }
+
+    /// <summary>
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// Resolve a PC against the common serial trap definitions.
+    /// </summary>
+    private RomSite? FindTrap(ushort pc)
+    {
+        if (pc < _minAddress || pc > _maxAddress)
+            return null;
+        for (var i = 0; i < _traps.Length; i++)
+        {
+            if (_traps[i].Address == pc)
+                return _traps[i];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-trap-handled.
+    /// Run the shared serial primitive and commit its resume PC on success.
+    /// </summary>
+    private bool ServiceTrap(RomSite trap, bool mapped)
+    {
+        bool handled = trap.Operation switch
+        {
+            Primitive.Attention => Attention(mapped),
+            Primitive.Send => Send(mapped),
+            Primitive.Receive => Receive(mapped),
+            Primitive.Ready => Ready(mapped),
+            _ => throw new InvalidOperationException("The serial trap has no handler.")
+        };
+        if (handled)
+            _cpu.PC = _resumeAddress;
+        return handled;
+    }
+
+    /// <summary>
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// Mapped traps use the configured virtual drive flags. The legacy hook uses media presence.
+    /// </summary>
+    private bool DeviceUsesTraps(int device, bool mapped)
     {
         if (device < 8 || device > 11)
             return false;
-        return _server.HasDisk(device);
+        return mapped ? (_romTrapDriveMask & (1 << device)) != 0 : _server.HasDisk(device);
     }
 
     // serial_trap_attention()
-    private bool Attention()
+    private bool Attention(bool mapped)
     {
         var iecdata = _bus.Read(Bsour);
 
@@ -159,11 +251,102 @@ public sealed class KernalSerialTrap
             _activeDevice = iecdata & DeviceMask;
         }
 
-        if (!DeviceUsesTraps(_activeDevice))
+        { if (TryAttentionPhase35(ref @iecdata, ref @mapped, out var returnedValueAtCall35)) return returnedValueAtCall35; }
+
+        ClearCarry();
+        ClearInterrupt();
+        return true;
+    }
+
+    // send_listen_talk_secondary()
+    private void SendListenTalkSecondary(byte b)
+    {
+        _trapSecondary = b;
+        switch (_trapDevice & 0xF0)
+        {
+            case Listen:
+            case Talk:
+                SetStatus(_server.ListenTalk(_trapDevice, _trapSecondary));
+                break;
+        }
+    }
+
+    // serial_trap_send()
+    private bool Send(bool mapped)
+    {
+        if (!DeviceUsesTraps(_activeDevice, mapped))
+            return false;
+
+        if (_trapSecondary == 0)
+            SendListenTalkSecondary(Secondary + 0);
+
+        var iecdata = _bus.Read(Bsour);
+        SetStatus(_server.Write(_trapDevice, _trapSecondary, iecdata));
+
+        ClearCarry();
+        ClearInterrupt();
+        return true;
+    }
+
+    // serial_trap_receive()
+    private bool Receive(bool mapped)
+    {
+        if (!DeviceUsesTraps(_activeDevice, mapped))
+            return false;
+
+        if (_trapSecondary == 0)
+            SendListenTalkSecondary(Secondary + 0);
+
+        var (data, status) = _server.Read(_trapDevice, _trapSecondary);
+        SetStatus(status);
+
+        _bus.Write(TmpIn, data);
+
+        // Set registers exactly as the KERNAL ACPTR routine would.
+        _cpu.A = data;
+        SetSign((data & 0x80) != 0);
+        SetZero(data == 0);
+        ClearCarry();
+        ClearInterrupt();
+        return true;
+    }
+
+    // serial_trap_ready()
+    private bool Ready(bool mapped)
+    {
+        if (!DeviceUsesTraps(_activeDevice, mapped))
+            return false;
+
+        _cpu.A = 1;
+        SetSign(false);
+        SetZero(false);
+        ClearInterrupt();
+        return true;
+    }
+
+    private void SetStatus(byte status)
+        => _bus.Write(StRegister, (byte)(_bus.Read(StRegister) | status));
+
+    private void ClearCarry() => _cpu.P &= unchecked((byte)~FlagCarry);
+
+    private void ClearInterrupt() => _cpu.P &= unchecked((byte)~FlagInterrupt);
+
+    private void SetSign(bool on)
+        => _cpu.P = on ? (byte)(_cpu.P | FlagNegative) : (byte)(_cpu.P & unchecked((byte)~FlagNegative));
+
+    private void SetZero(bool on)
+        => _cpu.P = on ? (byte)(_cpu.P | FlagZero) : (byte)(_cpu.P & unchecked((byte)~FlagZero));
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Attention operations and their original early-return boundary.</summary>
+    private bool TryAttentionPhase35(ref byte @iecdata, ref bool @mapped, out bool returnedValue35)
+    {
+        returnedValue35 = default;
+        if (!DeviceUsesTraps(_activeDevice, mapped))
         {
             if (iecdata is Unlisten or Untalk)
                 _activeDevice = 0;
-            return false;
+            { returnedValue35 = false; return true; }
         }
 
         if (iecdata == Unlisten)
@@ -201,88 +384,6 @@ public sealed class KernalSerialTrap
 
         if (!_server.HasDisk(_trapDevice))
             SetStatus(0x80);
-
-        ClearCarry();
-        ClearInterrupt();
-        return true;
+        return false;
     }
-
-    // send_listen_talk_secondary()
-    private void SendListenTalkSecondary(byte b)
-    {
-        _trapSecondary = b;
-        switch (_trapDevice & 0xF0)
-        {
-            case Listen:
-            case Talk:
-                SetStatus(_server.ListenTalk(_trapDevice, _trapSecondary));
-                break;
-        }
-    }
-
-    // serial_trap_send()
-    private bool Send()
-    {
-        if (!DeviceUsesTraps(_activeDevice))
-            return false;
-
-        if (_trapSecondary == 0)
-            SendListenTalkSecondary(Secondary + 0);
-
-        var iecdata = _bus.Read(Bsour);
-        SetStatus(_server.Write(_trapDevice, _trapSecondary, iecdata));
-
-        ClearCarry();
-        ClearInterrupt();
-        return true;
-    }
-
-    // serial_trap_receive()
-    private bool Receive()
-    {
-        if (!DeviceUsesTraps(_activeDevice))
-            return false;
-
-        if (_trapSecondary == 0)
-            SendListenTalkSecondary(Secondary + 0);
-
-        var (data, status) = _server.Read(_trapDevice, _trapSecondary);
-        SetStatus(status);
-
-        _bus.Write(TmpIn, data);
-
-        // Set registers exactly as the KERNAL ACPTR routine would.
-        _cpu.A = data;
-        SetSign((data & 0x80) != 0);
-        SetZero(data == 0);
-        ClearCarry();
-        ClearInterrupt();
-        return true;
-    }
-
-    // serial_trap_ready()
-    private bool Ready()
-    {
-        if (!DeviceUsesTraps(_activeDevice))
-            return false;
-
-        _cpu.A = 1;
-        SetSign(false);
-        SetZero(false);
-        ClearInterrupt();
-        return true;
-    }
-
-    private void SetStatus(byte status)
-        => _bus.Write(StRegister, (byte)(_bus.Read(StRegister) | status));
-
-    private void ClearCarry() => _cpu.P &= unchecked((byte)~FlagCarry);
-
-    private void ClearInterrupt() => _cpu.P &= unchecked((byte)~FlagInterrupt);
-
-    private void SetSign(bool on)
-        => _cpu.P = on ? (byte)(_cpu.P | FlagNegative) : (byte)(_cpu.P & unchecked((byte)~FlagNegative));
-
-    private void SetZero(bool on)
-        => _cpu.P = on ? (byte)(_cpu.P | FlagZero) : (byte)(_cpu.P & unchecked((byte)~FlagZero));
 }

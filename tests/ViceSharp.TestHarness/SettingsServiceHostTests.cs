@@ -22,6 +22,7 @@ using Xunit;
 /// the tests do not require C64 ROM assets on disk and can run in any
 /// worktree.
 /// </summary>
+/// <remarks>2026-12-12: FR-PACESEL-001; FR-WARP-001; TEST-PACESEL-001; TR-PACESEL-STRAT-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class SettingsServiceHostTests
 {
     /// <summary>
@@ -367,6 +368,8 @@ public sealed class SettingsServiceHostTests
     /// <see cref="OperationCanceledException"/> (matching the
     /// <c>ThrowIfCancellationRequested</c> contract).
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-PACESEL-001; FR-WARP-001; TEST-PACESEL-001; TR-PACESEL-STRAT-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task ListProfilesAsync_CancelledToken_Throws()
     {
@@ -381,7 +384,7 @@ public sealed class SettingsServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await settingsService.ListProfilesAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -393,6 +396,8 @@ public sealed class SettingsServiceHostTests
     /// <see cref="OperationCanceledException"/> before any session
     /// lookup occurs.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-PACESEL-001; FR-WARP-001; TEST-PACESEL-001; TR-PACESEL-STRAT-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task GetSettingsAsync_CancelledToken_Throws()
     {
@@ -407,7 +412,7 @@ public sealed class SettingsServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await settingsService.GetSettingsAsync(
                 new SessionRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -421,6 +426,8 @@ public sealed class SettingsServiceHostTests
     /// <see cref="OperationCanceledException"/>, and the session's
     /// limiter rate remains untouched after the throw.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-PACESEL-001; FR-WARP-001; TEST-PACESEL-001; TR-PACESEL-STRAT-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task UpdateSettingsAsync_CancelledToken_Throws()
     {
@@ -436,7 +443,7 @@ public sealed class SettingsServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await settingsService.UpdateSettingsAsync(
                 new UpdateSettingsRequest(session.SessionId, Limiter: new LimiterSettingsDto(200, true)),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
         Assert.Equal(originalRate, session.LimiterRatePercent);
     }
 
@@ -449,6 +456,8 @@ public sealed class SettingsServiceHostTests
     /// <see cref="OperationCanceledException"/> before any validation
     /// work begins.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-PACESEL-001; FR-WARP-001; TEST-PACESEL-001; TR-PACESEL-STRAT-001; TR-WARP-STATUS-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task ValidateResourcesAsync_CancelledToken_Throws()
     {
@@ -463,7 +472,7 @@ public sealed class SettingsServiceHostTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await settingsService.ValidateResourcesAsync(
                 new ValidateSettingsResourcesRequest(session.SessionId),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     /// <summary>

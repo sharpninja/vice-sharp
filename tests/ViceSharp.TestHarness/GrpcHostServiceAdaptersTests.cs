@@ -728,7 +728,8 @@ public sealed class GrpcHostServiceAdaptersTests
         protected override Metadata ResponseTrailersCore => _responseTrailers;
         protected override Status StatusCore { get => _status; set => _status = value; }
         protected override WriteOptions? WriteOptionsCore { get => _writeOptions; set => _writeOptions = value; }
-        protected override AuthContext AuthContextCore => new("Anonymous", new Dictionary<string, List<AuthProperty>>());
+        /// <remarks>2026-12-12: FR-UIDROP-002 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
+        protected override AuthContext AuthContextCore => new("Anonymous", new Dictionary<string, List<AuthProperty>>(StringComparer.Ordinal));
         protected override Task WriteResponseHeadersAsyncCore(Metadata responseHeaders) => Task.CompletedTask;
         protected override ContextPropagationToken CreatePropagationTokenCore(ContextPropagationOptions? options)
             => throw new NotSupportedException();

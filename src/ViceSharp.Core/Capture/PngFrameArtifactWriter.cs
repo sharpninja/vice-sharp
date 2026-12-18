@@ -10,6 +10,7 @@ namespace ViceSharp.Core.Capture;
 /// structurally valid container are required by
 /// FR-MED-001 / TR-MEDIA-001 / RUNTIME-CAPTURE-002.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MED-005 ac-03. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class PngFrameArtifactWriter
 {
     // PNG signature: 8 bytes
@@ -37,8 +38,12 @@ public static class PngFrameArtifactWriter
         // Compress raw image data with zlib (Deflate with zlib header = PNG IDAT).
         var compressedData = CompressWithZlib(rawData);
 
-        await using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await using var writer = new BinaryWriter(stream, System.Text.Encoding.ASCII, leaveOpen: true);
+        var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var streamLifetime = stream.ConfigureAwait(continueOnCapturedContext: true);
+        var writer = new BinaryWriter(stream, System.Text.Encoding.ASCII, leaveOpen: true);
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var writerLifetime = writer.ConfigureAwait(continueOnCapturedContext: true);
 
         // PNG signature
         writer.Write(PngSignature);

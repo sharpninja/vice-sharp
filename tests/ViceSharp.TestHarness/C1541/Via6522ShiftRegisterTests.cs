@@ -4,6 +4,7 @@ using FluentAssertions;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.IEC;
 using ViceSharp.Core;
+using ViceSharp.Core.Snapshots;
 using Xunit;
 
 /// <summary>
@@ -29,6 +30,68 @@ public sealed class Via6522ShiftRegisterTests
         via.Reset();
         return (via, irq);
     }
+
+    /// <summary>
+    /// 2026-11-27, FR-VIA-002 ac-native-shift-half-phase. Resume the pending
+    /// PHI2 output and input at their actual half-phase, with CB2 independent.
+    /// </summary>
+    [Theory]
+    [InlineData(0x18, 14, 0x01)]
+    [InlineData(0x08, 15, 0x09)]
+    public void Native_shift_alarm_resumes_the_saved_half_phase(byte acr, byte phase, byte pins)
+    {
+        var (via, irq) = CreateVia();
+        var source = ShiftSource(acr, phase, pins) with { Phi2ShiftAlarm = 5001 };
+        via.RestoreCheckpoint(source.ProjectTimerAndPortCheckpoint(5000, "test VIA"));
+        via.Tick();
+        Assert.Equal(0x80, via.Peek(Base + 0x0A));
+        Assert.Equal(0, via.Peek(Base + 0x0D) & IfrSr);
+
+        via.Tick();
+        Assert.Equal(0x01, via.Peek(Base + 0x0A));
+        if (acr == 0x18)
+        {
+            Assert.True(via.Cb2State);
+            Assert.Equal(0, via.Peek(Base + 0x0D) & IfrSr);
+            via.Tick();
+        }
+        Assert.Equal(16, via.CaptureCheckpoint().NativeTimers.GetValueOrDefault().Shift.Phase);
+        Assert.Equal(IfrSr, via.Peek(Base + 0x0D) & IfrSr);
+        Assert.True(irq.IsAsserted);
+    }
+
+    /// <summary>2026-11-27, FR-VIA-002 ac-native-shift-half-phase. Preserve the T2 latch period and free-running wrap.</summary>
+    [Fact]
+    public void Native_timer2_reload_clocks_free_running_shift()
+    {
+        var (via, irq) = CreateVia();
+        var source = ShiftSource(0x10, 15, 0x01) with
+        {
+            Timer2Zero = 5255, Timer2LowAlarm = 5255, Timer2UnderflowAlarm = 5000, Timer2LatchLow = 5,
+            Timer2High = 0x7F, Timer2LowActive = true
+        };
+        via.RestoreCheckpoint(source.ProjectTimerAndPortCheckpoint(5000, "test VIA"));
+        via.Tick();
+        var scheduled = via.CaptureCheckpoint().NativeTimers.GetValueOrDefault();
+        Assert.Equal(5262UL, scheduled.Timer2.LowAlarm);
+        Assert.Equal(5001UL, scheduled.Shift.Timer2Alarm);
+        Assert.Equal(15, scheduled.Shift.Phase);
+
+        via.Tick();
+        var completed = via.CaptureCheckpoint().NativeTimers.GetValueOrDefault();
+        Assert.Equal(0, completed.Shift.Phase);
+        Assert.Null(completed.Shift.Timer2Alarm);
+        Assert.Equal(0, via.Peek(Base + 0x0D) & IfrSr);
+        Assert.False(irq.IsAsserted);
+    }
+
+    /// <summary>2026-11-27, ac-native-shift-half-phase. Explicit input fixture at the stock reader boundary.</summary>
+    private static NativeViaContinuation ShiftSource(byte acr, byte phase, byte pins) =>
+        new(5000, 0xFFFF, null, 0, 0, null, null, null, null,
+            PortA: 0, PortB: 0, Ddra: 0, Ddrb: 0, ShiftRegister: 0x80, Acr: acr, Pcr: 0,
+            Ifr: 0, Ier: IfrSr, Timer2LatchLow: 0, Timer2LatchHigh: 0, Timer2Low: 0, Timer2High: 0,
+            Timer2LowActive: false, Timer2IrqAllowed: false, OldPa: 0xFF, OldPb: 0xFF,
+            InputLatchA: 0, InputLatchB: 0, ShiftState: phase, Timer1Pb7: 0, Pins: pins);
 
     /// <summary>
     /// FR/TR: FR-VIA (BACKFILL-VIA shift register).

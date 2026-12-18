@@ -154,6 +154,16 @@ public sealed class AppExceptionMockTests
             case "unconditional-handled": calls[1] = "dispatcher-handled"; break;
             case "unobserved-as-fatal": calls[^1] = "unobserved-terminate"; break;
             case "runtime-recovery": calls.Add("recover-clr"); break;
+            default: ApplyRecoveryAndShutdownScenario(calls, scenario); break;
+        }
+
+        Verify(scenario, () => AssertLifecycle(criterion, calls));
+    }
+
+    private static void ApplyRecoveryAndShutdownScenario(List<string> calls, string scenario)
+    {
+        switch (scenario)
+        {
             case "normal-log": calls.Add("log-cancellation"); break;
             case "changed-result": calls[0] = "success:1"; break;
             case "changed-cancellation": calls[1] = "cancel-as-failure"; break;
@@ -170,8 +180,6 @@ public sealed class AppExceptionMockTests
             case "exit-first": calls.Remove("exit:1"); calls.Insert(0, "exit:1"); break;
             case "unbounded-finalization": calls[2] = "finalize-without-budget"; break;
         }
-
-        Verify(scenario, () => AssertLifecycle(criterion, calls));
     }
 
     /// <summary>TEST-APP-EXCEPTION-002 retains original causes across stops and secondary faults.</summary>
@@ -1600,34 +1608,16 @@ public sealed class AppExceptionMockTests
         var registry = new EmulatorRuntimeRegistry(new AppExceptionBoundary(new RecordingLogger()));
         var architecture = MinimalHostArchitectureDescriptor.Instance;
         var builder = new ArchitectureBuilder();
-        var broken = new EmulatorRuntimeSession("faulted", architecture, builder.Build(architecture))
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
-        var healthy = new EmulatorRuntimeSession("healthy", architecture, builder.Build(architecture))
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
+        var broken = CreateRunningUnthrottledSession("faulted", architecture, builder.Build(architecture));
+        var healthy = CreateRunningUnthrottledSession("healthy", architecture, builder.Build(architecture));
         registry.Add(broken);
         registry.Add(healthy);
         var healthyStart = healthy.Machine.Clock.TotalCycles;
         var service = new InputServiceHost(registry);
         var completion = new TaskCompletionSource<RpcStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var caller = new Thread(() =>
-        {
-            try
-            {
-                var response = service.SetKeyStateAsync(new SetKeyStateRequest(broken.SessionId, "A", true))
-                    .AsTask().GetAwaiter().GetResult();
-                completion.SetResult(response.Status.Code);
-            }
-            catch (Exception exception)
-            {
-                completion.SetException(exception);
-            }
-        }) { IsBackground = true };
+        var caller = CreateRpcCaller(completion, () =>
+            service.SetKeyStateAsync(new SetKeyStateRequest(broken.SessionId, "A", true))
+                .AsTask().GetAwaiter().GetResult().Status.Code);
 
         using var gate = EmulationGateStrategies.CreateGate(strategy);
         var timeout = TimeSpan.FromSeconds(5);
@@ -1661,6 +1651,29 @@ public sealed class AppExceptionMockTests
         AssertInputOwnerIsolation(workerContinued, status, broken.KeyStates.Count);
     }
 
+    private static EmulatorRuntimeSession CreateRunningUnthrottledSession(
+        string id, IArchitectureDescriptor architecture, IMachine machine) =>
+        new(id, architecture, machine)
+        {
+            RunState = EmulatorRunState.Running,
+            LimiterEnabled = false,
+        };
+
+    private static Thread CreateRpcCaller(TaskCompletionSource<RpcStatusCode> completion, Func<RpcStatusCode> invoke)
+    {
+        return new Thread(() =>
+        {
+            try
+            {
+                completion.SetResult(invoke());
+            }
+            catch (Exception exception)
+            {
+                completion.SetException(exception);
+            }
+        }) { IsBackground = true };
+    }
+
     /// <summary>
     /// 2026-11-27: TEST-APP-EXCEPTION-002/fault-isolation queues a real step
     /// request while a desktop gate is about to throw on its worker.
@@ -1684,54 +1697,21 @@ public sealed class AppExceptionMockTests
         var faultReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseFault = new ManualResetEventSlim();
         EmulatorRuntimeSession? broken = null;
-        void StageFault()
-        {
-            faultReady.TrySetResult(System.Threading.Monitor.IsEntered(broken!.SyncRoot));
-            if (!releaseFault.Wait(timeout))
-                throw new TimeoutException("The test did not release the staged worker fault.");
-        }
+        void StageFault() => SignalWorkerFault(broken!, faultReady, releaseFault, timeout);
 
         var faultMachine = new PacingFaultMachine(machine, phase is "pacing" ? fault : null, StageFault);
-        broken = new EmulatorRuntimeSession("faulted", architecture, faultMachine)
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
-        var healthy = new EmulatorRuntimeSession("healthy", architecture, builder.Build(architecture))
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
+        broken = CreateRunningUnthrottledSession("faulted", architecture, faultMachine);
+        var healthy = CreateRunningUnthrottledSession("healthy", architecture, builder.Build(architecture));
         registry.Add(broken);
         registry.Add(healthy);
         var cycleBefore = machine.Clock.TotalCycles;
         var host = new EmulatorHostService(registry, new DefaultEmulatorRuntimeFactory());
         using var gate = EmulationGateStrategies.CreateGate(strategy);
         var completed = new TaskCompletionSource<RpcStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var caller = new Thread(() =>
-        {
-            try
-            {
-                var result = host.StepCycleAsync(new StepCycleRequest(broken.SessionId)).AsTask().GetAwaiter().GetResult();
-                completed.SetResult(result.Status.Code);
-            }
-            catch (Exception exception)
-            {
-                completed.SetException(exception);
-            }
-        }) { IsBackground = true };
+        var caller = CreateRpcCaller(completed, () =>
+            host.StepCycleAsync(new StepCycleRequest(broken.SessionId)).AsTask().GetAwaiter().GetResult().Status.Code);
 
-        var tick = Task.Run(() => gate.Tick(registry, (session, cycles) =>
-        {
-            if (ReferenceEquals(session, broken))
-            {
-                StageFault();
-                throw fault;
-            }
-
-            session.Machine.Clock.Step(cycles);
-            return cycles;
-        }), cancellation);
+        var tick = StartTickWithStagedFault(gate, registry, broken, StageFault, fault, cancellation);
 
         bool heldAtFault;
         try
@@ -1761,6 +1741,32 @@ public sealed class AppExceptionMockTests
                 ReferenceEquals(healthy, remaining)), heldAtFault, ReferenceEquals(primary, fault));
     }
 
+    private static void SignalWorkerFault(
+        EmulatorRuntimeSession broken, TaskCompletionSource<bool> faultReady,
+        ManualResetEventSlim releaseFault, TimeSpan timeout)
+    {
+        faultReady.TrySetResult(System.Threading.Monitor.IsEntered(broken.SyncRoot));
+        if (!releaseFault.Wait(timeout))
+            throw new TimeoutException("The test did not release the staged worker fault.");
+    }
+
+    private static Task<bool> StartTickWithStagedFault(
+        IEmulationGate gate, EmulatorRuntimeRegistry registry, EmulatorRuntimeSession broken,
+        Action stageFault, Exception fault, CancellationToken cancellation)
+    {
+        return Task.Run(() => gate.Tick(registry, (session, cycles) =>
+        {
+            if (ReferenceEquals(session, broken))
+            {
+                stageFault();
+                throw fault;
+            }
+
+            session.Machine.Clock.Step(cycles);
+            return cycles;
+        }), cancellation);
+    }
+
     /// <summary>
     /// 2026-11-26: TEST-APP-EXCEPTION-002/fault-isolation exercises both production
     /// desktop gates and a real registry with two independent registered sessions.
@@ -1779,16 +1785,8 @@ public sealed class AppExceptionMockTests
         var architecture = MinimalHostArchitectureDescriptor.Instance;
         var source = new ArchitectureBuilder();
         var brokenMachine = new PacingFaultMachine(source.Build(architecture), phase is "pacing" ? fault : null);
-        var broken = new EmulatorRuntimeSession("faulted", architecture, brokenMachine)
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
-        var healthy = new EmulatorRuntimeSession("healthy", architecture, source.Build(architecture))
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
+        var broken = CreateRunningUnthrottledSession("faulted", architecture, brokenMachine);
+        var healthy = CreateRunningUnthrottledSession("healthy", architecture, source.Build(architecture));
         registry.Add(broken);
         registry.Add(healthy);
         var capture = new HeldCaptureFinalizer();
@@ -2127,22 +2125,28 @@ public sealed class AppExceptionMockTests
             AssertGrpcCancellation(canceledByOwner, owner, failure);
             deliver.SetResult();
             var escaped = await Record.ExceptionAsync(() => running.WaitAsync(timeout, cancellation));
-            if (canceledByOwner)
-            {
-                Assert.Null(escaped);
-                Assert.Empty(logger.Calls);
-            }
-            else
-            {
-                Assert.Same(failure, escaped);
-                AssertServerCancellationReport(boundary, failure, logger.Calls);
-            }
+            AssertClosingWindowOutcome(canceledByOwner, boundary, failure, escaped, logger);
         }
         finally
         {
             deliver.TrySetResult();
             if (window.IsVisible)
                 window.Close();
+        }
+    }
+
+    private static void AssertClosingWindowOutcome(
+        bool canceledByOwner, string boundary, Exception failure, Exception? escaped, RecordingLogger logger)
+    {
+        if (canceledByOwner)
+        {
+            Assert.Null(escaped);
+            Assert.Empty(logger.Calls);
+        }
+        else
+        {
+            Assert.Same(failure, escaped);
+            AssertServerCancellationReport(boundary, failure, logger.Calls);
         }
     }
 
@@ -2261,35 +2265,18 @@ public sealed class AppExceptionMockTests
         var boundary = route is "desktop-grpc" ? "desktop-owned-async" : route;
         var log = new RecordingLogger();
         var reporter = new AppExceptionBoundary(log);
-        global::Avalonia.Controls.Window window;
-        Func<Func<CancellationToken, Task>, Task> runCallback;
-        if (boundary is "desktop-owned-async")
-        {
-            var scratch = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"));
-            var desktop = new ViceSharp.Avalonia.MainWindow(new ViceSharp.Avalonia.Persistence.SessionPersistence(scratch),
-                new ViceSharp.Avalonia.Host.DisconnectedHostProtocolClient(), reporter);
-            window = desktop;
-            runCallback = desktop.RunOwnedDesktopTaskAsync;
-        }
-        else
-        {
-            var helper = new ViceSharp.AdhocHelper.MainWindow(reporter);
-            window = helper;
-            runCallback = operation => helper.RunOwnedFileTaskAsync(boundary, operation);
-        }
+        var (window, runCallback) = CreateCallbackWindow(boundary, reporter);
 
         var completeCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completeUnrelated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var unrelated = new OperationCanceledException(new CancellationToken(canceled: true));
-        var successfulCalls = 0;
         var canceledCalls = 0;
         var unrelatedCalls = 0;
         var ownerToken = CancellationToken.None;
         window.Show();
         try
         {
-            await runCallback(_ => { ++successfulCalls; return Task.CompletedTask; });
-            AssertCallbackOutcome(boundary, 1, null, new CallbackObservation(successfulCalls, null, log.Calls));
+            await AssertCallbackInvocationsAsync(runCallback, boundary, log, 1);
 
             var canceled = runCallback(async token =>
             {
@@ -2314,9 +2301,7 @@ public sealed class AppExceptionMockTests
             completeCanceled.SetResult();
             var canceledFault = await Record.ExceptionAsync(() => canceled);
             AssertCallbackOutcome(boundary, 1, null, new CallbackObservation(canceledCalls, canceledFault, log.Calls));
-            var callsAfterClose = 0;
-            await runCallback(_ => { ++callsAfterClose; return Task.CompletedTask; });
-            AssertCallbackOutcome(boundary, 0, null, new CallbackObservation(callsAfterClose, null, log.Calls));
+            await AssertCallbackInvocationsAsync(runCallback, boundary, log, 0);
 
             completeUnrelated.SetResult();
             var unrelatedFault = await Record.ExceptionAsync(() => mismatched);
@@ -2324,11 +2309,40 @@ public sealed class AppExceptionMockTests
         }
         finally
         {
-            if (window.IsVisible)
-                window.Close();
-            completeCanceled.TrySetResult();
-            completeUnrelated.TrySetResult();
+            CloseCallbackWindow(window, completeCanceled, completeUnrelated);
         }
+    }
+
+    private static async Task AssertCallbackInvocationsAsync(Func<Func<CancellationToken, Task>, Task> runCallback,
+        string boundary, RecordingLogger log, int expectedCalls)
+    {
+        var calls = 0;
+        await runCallback(_ => { ++calls; return Task.CompletedTask; }).ConfigureAwait(true);
+        AssertCallbackOutcome(boundary, expectedCalls, null, new CallbackObservation(calls, null, log.Calls));
+    }
+
+    private static void CloseCallbackWindow(global::Avalonia.Controls.Window window,
+        TaskCompletionSource completeCanceled, TaskCompletionSource completeUnrelated)
+    {
+        if (window.IsVisible)
+            window.Close();
+        completeCanceled.TrySetResult();
+        completeUnrelated.TrySetResult();
+    }
+
+    private static (global::Avalonia.Controls.Window Window, Func<Func<CancellationToken, Task>, Task> RunCallback)
+        CreateCallbackWindow(string boundary, AppExceptionBoundary reporter)
+    {
+        if (boundary is "desktop-owned-async")
+        {
+            var scratch = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"));
+            var desktop = new ViceSharp.Avalonia.MainWindow(new ViceSharp.Avalonia.Persistence.SessionPersistence(scratch),
+                new ViceSharp.Avalonia.Host.DisconnectedHostProtocolClient(), reporter);
+            return (desktop, desktop.RunOwnedDesktopTaskAsync);
+        }
+
+        var helper = new ViceSharp.AdhocHelper.MainWindow(reporter);
+        return (helper, operation => helper.RunOwnedFileTaskAsync(boundary, operation));
     }
 
     /// <summary>Results observed at the UI callback boundary.</summary>

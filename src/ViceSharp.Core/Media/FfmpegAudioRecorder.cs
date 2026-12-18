@@ -15,7 +15,7 @@ public sealed class FfmpegAudioRecorder : ViceSharp.Abstractions.IAudioRecorder
     private readonly int _sampleRate;
     private readonly int _channels;
     private readonly string _audioBitrate;
-    private readonly object _gate = new();
+    private readonly System.Threading.Lock _gate = new();
     private readonly List<short> _samples = new();
     private int _stopGuard;
     private bool _disposed;
@@ -92,6 +92,7 @@ public sealed class FfmpegAudioRecorder : ViceSharp.Abstractions.IAudioRecorder
     }
 
     /// <inheritdoc />
+    /// <remarks>2026-12-12: FR-MED-005: factor PCM writing and encoding without changing stop, disposal or cleanup boundaries.</remarks>
     public void Stop()
     {
         if (Interlocked.Exchange(ref _stopGuard, 1) != 0)
@@ -104,54 +105,72 @@ public sealed class FfmpegAudioRecorder : ViceSharp.Abstractions.IAudioRecorder
         var pcmPath = Path.Combine(Path.GetTempPath(), "vicesharp-pcm-" + Guid.NewGuid().ToString("N") + ".s16le");
         try
         {
-            var bytes = new byte[samples.Length * 2];
-            for (var i = 0; i < samples.Length; i++)
-                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(i * 2, 2), samples[i]);
-            File.WriteAllBytes(pcmPath, bytes);
-
-            var codec = _format.Equals("mp3", StringComparison.OrdinalIgnoreCase) ? "libmp3lame" : "flac";
-            var start = new ProcessStartInfo(_ffmpegPath)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true
-            };
-            start.ArgumentList.Add("-hide_banner");
-            start.ArgumentList.Add("-loglevel");
-            start.ArgumentList.Add("error");
-            start.ArgumentList.Add("-y");
-            start.ArgumentList.Add("-f");
-            start.ArgumentList.Add("s16le");
-            start.ArgumentList.Add("-ar");
-            start.ArgumentList.Add(_sampleRate.ToString(CultureInfo.InvariantCulture));
-            start.ArgumentList.Add("-ac");
-            start.ArgumentList.Add(_channels.ToString(CultureInfo.InvariantCulture));
-            start.ArgumentList.Add("-i");
-            start.ArgumentList.Add(pcmPath);
-            start.ArgumentList.Add("-c:a");
-            start.ArgumentList.Add(codec);
-            if (codec == "libmp3lame")
-            {
-                start.ArgumentList.Add("-b:a");
-                start.ArgumentList.Add(_audioBitrate);
-            }
-
-            // The requested format selects the container. A .wav target
-            // must not make ffmpeg mux WAV around a flac or mp3 codec.
-            start.ArgumentList.Add("-f");
-            start.ArgumentList.Add(codec == "libmp3lame" ? "mp3" : "flac");
-            start.ArgumentList.Add(_targetPath);
-            using var process = Process.Start(start) ?? throw new InvalidOperationException("ffmpeg did not start.");
-            var stderr = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException("ffmpeg audio encode failed. " + stderr);
+            WritePcmFile(pcmPath, samples);
+            EncodePcmFile(pcmPath);
         }
         finally
         {
             if (File.Exists(pcmPath))
                 File.Delete(pcmPath);
         }
+    }
+
+    /// <summary>2026-12-12: FR-MED-005: retain little-endian PCM conversion before writing the temporary input.</summary>
+    private static void WritePcmFile(string pcmPath, short[] samples)
+    {
+        var bytes = new byte[samples.Length * 2];
+        for (var i = 0; i < samples.Length; i++)
+            System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(i * 2, 2), samples[i]);
+        File.WriteAllBytes(pcmPath, bytes);
+    }
+
+    /// <summary>2026-12-12: FR-MED-005: retain the codec, bitrate and container argument order.</summary>
+    private ProcessStartInfo CreateStartInfo(string pcmPath)
+    {
+        var codec = _format.Equals("mp3", StringComparison.OrdinalIgnoreCase) ? "libmp3lame" : "flac";
+        var start = new ProcessStartInfo(_ffmpegPath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true
+        };
+        start.ArgumentList.Add("-hide_banner");
+        start.ArgumentList.Add("-loglevel");
+        start.ArgumentList.Add("error");
+        start.ArgumentList.Add("-y");
+        start.ArgumentList.Add("-f");
+        start.ArgumentList.Add("s16le");
+        start.ArgumentList.Add("-ar");
+        start.ArgumentList.Add(_sampleRate.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add("-ac");
+        start.ArgumentList.Add(_channels.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add("-i");
+        start.ArgumentList.Add(pcmPath);
+        start.ArgumentList.Add("-c:a");
+        start.ArgumentList.Add(codec);
+        if (string.Equals(codec, "libmp3lame", StringComparison.Ordinal))
+        {
+            start.ArgumentList.Add("-b:a");
+            start.ArgumentList.Add(_audioBitrate);
+        }
+
+        // The requested format selects the container. A .wav target
+        // must not make ffmpeg mux WAV around a flac or mp3 codec.
+        start.ArgumentList.Add("-f");
+        start.ArgumentList.Add(string.Equals(codec, "libmp3lame", StringComparison.Ordinal) ? "mp3" : "flac");
+        start.ArgumentList.Add(_targetPath);
+        return start;
+    }
+
+    /// <summary>2026-12-12: FR-MED-005: retain encoding errors and dispose the process before temporary-input cleanup.</summary>
+    private void EncodePcmFile(string pcmPath)
+    {
+        var start = CreateStartInfo(pcmPath);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("ffmpeg did not start.");
+        var stderr = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException("ffmpeg audio encode failed. " + stderr);
     }
 
     /// <inheritdoc />

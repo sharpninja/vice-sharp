@@ -11,6 +11,8 @@ using Xunit;
 /// MechBoard64 key widths, the function-cap tagging the per-model skin uses, and the
 /// profile -> <see cref="KeycapSkin"/> resolver.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxKeycapModelTests
 {
@@ -18,6 +20,11 @@ public sealed class XboxKeycapModelTests
     // SHIFT-LOCK and C= are 1u, RETURN is 1.5u, and the two bottom-row SHIFTs are 1.25u, so
     // row 3 (15.5u) and row 4 (15.5u) finish slightly LEFT of the full-width rows 1-2 (16u)
     // (operator 2026-07-18); SPACE is 9u; ordinary keys 1u.
+    /// <summary>Preserves the original SpecialKeys_UseAuthenticWidths test or fixture sequence.</summary>
+    /// <param name="keyName">The original keyName test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="expectedUnits">The original expectedUnits test or fixture input; values and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData("Ctrl", 1.5)]
     [InlineData("RunStop", 1.0)]
@@ -33,10 +40,12 @@ public sealed class XboxKeycapModelTests
     [InlineData("1", 1.0)]
     public void SpecialKeys_UseAuthenticWidths(string keyName, double expectedUnits)
     {
-        var key = VirtualKeyboardLayout.Default.AllKeys.First(k => k.KeyName == keyName);
+        var key = VirtualKeyboardLayout.Default.AllKeys.First(k => string.Equals(k.KeyName, keyName, global::System.StringComparison.Ordinal));
         Assert.Equal(expectedUnits, key.EffectiveWidthUnits);
     }
 
+    /// <summary>Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void ShiftLock_IsAOneUnitLatch()
     {
@@ -47,6 +56,8 @@ public sealed class XboxKeycapModelTests
     // The right-edge stagger (operator 2026-07-18): the number and QWERTY rows are the full
     // width (16u) and line up on the right; the home and bottom rows finish slightly LEFT
     // of them (15.5u) and line up with each other, as on the real machine.
+    /// <summary>Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void RowWidths_Rows1And2AreWidest_Rows3And4Inset()
     {
@@ -61,13 +72,16 @@ public sealed class XboxKeycapModelTests
         Assert.True(rowUnits[0] > rowUnits[2], "rows 1-2 must be wider than rows 3-4");
     }
 
+    /// <summary>Preserves the original OnlyTheFunctionKeys_AreTaggedFunctionCaps test or fixture sequence.</summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void OnlyTheFunctionKeys_AreTaggedFunctionCaps()
     {
         var functionCaps = VirtualKeyboardLayout.Default.AllKeys
             .Where(k => k.IsFunctionCap)
             .Select(k => k.KeyName)
-            .OrderBy(n => n)
+            .OrderBy(n => n, global::System.Collections.Generic.Comparer<string>.Default)
             .ToArray();
 
         Assert.Equal(new[] { "F1", "F3", "F5", "F7" }, functionCaps);
@@ -76,6 +90,11 @@ public sealed class XboxKeycapModelTests
     // "reconcile with real C64 keyboard": the legend fits the longest line to the CAP WIDTH,
     // so single-char legends stay large and multi-char legends (INST/DEL on a 1u cap, RESTORE
     // on a 1.5u cap) shrink to fit instead of clipping.
+    /// <summary>Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection.</summary>
+    /// <param name="label">The existing label input to DisplayFontSize_FitsLongestLineToCapWidth; values, defaults and evaluation order are preserved.</param>
+    /// <param name="units">The existing units input to DisplayFontSize_FitsLongestLineToCapWidth; values, defaults and evaluation order are preserved.</param>
+    /// <param name="expected">The existing expected input to DisplayFontSize_FitsLongestLineToCapWidth; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData("A", 1.0, 22.0)]          // single char, clamped large
     [InlineData("£", 1.0, 22.0)]
@@ -87,6 +106,11 @@ public sealed class XboxKeycapModelTests
     public void DisplayFontSize_FitsLongestLineToCapWidth(string label, double units, double expected)
         => Assert.Equal(expected, new VirtualKeyEntry(label, label, IsWide: units > 1, WidthUnits: units).DisplayFontSize);
 
+    /// <summary>Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection.</summary>
+    /// <param name="id">The existing id input to Resolver_PicksSkinFromProfileTokens; values, defaults and evaluation order are preserved.</param>
+    /// <param name="name">The existing name input to Resolver_PicksSkinFromProfileTokens; values, defaults and evaluation order are preserved.</param>
+    /// <param name="expected">The existing expected input to Resolver_PicksSkinFromProfileTokens; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check keycap width units, row geometry, function-cap flags, label font-size fitting and machine-profile skin selection. Current effective canonical context: FR-XBOXUI-006/ac-01. Scope: Related on-screen keyboard context is real, but the current exact-key-string/shift/NMI criterion does not specify the asserted width/skin/font-size formulas. No matching geometry-specific criterion was found; do not relabel geometry as PETSCII glyph coverage or invent a new feature. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [InlineData("c64c", null, KeycapSkin.C64C)]
     [InlineData("c64", "C64C PAL", KeycapSkin.C64C)]

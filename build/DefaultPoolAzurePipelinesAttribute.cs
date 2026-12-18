@@ -15,6 +15,7 @@ using Nuke.Common.Utilities.Collections;
 /// this subclass nulls the stage image - no pool block is written and Azure
 /// DevOps routes the stage to the project's Default pool.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0047:Declare types in namespaces", Justification = "Preserve this existing build attribute's global type identity and its Nuke metadata references during analyzer-only maintenance. This does not activate or change the retired Azure pipeline targets.")]
 sealed class DefaultPoolAzurePipelinesAttribute : AzurePipelinesAttribute
 {
     public DefaultPoolAzurePipelinesAttribute(string suffix, AzurePipelinesImage image)

@@ -10,86 +10,18 @@ namespace ViceSharp.Architectures.Adhoc;
 /// Property names map to YAML keys via the camelCase naming convention;
 /// nullable members are omitted when null so optional fields don't emit keys.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 [YamlSerializable]
 public sealed class MachineDefinitionDocument
 {
     public int SchemaVersion { get; set; } = 1;
     public MachineInfo Machine { get; set; } = new();
     public SystemCoreInfo? SystemCore { get; set; }
+    /// <remarks>2026-12-12, FR-PRF-001: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-PRF-001: Preserve the public concrete collection property consumed by the existing machine-profile schema and callers. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public List<InterruptLineInfo> InterruptLines { get; set; } = [];
     public MemoryInfo Memory { get; set; } = new();
+    /// <remarks>2026-12-12, FR-PRF-001: retain this existing public API for compatibility.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0016", Justification = "2026-12-12, FR-PRF-001: Preserve the public concrete collection property consumed by the existing machine-profile schema and callers. Compatibility-only exception preserving the existing public contract; no behavior change.")]
     public List<ChipInfo> Chips { get; set; } = [];
-}
-
-[YamlSerializable]
-public sealed class MachineInfo
-{
-    public string? Id { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public string VideoStandard { get; set; } = string.Empty;
-    public long MasterClockHz { get; set; }
-    public string ResetVector { get; set; } = "0xFFFC";
-}
-
-[YamlSerializable]
-public sealed class SystemCoreInfo
-{
-    public string Board { get; set; } = string.Empty;
-    public string BusPolicy { get; set; } = string.Empty;
-    public string AddressDecoderPolicy { get; set; } = string.Empty;
-    public bool KeyboardConnected { get; set; }
-    public bool TapePortConnected { get; set; }
-    public bool IecBusConnected { get; set; }
-    public bool Cia2Connected { get; set; }
-    public bool CartridgeBootExpected { get; set; }
-}
-
-[YamlSerializable]
-public sealed class InterruptLineInfo
-{
-    public string Id { get; set; } = string.Empty;
-    public string Type { get; set; } = string.Empty;
-}
-
-[YamlSerializable]
-public sealed class MemoryInfo
-{
-    public List<MemoryRegionInfo> Regions { get; set; } = [];
-}
-
-[YamlSerializable]
-public sealed class MemoryRegionInfo
-{
-    public string Id { get; set; } = string.Empty;
-    public string Kind { get; set; } = string.Empty;
-    public string Start { get; set; } = string.Empty;
-    public string End { get; set; } = string.Empty;
-    public RomSelectionInfo? Rom { get; set; }
-}
-
-[YamlSerializable]
-public sealed class RomSelectionInfo
-{
-    public string System { get; set; } = string.Empty;
-    public string Role { get; set; } = string.Empty;
-
-    /// <summary>A single pinned ROM dump (variant definitions). Mutually exclusive with Candidates.</summary>
-    public string? File { get; set; }
-
-    /// <summary>Ordered candidate dumps, most-preferred first (generic/fallback definitions).</summary>
-    public List<string>? Candidates { get; set; }
-}
-
-[YamlSerializable]
-public sealed class ChipInfo
-{
-    public string Id { get; set; } = string.Empty;
-    public string Type { get; set; } = string.Empty;
-    public string? Model { get; set; }
-    public string? Role { get; set; }
-    public string? BaseAddress { get; set; }
-    public string? IrqLine { get; set; }
-    public string? NmiLine { get; set; }
-    public int? CyclesPerLine { get; set; }
-    public int? RasterLines { get; set; }
 }

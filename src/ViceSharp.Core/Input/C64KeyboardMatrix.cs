@@ -215,15 +215,22 @@ public sealed class C64KeyboardMatrix : IInputSource, IKeyboardMatrix, IInterrup
     /// <summary>
     /// Read row state for CIA port A
     /// </summary>
-    public byte ReadRowState()
+    public byte ReadRowState() => ReadRowState(0xFF);
+
+    /// <summary>
+    /// 2026-11-27, FR-CIA-004 ac-cia1-joystick-grounds-opposite-matrix-port.
+    /// Read rows with the joystick and CIA output sharing the column lines.
+    /// </summary>
+    internal byte ReadRowState(byte columnInputPins)
     {
         byte result = 0xFF;
+        int columns = _columnMask & columnInputPins;
 
         for (int row = 0; row < 8; row++)
         {
             for (int col = 0; col < 8; col++)
             {
-                if ((_columnMask & (1 << col)) == 0 && _matrix[row, col])
+                if ((columns & (1 << col)) == 0 && _matrix[row, col])
                 {
                     result &= (byte)~(1 << row);
                 }
@@ -236,15 +243,22 @@ public sealed class C64KeyboardMatrix : IInputSource, IKeyboardMatrix, IInterrup
     /// <summary>
     /// Read column state for CIA port B.
     /// </summary>
-    public byte ReadColumnState()
+    public byte ReadColumnState() => ReadColumnState(0xFF);
+
+    /// <summary>
+    /// 2026-11-27, FR-CIA-004 ac-cia1-joystick-grounds-opposite-matrix-port.
+    /// Read columns with the joystick and CIA output sharing the row lines.
+    /// </summary>
+    internal byte ReadColumnState(byte rowInputPins)
     {
         byte result = 0xFF;
+        int rows = _rowMask & rowInputPins;
 
         for (int row = 0; row < 8; row++)
         {
             for (int col = 0; col < 8; col++)
             {
-                if ((_rowMask & (1 << row)) == 0 && _matrix[row, col])
+                if ((rows & (1 << row)) == 0 && _matrix[row, col])
                 {
                     result &= (byte)~(1 << col);
                 }

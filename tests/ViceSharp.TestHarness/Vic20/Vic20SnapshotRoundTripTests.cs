@@ -9,16 +9,21 @@ using Xunit;
 /// AC-SN-*: real managed state capture/restore and short
 /// resume lockstep (not theater inventory).
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Inventory xvic module/API names, capture a small managed CPU/zero-page blob, compare a short CPU-only native resume and reapply FE3 register presets. Current effective canonical context: FR-SNP-001/ac-1, FR-SNP-001/ac-2, FR-SNP-002/ac-1, FR-SNP-002/ac-2, FR-SNP-002/ac-6, FR-SNP-005/ac-01, FR-SNP-005/ac-04, TEST-SNP-001. Scope: Actual limits: the managed blob is 8+256 bytes, with register and zero-page assertions only; the legacy short native case boots 50000 clocks and compares 2000 resumed CPU steps, not 100000 full-device VSF cycles. Inventory checks are names/reflection only; FE3 checks preset REGA/REGB restoration, not serialized dirty/flash state. Nothing was executed. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [Collection("NativeVice")]
 public sealed class Vic20SnapshotRoundTripTests
 {
+    /// <summary>Preserves the original Inventory_DocumentsXvicVsfModules test or fixture sequence.</summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Inventory literal module names and native read/write API availability. Current effective canonical context: FR-SNP-005/ac-01, FR-SNP-005/ac-04. Scope: This method does not read or write a VSF, resume an emulator, or prove native interoperability. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Inventory_DocumentsXvicVsfModules()
     {
         // Modules expected in VICE VIC-20 .vsf (names for audit; not a fake gate).
         string[] modules = ["MAINCPU", "VIC-I", "VIA1", "VIA2", "MEMARRAY", "SOUND"];
-        Assert.Contains("MAINCPU", modules);
-        Assert.Contains("VIC-I", modules);
+        Assert.Contains("MAINCPU", modules, global::System.StringComparer.Ordinal);
+        Assert.Contains("VIC-I", modules, global::System.StringComparer.Ordinal);
         Assert.True(typeof(IViceNative).GetMethod(nameof(IViceNative.WriteSnapshot)) is not null);
         Assert.True(typeof(IViceNative).GetMethod(nameof(IViceNative.ReadSnapshot)) is not null);
     }
@@ -28,6 +33,7 @@ public sealed class Vic20SnapshotRoundTripTests
     /// then prove register/RAM sample matches pre-save (managed serialize surface).
     /// Uses a durable byte blob (regs + ZP), not live peek/write theater alone.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Capture eight header bytes plus 256 zero-page bytes, mutate the managed machine, reapply that blob and compare CPU registers and zero page. Current effective canonical context: FR-SNP-001/ac-1, FR-SNP-001/ac-2, FR-SNP-002/ac-1, FR-SNP-002/ac-2. Scope: Partial CPU/zero-page evidence only; no pipeline, Color RAM, full 64 KiB RAM or complete device continuation is asserted. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Unexpanded_ManagedStateBlob_RoundTripEqual()
     {
@@ -66,6 +72,7 @@ public sealed class Vic20SnapshotRoundTripTests
     /// path by resetting managed only, restore blob, then continue lockstep
     /// only if native was also reset and re-run to same cycle (deterministic).
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: The retained legacy case boots 50000 steps and compares 2000 resumed CPU steps after zero-page reapplication. Current effective canonical context: FR-SNP-002/ac-1, FR-SNP-002/ac-2, FR-SNP-005/ac-03. Scope: CPU-only short diagnostic, not 100000 full-device/native-VSF acceptance. This follow-up does not execute or authorize it. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "ShimLegacy")]
     public void Unexpanded_ManagedBlob_ResumeLockstep_Short()
@@ -114,6 +121,7 @@ public sealed class Vic20SnapshotRoundTripTests
     /// <summary>
     /// AC-SN-04: FE3 attached machine blob round-trip of REGA/REGB + flash dirty flag sample.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check FE3 RegisterA/RegisterB restoration by reapplying the flash preset. Current effective canonical context: FR-SNP-002/ac-6. Scope: No serialized cartridge blob, flash payload or dirty-flag state is asserted by this method. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Fe3_ConfigBlob_RoundTrip()
     {

@@ -16,6 +16,7 @@ using Xunit;
 /// Companion to the ReadRegistersAsync coverage introduced in #90; this
 /// file targets the BACKFILL-HOSTUI-001 slice for DisassembleAsync.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class MonitorServiceHostDisassembleTests
 {
     private const int MaxDisassemblyCount = 256;
@@ -176,6 +177,8 @@ public sealed class MonitorServiceHostDisassembleTests
     /// <c>ThrowIfCancellationRequested</c> contract on every monitor
     /// RPC.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task DisassembleAsync_CancelledToken_Throws()
     {
@@ -190,7 +193,7 @@ public sealed class MonitorServiceHostDisassembleTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await monitorService.DisassembleAsync(
                 new MonitorDisassemblyRequest(session.SessionId, 0xC000, 4),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     private static EmulatorRuntimeSession CreateMinimalSession()

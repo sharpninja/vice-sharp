@@ -8,6 +8,7 @@ namespace ViceSharp.Architectures.Vic20;
 /// <remarks>
 /// FR-PRF-005, FR-VIC20-002, FR-VIC20-006.
 /// </remarks>
+/// <remarks>Analyzer repair context (2026-12-12): FR-PRF-005 ac-04. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed record Vic20SystemCoreDefinition(
     string Id,
     string DisplayName,
@@ -30,11 +31,11 @@ public sealed record Vic20SystemCoreDefinition(
     IReadOnlyDictionary<string, string> ISystemCoreDefinition.Traits => Traits ?? EmptyTraits;
 
     private static readonly IReadOnlyDictionary<string, string> EmptyTraits =
-        new Dictionary<string, string>();
+        new Dictionary<string, string>(StringComparer.Ordinal);
 
     public static Vic20SystemCoreDefinition Unexpanded(DriveModel defaultDrive, string dosRomName)
     {
-        var traits = new Dictionary<string, string>
+        var traits = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["board"] = "Unexpanded",
             ["decoder"] = "Unexpanded",

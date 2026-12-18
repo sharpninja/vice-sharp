@@ -33,8 +33,12 @@ using Xunit;
 /// RED before S31 lands: the manifest does not exist, so XDocument.Load throws
 /// and the csproj carries no AppxManifest include.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-XBOXPKG-003, FR-XROM-002, TEST-XBOXPKG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion. Current effective canonical context: FR-XBOXPKG-003/ac-01, TEST-XBOXPKG-003. Scope: Manifest target-family/x64/capability assertions relate to the current package criterion. Csproj_IncludesManifest_OnlyUnderUwpCondition is build metadata infrastructure with no product AC; asset existence is supporting package consistency, not console registration/runtime proof. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class XboxManifestTests
 {
+    /// <summary>Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion. Current effective canonical context: FR-XBOXPKG-003/ac-01, TEST-XBOXPKG-003. Scope: Manifest target-family/x64/capability assertions relate to the current package criterion. Csproj_IncludesManifest_OnlyUnderUwpCondition is build metadata infrastructure with no product AC; asset existence is supporting package consistency, not console registration/runtime proof. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void Manifest_Exists_AndParsesAsValidXml()
@@ -49,6 +53,8 @@ public sealed class XboxManifestTests
         Assert.Equal("Package", document.Root!.Name.LocalName);
     }
 
+    /// <summary>Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion. Current effective canonical context: FR-XBOXPKG-003/ac-01, TEST-XBOXPKG-003. Scope: Manifest target-family/x64/capability assertions relate to the current package criterion. Csproj_IncludesManifest_OnlyUnderUwpCondition is build metadata infrastructure with no product AC; asset existence is supporting package consistency, not console registration/runtime proof. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void Manifest_TargetsXboxDeviceFamily_WithPinnedVersions()
@@ -70,6 +76,8 @@ public sealed class XboxManifestTests
         Assert.Equal("10.0.26100.0", (string?)xbox.Attribute("MaxVersionTested"));
     }
 
+    /// <summary>Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion. Current effective canonical context: FR-XBOXPKG-003/ac-01, TEST-XBOXPKG-003. Scope: Manifest target-family/x64/capability assertions relate to the current package criterion. Csproj_IncludesManifest_OnlyUnderUwpCondition is build metadata infrastructure with no product AC; asset existence is supporting package consistency, not console registration/runtime proof. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void Manifest_Identity_IsX64_WithDevCertPublisher()
@@ -86,6 +94,8 @@ public sealed class XboxManifestTests
         Assert.Equal("CN=ViceSharpDev", (string?)identity.Attribute("Publisher"));
     }
 
+    /// <summary>Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion. Current effective canonical context: FR-XBOXPKG-003/ac-01, TEST-XBOXPKG-003. Scope: Manifest target-family/x64/capability assertions relate to the current package criterion. Csproj_IncludesManifest_OnlyUnderUwpCondition is build metadata infrastructure with no product AC; asset existence is supporting package consistency, not console registration/runtime proof. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void Manifest_DeclaresInternetClientCapability()
@@ -104,6 +114,11 @@ public sealed class XboxManifestTests
             "Expected a Capability Name=\"internetClient\" (needed for the chosen HTTPS ROM download).");
     }
 
+    /// <summary>Preserves the original Csproj_IncludesManifest_OnlyUnderUwpCondition test or fixture sequence.</summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-XBOXPKG-003, FR-XROM-002, TEST-XBOXPKG-003. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify the existing conditional csproj manifest inclusion as project/build metadata. Operator-directed build/test infrastructure. Workspace MEMORY-DECISION-002 (2026-11-24) and the explicit 2026-12-12 follow-up require no product AC for this infrastructure; ordinary verification remains required. Scope: This is infrastructure under the no-build/test-product-AC policy, not a product packaging/runtime acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Restore the original configured regex timeout while retaining existing enclosing requirement context, patterns, captures and assertions. Exact member or field compatibility annotation only; no new build-tool AC or acceptance claim.</remarks>
+    [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "MA0009:Add regex evaluation timeout", Justification = "Csproj_IncludesManifest_OnlyUnderUwpCondition: Preserve the original runtime Regex overload and its configured BCL default timeout; replacing it with an infinite timeout changes existing behavior.")]
     [Fact]
     [Trait("Category", "Xbox")]
     public void Csproj_IncludesManifest_OnlyUnderUwpCondition()
@@ -136,6 +151,8 @@ public sealed class XboxManifestTests
         }
     }
 
+    /// <summary>Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Check the Xbox package XML family, architecture, capability, asset references and conditional manifest project inclusion. Current effective canonical context: FR-XBOXPKG-003/ac-01, TEST-XBOXPKG-003. Scope: Manifest target-family/x64/capability assertions relate to the current package criterion. Csproj_IncludesManifest_OnlyUnderUwpCondition is build metadata infrastructure with no product AC; asset existence is supporting package consistency, not console registration/runtime proof. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void Manifest_ReferencedVisualAssets_ExistOnDisk()

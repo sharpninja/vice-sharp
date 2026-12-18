@@ -40,7 +40,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     private readonly int _channels;
     private readonly string _outputPath;
     private readonly int _expectedFrameBytes;
-    private readonly object _sync = new();
+    private readonly System.Threading.Lock _sync = new();
     // 2026-11-29: TR-APP-EXCEPTION-002/secondary-faults shares the release outcome with the accept supervisor.
     private readonly TaskCompletionSource<CaptureReleaseResult> _stopCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -172,6 +172,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     /// <see cref="InvalidOperationException"/> (with captured stderr) when ffmpeg
     /// cannot be started or does not connect within the timeout.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MED-004: factor startup while retaining partial-resource cleanup and lock boundaries.</remarks>
     public void Start()
     {
         StartForRegistration();
@@ -181,15 +182,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     /// <summary>Starts the recorder before the host registers its capture owner.</summary>
     internal void StartForRegistration(Func<TcpListener, CancellationToken, Task<TcpClient>>? acceptAudio = null)
     {
-        // Claim the started flag under the lock, then release it: the process
-        // launch and the blocking socket accept run WITHOUT holding _sync, so the
-        // operational lock (used by the emulation tee paths) is never held during
-        // long I/O.
-        lock (_sync)
-        {
-            if (_started) throw new InvalidOperationException("Recorder already started.");
-            _started = true;
-        }
+        ClaimStart();
 
         TcpListener? videoListener = null;
         TcpListener? audioListener = null;
@@ -201,48 +194,8 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
 
         try
         {
-            var dir = Path.GetDirectoryName(_outputPath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            videoListener = new TcpListener(IPAddress.Loopback, 0);
-            videoListener.Start();
-            var videoPort = ((IPEndPoint)videoListener.LocalEndpoint).Port;
-
-            var audioPort = 0;
-            if (_includeAudio)
-            {
-                audioListener = new TcpListener(IPAddress.Loopback, 0);
-                audioListener.Start();
-                audioPort = ((IPEndPoint)audioListener.LocalEndpoint).Port;
-            }
-
-            var argv = FfmpegArgumentBuilder.Build(
-                _format, _width, _height, _frameRate,
-                videoPort, _includeAudio, audioPort,
-                _sampleRate, _channels, _outputPath,
-                microphoneInput: _microphoneInput);
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = _ffmpegPath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-            };
-            foreach (var arg in argv)
-                psi.ArgumentList.Add(arg);
-
-            try
-            {
-                ffmpeg = Process.Start(psi)
-                    ?? throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}'.");
-            }
-            catch (Exception ex) when (ex is not InvalidOperationException)
-            {
-                throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}': {ex.Message}", ex);
-            }
+            var ports = PrepareListeners(ref videoListener, ref audioListener);
+            ffmpeg = StartFfmpeg(CreateStartInfo(ports.VideoPort, ports.AudioPort));
 
             // Drain stdout/stderr so a chatty ffmpeg never blocks on a full pipe.
             DrainAsync(ffmpeg.StandardError, capture: true);
@@ -271,24 +224,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
                     : acceptAudio(audioListener, audioAcceptOwner.Token);
             }
 
-            // Publish the connected resources under a short critical section, and
-            // start the background video writer (the worker enqueues; this thread
-            // performs the socket writes).
-            var connectedVideoStream = videoStream;
-            lock (_sync)
-            {
-                _videoListener = videoListener;
-                _audioListener = audioListener;
-                _ffmpeg = ffmpeg;
-                _videoClient = videoClient;
-                _videoStream = videoStream;
-                _audioAccept = audioAccept;
-                _audioAcceptOwner = audioAcceptOwner;
-                _audioAcceptToken = audioAcceptOwner?.Token ?? default;
-                _videoWriter = new BackgroundByteWriter(
-                    (b, n) => WriteRecordingStream(connectedVideoStream, b, n), VideoQueueCapacity, "vice-ffmpeg-video",
-                    dropWhenFull: VideoWriterDropsWhenFull);
-            }
+            PublishStartResources(videoListener, audioListener, ffmpeg, videoClient, videoStream, audioAccept, audioAcceptOwner);
         }
         catch
         {
@@ -300,6 +236,100 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             lock (_sync) { _stopped = true; }
             _stopCompleted.TrySetResult(new CaptureReleaseResult(false, []));
             throw;
+        }
+    }
+
+    /// <summary>FR-MED-004. Claim startup before launching the process outside the recorder lock.</summary>
+    private void ClaimStart()
+    {
+        lock (_sync)
+        {
+            if (_started) throw new InvalidOperationException("Recorder already started.");
+            _started = true;
+        }
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: acquire listeners through caller locals so partial failures retain cleanup ownership.</summary>
+    private (int VideoPort, int AudioPort) PrepareListeners(
+        [System.Diagnostics.CodeAnalysis.NotNull] ref TcpListener? videoListener, ref TcpListener? audioListener)
+    {
+        var dir = Path.GetDirectoryName(_outputPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        videoListener = new TcpListener(IPAddress.Loopback, 0);
+        videoListener.Start();
+        var videoPort = ((IPEndPoint)videoListener.LocalEndpoint).Port;
+
+        var audioPort = 0;
+        if (_includeAudio)
+        {
+            audioListener = new TcpListener(IPAddress.Loopback, 0);
+            audioListener.Start();
+            audioPort = ((IPEndPoint)audioListener.LocalEndpoint).Port;
+        }
+
+        return (videoPort, audioPort);
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: retain FFmpeg process options and argument evaluation order.</summary>
+    private ProcessStartInfo CreateStartInfo(int videoPort, int audioPort)
+    {
+        var argv = FfmpegArgumentBuilder.Build(
+            _format, _width, _height, _frameRate,
+            videoPort, _includeAudio, audioPort,
+            _sampleRate, _channels, _outputPath,
+            microphoneInput: _microphoneInput);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = _ffmpegPath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+        };
+        foreach (var arg in argv)
+            psi.ArgumentList.Add(arg);
+        return psi;
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: preserve process startup exceptions and their wrapping boundary.</summary>
+    private Process StartFfmpeg(ProcessStartInfo psi)
+    {
+        try
+        {
+            return Process.Start(psi)
+                ?? throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}'.");
+        }
+        catch (Exception ex) when (ex is not InvalidOperationException)
+        {
+            throw new InvalidOperationException($"Failed to start ffmpeg at '{_ffmpegPath}': {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: publish connected resources and create the writer under the original lock.</summary>
+    private void PublishStartResources(
+        TcpListener videoListener, TcpListener? audioListener, Process ffmpeg,
+        TcpClient videoClient, NetworkStream videoStream, Task<TcpClient>? audioAccept,
+        CancellationTokenSource? audioAcceptOwner)
+    {
+        // Publish the connected resources under a short critical section, and
+        // start the background video writer (the worker enqueues; this thread
+        // performs the socket writes).
+        lock (_sync)
+        {
+            _videoListener = videoListener;
+            _audioListener = audioListener;
+            _ffmpeg = ffmpeg;
+            _videoClient = videoClient;
+            _videoStream = videoStream;
+            _audioAccept = audioAccept;
+            _audioAcceptOwner = audioAcceptOwner;
+            _audioAcceptToken = audioAcceptOwner?.Token ?? default;
+            _videoWriter = new BackgroundByteWriter(
+                (b, n) => WriteRecordingStream(videoStream, b, n), VideoQueueCapacity, "vice-ffmpeg-video",
+                dropWhenFull: VideoWriterDropsWhenFull);
         }
     }
 
@@ -595,6 +625,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     /// 2026-11-29: TR-APP-EXCEPTION-002/secondary-faults. Finish all release
     /// attempts before returning any cleanup failures to the stop caller.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MED-004: factor the locked resource snapshot and process wait, retaining shutdown order.</remarks>
     public void Stop()
     {
         var release = TryReleaseRecording(failedAudioAccept: false);
@@ -641,33 +672,8 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     /// <summary>2026-11-29: Attempt socket, encoder, and queue release independently.</summary>
     private bool ReleaseRecording(bool failedAudioAccept, List<Exception> faults)
     {
-        Process? ffmpeg;
-        Task<TcpClient>? pendingAudioAccept;
-        BackgroundByteWriter? videoWriter;
-        BackgroundByteWriter? audioWriter;
-        NetworkStream? videoStream;
-        NetworkStream? audioStream;
-        TcpClient? videoClient;
-        TcpClient? audioClient;
-        TcpListener? videoListener;
-        TcpListener? audioListener;
-        lock (_sync)
-        {
-            videoWriter = _videoWriter;
-            audioWriter = _audioWriter;
-            videoStream = _videoStream;
-            audioStream = _audioStream;
-            videoClient = _videoClient;
-            audioClient = _audioClient;
-            videoListener = _videoListener;
-            audioListener = _audioListener;
-            ffmpeg = _ffmpeg;
-
-            // Only observe the accept task when audio NEVER connected; once it has,
-            // the accepted client is _audioClient and is closed below (avoids a
-            // double-close race between the observe continuation and EnsureAudioStream).
-            pendingAudioAccept = _audioStream is null ? _audioAccept : null;
-        }
+        var (videoWriter, audioWriter, videoStream, audioStream, videoClient, audioClient,
+            videoListener, audioListener, ffmpeg, pendingAudioAccept) = CaptureStopResources();
 
         // 1) Flush every queued frame/sample to the sockets (the background writers
         //    perform the actual writes), then close the sockets so ffmpeg sees EOF
@@ -695,6 +701,25 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         released &= ReleaseWriter(videoWriter, faults);
         released &= ReleaseWriter(audioWriter, faults);
         return released;
+    }
+
+    /// <summary>2026-12-12: FR-MED-004: snapshot shutdown resources in the original field-read order under the operational lock.</summary>
+    private (
+        BackgroundByteWriter? VideoWriter, BackgroundByteWriter? AudioWriter,
+        NetworkStream? VideoStream, NetworkStream? AudioStream,
+        TcpClient? VideoClient, TcpClient? AudioClient,
+        TcpListener? VideoListener, TcpListener? AudioListener,
+        Process? Ffmpeg, Task<TcpClient>? PendingAudioAccept) CaptureStopResources()
+    {
+        lock (_sync)
+        {
+            // Only observe the accept task when audio NEVER connected; once it has,
+            // the accepted client is _audioClient and is closed below (avoids a
+            // double-close race between the observe continuation and EnsureAudioStream).
+            return (_videoWriter, _audioWriter, _videoStream, _audioStream,
+                _videoClient, _audioClient, _videoListener, _audioListener,
+                _ffmpeg, _audioStream is null ? _audioAccept : null);
+        }
     }
 
     /// <summary>2026-11-29: Distinguish an exited worker from a timed-out writer join.</summary>

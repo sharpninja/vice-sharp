@@ -44,6 +44,7 @@ public sealed class InterSystemBusSnapshotTests
     /// asserted with the drive as its sole puller, other lines high, and the
     /// drive listed as the talking endpoint.
     /// </summary>
+    /// <remarks>2026-12-12: TR-CYCLE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-ten-profile-frame-bus-parity). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void Snapshot_DrivePullsData_ReportsLineLowAndTalker()
     {
@@ -54,12 +55,12 @@ public sealed class InterSystemBusSnapshotTests
         drive.Pull(IecInterSystemBus.Data, low: true);
         var snapshot = bus.Snapshot();
 
-        var data = snapshot.Lines.Single(l => l.Signal == IecInterSystemBus.Data);
+        var data = snapshot.Lines.Single(l => string.Equals(l.Signal, IecInterSystemBus.Data, StringComparison.Ordinal));
         data.IsHigh.Should().BeFalse();
         data.IsAsserted.Should().BeTrue();
         data.Pullers.Should().Equal("drive-8");
 
-        snapshot.Lines.Where(l => l.Signal != IecInterSystemBus.Data)
+        snapshot.Lines.Where(l => !string.Equals(l.Signal, IecInterSystemBus.Data, StringComparison.Ordinal))
             .Should().OnlyContain(l => l.IsHigh);
         snapshot.TalkingEndpoints.Should().Equal("drive-8");
     }
@@ -71,6 +72,7 @@ public sealed class InterSystemBusSnapshotTests
     /// Acceptance: Two endpoints pulling the same line (wired-AND) both appear
     /// in that line's puller list and as talking endpoints.
     /// </summary>
+    /// <remarks>2026-12-12: TR-CYCLE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-ten-profile-frame-bus-parity). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void Snapshot_MultiplePullers_ListsAll()
     {
@@ -82,7 +84,7 @@ public sealed class InterSystemBusSnapshotTests
         drive.Pull(IecInterSystemBus.Clk, low: true);
         var snapshot = bus.Snapshot();
 
-        var clk = snapshot.Lines.Single(l => l.Signal == IecInterSystemBus.Clk);
+        var clk = snapshot.Lines.Single(l => string.Equals(l.Signal, IecInterSystemBus.Clk, StringComparison.Ordinal));
         clk.IsHigh.Should().BeFalse();
         clk.Pullers.Should().BeEquivalentTo("c64", "drive-8");
         snapshot.TalkingEndpoints.Should().BeEquivalentTo("c64", "drive-8");
@@ -94,6 +96,7 @@ public sealed class InterSystemBusSnapshotTests
     /// recovered to high with no talkers.
     /// Acceptance: Releasing a pull restores the line to high with no pullers.
     /// </summary>
+    /// <remarks>2026-12-12: TR-CYCLE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-ten-profile-frame-bus-parity). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void Snapshot_AfterRelease_LineHighAgain()
     {
@@ -104,7 +107,7 @@ public sealed class InterSystemBusSnapshotTests
         drive.Pull(IecInterSystemBus.Atn, low: false);
         var snapshot = bus.Snapshot();
 
-        snapshot.Lines.Single(l => l.Signal == IecInterSystemBus.Atn).IsHigh.Should().BeTrue();
+        snapshot.Lines.Single(l => string.Equals(l.Signal, IecInterSystemBus.Atn, StringComparison.Ordinal)).IsHigh.Should().BeTrue();
         snapshot.TalkingEndpoints.Should().BeEmpty();
     }
 

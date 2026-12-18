@@ -11,6 +11,7 @@ namespace ViceSharp.Avalonia.Views;
 /// to <see cref="AttachPanelViewModel"/>. Action buttons route to the view-model
 /// (the host-backed apply/validate/revert pipeline).
 /// </summary>
+/// <remarks>2026-12-12, FR-UISETTINGS-001/ac-01: make the existing modal-builder continuation's UI context capture explicit.</remarks>
 public partial class SettingsView : UserControl
 {
     public SettingsView()
@@ -63,7 +64,8 @@ public partial class SettingsView : UserControl
         builder.CloseRequested += (_, _) => window.Close();
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (owner is not null)
-            await window.ShowDialog(owner);
+            // 2026-12-12, FR-UISETTINGS-001/ac-01: explicitly retain UI context capture.
+            await window.ShowDialog(owner).ConfigureAwait(true);
         else
             window.Show();
     }

@@ -9,6 +9,9 @@
          (per-voice noise shift registers, envelope pipelines, VIC fetch
          counters) directly instead of only through register readback. -->
     <InternalsVisibleTo Include="ViceSharp.TestHarness" />
+    <!-- 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-01/ac-02/ac-04.
+         The machine clock supplies source-timed interrupt lines to the cycle engine. -->
+    <InternalsVisibleTo Include="ViceSharp.Core" />
     <!-- FIX-XSNAPWARP-001: the in-process host's machine snapshot stager drives
          the same internal chip injectors the VSF lockstep rig proved
          (Mos6502.InjectSnapshotResumeState, Mos6526.InjectSnapshotState). -->

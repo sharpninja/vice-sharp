@@ -197,7 +197,7 @@ The repeatable scanner reviewed 812 C/C++/header/inc files under `native/vice/vi
 
 **Acceptance Expectation:** IRQ/NMI tests around BRK, taken branches, CLI/SEI, and pending interrupt lines match x64sc instruction and cycle traces.
 
-**Traceability:** FR-CPU-002, FR-CPU-003, TEST-CPU-001.
+**Traceability:** FR-MOS6510-TIMING-001, FR-MOS6510-INTERRUPT-001, TEST-CPU-001.
 
 ### TR-CPU-EDGE-002: 6510 BA-Low Dummy Access and Bus Stall Semantics
 
@@ -218,7 +218,7 @@ The repeatable scanner reviewed 812 C/C++/header/inc files under `native/vice/vi
 
 **Acceptance Expectation:** CPU/VIC bus arbitration tests prove dummy accesses, stack accesses, zero-page reads, and DMA stalls match x64sc traces during badlines, sprite DMA, and REU/VIC contention.
 
-**Traceability:** FR-CPU-002, FR-VIC-006, FR-VIC-010, TEST-CPU-001, TEST-VIC-001.
+**Traceability:** FR-MOS6510-TIMING-001, FR-VIC-006, FR-VIC-010, TEST-CPU-001, TEST-VIC-001.
 
 ### TR-RAM-EDGE-001: VICE RAM Initialization Pattern Semantics
 

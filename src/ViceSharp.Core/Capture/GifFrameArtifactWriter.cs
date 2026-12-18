@@ -5,6 +5,7 @@ namespace ViceSharp.Core.Capture;
 /// 3-3-2 table VICE-style GIF output can carry in a 256-entry global palette.
 /// The LZW stream follows the GIF specification (clear code, then indices, then EOI).
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MED-005 ac-03. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class GifFrameArtifactWriter
 {
     public static async Task WriteBgraAsync(
@@ -22,8 +23,12 @@ public static class GifFrameArtifactWriter
         if (bgraFrame.Length != expectedLength)
             throw new ArgumentException("BGRA frame length does not match width and height.", nameof(bgraFrame));
 
-        await using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await using var body = new MemoryStream();
+        var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var streamLifetime = stream.ConfigureAwait(continueOnCapturedContext: true);
+        var body = new MemoryStream();
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var bodyLifetime = body.ConfigureAwait(continueOnCapturedContext: true);
         WriteGif(body, bgraFrame.Span, width, height);
         body.Position = 0;
         await body.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
@@ -80,31 +85,12 @@ public static class GifFrameArtifactWriter
         var nextCode = 258;
         var dictionary = new Dictionary<ulong, int>();
 
-        void Emit(int code)
-        {
-            accumulator |= code << bitCount;
-            bitCount += codeSize;
-            while (bitCount >= 8)
-            {
-                block.Add((byte)accumulator);
-                accumulator >>= 8;
-                bitCount -= 8;
-            }
-        }
-
-        void ResetDictionary()
-        {
-            dictionary.Clear();
-            codeSize = 9;
-            nextCode = 258;
-        }
-
-        Emit(256);
+        EmitLzwCode(256, block, ref accumulator, ref bitCount, codeSize);
         if (indexes.Length == 0)
         {
-            Emit(257);
-            FlushBits();
-            WriteBlocks();
+            EmitLzwCode(257, block, ref accumulator, ref bitCount, codeSize);
+            FlushLzwBits(block, ref accumulator, ref bitCount);
+            WriteLzwBlocks(stream, block);
             return;
         }
 
@@ -119,7 +105,7 @@ public static class GifFrameArtifactWriter
                 continue;
             }
 
-            Emit(prefix);
+            EmitLzwCode(prefix, block, ref accumulator, ref bitCount, codeSize);
             if (nextCode < 4096)
             {
                 dictionary[key] = nextCode;
@@ -129,43 +115,66 @@ public static class GifFrameArtifactWriter
             }
             else
             {
-                Emit(256);
-                ResetDictionary();
+                EmitLzwCode(256, block, ref accumulator, ref bitCount, codeSize);
+                ResetLzwDictionary(dictionary, ref codeSize, ref nextCode);
             }
 
             prefix = pixel;
         }
 
-        Emit(prefix);
-        Emit(257);
-        FlushBits();
-        WriteBlocks();
-
-        void FlushBits()
+        EmitLzwCode(prefix, block, ref accumulator, ref bitCount, codeSize);
+        EmitLzwCode(257, block, ref accumulator, ref bitCount, codeSize);
+        FlushLzwBits(block, ref accumulator, ref bitCount);
+        WriteLzwBlocks(stream, block);
+    }
+    /// <summary>2026-12-12, FR-MED-001: factor the existing LZW operation with explicit state and no closure allocation.</summary>
+    private static void EmitLzwCode(int code, List<byte> block, ref int accumulator, ref int bitCount, int codeSize)
+    {
+        accumulator |= code << bitCount;
+        bitCount += codeSize;
+        while (bitCount >= 8)
         {
-            if (bitCount > 0)
-            {
-                block.Add((byte)accumulator);
-                accumulator = 0;
-                bitCount = 0;
-            }
-        }
-
-        void WriteBlocks()
-        {
-            var offset = 0;
-            while (offset < block.Count)
-            {
-                var length = Math.Min(255, block.Count - offset);
-                stream.WriteByte((byte)length);
-                for (var n = 0; n < length; n++)
-                    stream.WriteByte(block[offset + n]);
-                offset += length;
-            }
-
-            stream.WriteByte(0);
+            block.Add((byte)accumulator);
+            accumulator >>= 8;
+            bitCount -= 8;
         }
     }
+
+    /// <summary>2026-12-12, FR-MED-001: factor the existing LZW operation with explicit state and no closure allocation.</summary>
+    private static void ResetLzwDictionary(Dictionary<ulong, int> dictionary, ref int codeSize, ref int nextCode)
+    {
+        dictionary.Clear();
+        codeSize = 9;
+        nextCode = 258;
+    }
+
+    /// <summary>2026-12-12, FR-MED-001: factor the existing LZW operation with explicit state and no closure allocation.</summary>
+    private static void FlushLzwBits(List<byte> block, ref int accumulator, ref int bitCount)
+    {
+        if (bitCount > 0)
+        {
+            block.Add((byte)accumulator);
+            accumulator = 0;
+            bitCount = 0;
+        }
+    }
+
+    /// <summary>2026-12-12, FR-MED-001: factor the existing LZW operation with explicit state and no closure allocation.</summary>
+    private static void WriteLzwBlocks(Stream stream, List<byte> block)
+    {
+        var offset = 0;
+        while (offset < block.Count)
+        {
+            var length = Math.Min(255, block.Count - offset);
+            stream.WriteByte((byte)length);
+            for (var n = 0; n < length; n++)
+                stream.WriteByte(block[offset + n]);
+            offset += length;
+        }
+
+        stream.WriteByte(0);
+    }
+
 
     private static void WriteLe16(Stream stream, int value)
     {

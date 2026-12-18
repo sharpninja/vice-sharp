@@ -25,6 +25,7 @@ using Xunit;
 /// agent.
 /// </para>
 /// </summary>
+/// <remarks>2026-12-12: FR-XBOXTOPO-001; TR-GRPC-BOUNDARY-001; TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxViewModelsBoundaryTests
 {
@@ -154,6 +155,8 @@ public sealed class XboxViewModelsBoundaryTests
     /// contains no ViceSharp engine/host/UI assembly and no
     /// Grpc/ASP.NET/Windows/Avalonia assembly.
     /// </summary>
+    /// <remarks>2026-12-12: FR-XBOXTOPO-001; TR-GRPC-BOUNDARY-001; TR-MVVM-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-XBOXTOPO-001, TR-GRPC-BOUNDARY-001, TR-MVVM-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void ViewModelsAssembly_ReferencesNoEngineHostOrUiAssemblies()
     {
@@ -173,7 +176,7 @@ public sealed class XboxViewModelsBoundaryTests
             "ViceSharp.Monitor",
         })
         {
-            Assert.DoesNotContain(forbidden, referenced);
+            Assert.DoesNotContain(forbidden, referenced, global::System.StringComparer.Ordinal);
         }
 
         Assert.DoesNotContain(

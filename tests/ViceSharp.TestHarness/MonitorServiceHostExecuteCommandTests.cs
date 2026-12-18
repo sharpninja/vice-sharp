@@ -184,6 +184,7 @@ public sealed class MonitorServiceHostExecuteCommandTests
     /// <c>ThrowIfCancellationRequested</c> contract on every monitor
     /// RPC.
     /// </summary>
+    /// <remarks>2026-12-12: FR-MON-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task ExecuteCommandAsync_CancelledToken_Throws()
     {
@@ -198,7 +199,7 @@ public sealed class MonitorServiceHostExecuteCommandTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await monitorService.ExecuteCommandAsync(
                 new ExecuteMonitorCommandRequest(session.SessionId, "r"),
-                cts.Token));
+                cts.Token).ConfigureAwait(true));
     }
 
     private static EmulatorRuntimeSession CreateMinimalSession()

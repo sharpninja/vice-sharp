@@ -64,6 +64,12 @@ internal static partial class Program
         if (args is not [TaskMarker])
             return 2;
 
+        return await RunUnobservedTaskAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Observe the CLR notification for the deliberately unobserved task fault.</summary>
+    private static async Task<int> RunUnobservedTaskAsync()
+    {
         using var delivered = new ManualResetEventSlim();
         void ObserveDelivery(object? sender, UnobservedTaskExceptionEventArgs eventArgs)
         {

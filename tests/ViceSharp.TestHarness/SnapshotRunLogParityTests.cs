@@ -28,6 +28,7 @@ namespace ViceSharp.TestHarness;
 /// green without committed fixtures; the theory itself discovers committed or ad hoc
 /// (snapshot, run log) pairs and gates them exactly.
 /// </summary>
+/// <remarks>2026-12-12, FR-MED-004 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class SnapshotRunLogParityTests
 {
@@ -484,11 +485,11 @@ public sealed class SnapshotRunLogParityTests
         var sb = new StringBuilder(4096);
 
         sb.Append("==== RUN-LOG DIVERGENCE ANALYSIS ====").Append(nl);
-        sb.Append($"divergence at log index {divergenceIndex}, cycle {want.Cycle}").Append(nl);
+        sb.Append(global::System.Globalization.CultureInfo.CurrentCulture, $"divergence at log index {divergenceIndex}, cycle {want.Cycle}").Append(nl);
         sb.Append(nl);
 
         sb.Append("field diff (expected = VICE run log, actual = managed):").Append(nl);
-        AppendFieldDiff(sb, "Cycle", want.Cycle.ToString(), got.Cycle.ToString(), nl);
+        AppendFieldDiff(sb, "Cycle", want.Cycle.ToString(global::System.Globalization.CultureInfo.CurrentCulture), got.Cycle.ToString(global::System.Globalization.CultureInfo.CurrentCulture), nl);
         AppendFieldDiff(sb, "PC", $"${want.PC:X4}", $"${got.PC:X4}", nl);
         AppendFieldDiff(sb, "A", $"${want.A:X2}", $"${got.A:X2}", nl);
         AppendFieldDiff(sb, "X", $"${want.X:X2}", $"${got.X:X2}", nl);
@@ -506,13 +507,13 @@ public sealed class SnapshotRunLogParityTests
             {
                 var a = actual[i];
                 sb.Append(
-                    $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
+                    global::System.Globalization.CultureInfo.CurrentCulture, $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
                     $" | managed PC=${a.PC:X4} A=${a.A:X2} X=${a.X:X2} Y=${a.Y:X2} S=${a.S:X2} P=${a.P:X2}{marker}").Append(nl);
             }
             else
             {
                 sb.Append(
-                    $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
+                    global::System.Globalization.CultureInfo.CurrentCulture, $"  [{i}] cyc {e.Cycle}: vice PC=${e.PC:X4} A=${e.A:X2} X=${e.X:X2} Y=${e.Y:X2} S=${e.S:X2} P=${e.P:X2}" +
                     $" | managed (not captured){marker}").Append(nl);
             }
         }

@@ -37,6 +37,8 @@ public sealed class InputServiceHost : IInputService
             if (session.IsFaultDetached)
                 return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
 
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new InputCommandResponse(rejection, null));
             var appliedToRuntime = ApplyKeyStateToRuntime(session, request.Key, request.IsPressed);
             var key = new KeyStateDto(
                 request.Key,
@@ -80,6 +82,8 @@ public sealed class InputServiceHost : IInputService
             if (session.IsFaultDetached)
                 return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
 
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new InputCommandResponse(rejection, null));
             ApplyRestoreStateToRuntime(session, pressed);
             if (session.IsFaultDetached)
                 return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(sessionId), null));
@@ -105,6 +109,8 @@ public sealed class InputServiceHost : IInputService
             if (session.IsFaultDetached)
                 return ValueTask.FromResult(new InputCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
 
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new InputCommandResponse(rejection, null));
             var appliedToRuntime = ApplyJoystickStateToRuntime(session, request.Port, request.DirectionMask, request.FireButton);
             lock (session.InputCommitSyncRoot)
             {
@@ -147,7 +153,7 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new ListKeyboardMapsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
 
             var maps = EnumerateKeyboardMaps(session.SelectedKeyboardMapId)
@@ -174,9 +180,11 @@ public sealed class InputServiceHost : IInputService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new KeyboardMapResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null));
 
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new KeyboardMapResponse(rejection, null));
             var selected = request.Payload is { Length: > 0 }
                 ? CreateCustomKeyboardMapDto(request)
                 : EnumerateKeyboardMaps(request.KeyboardMapId).FirstOrDefault(map => string.Equals(map.Id, request.KeyboardMapId, StringComparison.OrdinalIgnoreCase));

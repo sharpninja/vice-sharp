@@ -27,6 +27,8 @@ public static class VicPalette
     /// <summary>
     /// VIC-II color entry (RGB)
     /// </summary>
+    /// <remarks>2026-12-12, FR-CFG-003/ac-04: explicitly retain the measured Sequential layout and original RGB fields.</remarks>
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     public readonly record struct Color(byte R, byte G, byte B);
 
     /// <summary>
@@ -44,6 +46,9 @@ public static class VicPalette
 
     // video_cbm_color_t: luma (0..256), chroma angle (degrees), saturation
     // (0..256), direction (0 = grey, -1 = inverted chroma vector).
+    /// <summary>One unchanged source-table color in VICE's luma, chroma-angle, and saturation representation.</summary>
+    /// <remarks>2026-12-12, FR-CFG-003/ac-04: explicitly retain the measured Sequential layout and source-table parameters.</remarks>
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct CbmColor(double Luma, double Angle, double Saturation, int Direction);
 
     // vicii_colors_6569r1_even (vicii-color.c:385-403).
@@ -151,36 +156,8 @@ public static class VicPalette
         for (int i = 0; i < 16; i++)
         {
             var c = table[i];
-            double basesat = c.Saturation / 1.75; // INT_SAT_ADJ
             float y = (float)c.Luma;              // INT_LUMA_ADJ = 1.0
-            float cb;
-            float cr;
-            if (!ntsc)
-            {
-                // PAL: UV from the angle, then UV -> CbCr
-                // (video_convert_yuv_to_ycbcr, video-color.c:218-223).
-                float u = (float)(basesat * Math.Cos(c.Angle * (Math.PI / 180.0)));
-                float v = (float)(basesat * Math.Sin(c.Angle * (Math.PI / 180.0)));
-                cb = u / 0.493111f;
-                cr = v / 0.877283f;
-            }
-            else
-            {
-                // NTSC: I/Q with the -100/3 degree offset (video-color.c:340-341).
-                cb = (float)(basesat * Math.Sin((c.Angle - (100.0 / 3.0)) * (Math.PI / 180.0)));
-                cr = (float)(basesat * Math.Cos((c.Angle - (100.0 / 3.0)) * (Math.PI / 180.0)));
-            }
-
-            if (c.Direction == 0)
-            {
-                cb = 0f;
-                cr = 0f;
-            }
-            else if (c.Direction < 0)
-            {
-                cb = -cb;
-                cr = -cr;
-            }
+            var (cb, cr) = ConvertChroma(c, ntsc);
 
             float rf;
             float gf;
@@ -207,6 +184,41 @@ public static class VicPalette
         }
 
         return palette;
+    }
+
+    /// <summary>Convert source chroma with the original PAL/NTSC arithmetic and float casts.</summary>
+    /// <remarks>2026-12-12, FR-CFG-003/ac-04: retain the existing color representation used by reproducible captured frames; the pinned VICE pipeline anchors remain documented on Generate.</remarks>
+    /// <param name="color">Immutable source-table luma, angle, saturation, and chroma direction.</param>
+    /// <param name="ntsc">Select the original NTSC YIQ branch instead of PAL UV conversion.</param>
+    /// <returns>The same signed Cb/Cr float pair consumed by the original RGB conversion.</returns>
+    private static (float Cb, float Cr) ConvertChroma(CbmColor color, bool ntsc)
+    {
+        double basesat = color.Saturation / 1.75;
+        float cb;
+        float cr;
+        if (!ntsc)
+        {
+            float u = (float)(basesat * Math.Cos(color.Angle * (Math.PI / 180.0)));
+            float v = (float)(basesat * Math.Sin(color.Angle * (Math.PI / 180.0)));
+            cb = u / 0.493111f;
+            cr = v / 0.877283f;
+        }
+        else
+        {
+            cb = (float)(basesat * Math.Sin((color.Angle - (100.0 / 3.0)) * (Math.PI / 180.0)));
+            cr = (float)(basesat * Math.Cos((color.Angle - (100.0 / 3.0)) * (Math.PI / 180.0)));
+        }
+        if (color.Direction == 0)
+        {
+            cb = 0f;
+            cr = 0f;
+        }
+        else if (color.Direction < 0)
+        {
+            cb = -cb;
+            cr = -cr;
+        }
+        return (cb, cr);
     }
 
     private static byte ClampByte(float value)

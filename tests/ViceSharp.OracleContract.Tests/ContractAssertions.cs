@@ -5,30 +5,8 @@ using static ViceSharp.OracleContract.Tests.Vic20HalfCycleComparatorContractTest
 
 namespace ViceSharp.OracleContract.Tests;
 
-/// <summary>Test-only response contract. Null is not an inferred observation.</summary>
-public sealed record Decision(bool Accepted, string? Error = null, long? HalfCycle = null);
-
-/// <summary>Substitution seam for future real adapters; no production implementation exists here.</summary>
-public interface IContractProbe<in T>
-{
-    /// <summary>Returns the adapter's reported acceptance or exact failure.</summary>
-    Decision Evaluate(T input);
-}
-
-/// <summary>Unresolved request. A real provider must compute the destination through its filesystem boundary.</summary>
-public sealed record BoundaryRequest(string Operation, string RequestedPath, bool InventoryUnchanged);
-
-/// <summary>The resolved destination is observed output, never trusted caller input.</summary>
-public sealed record BoundaryObservation(string ResolvedPath, Decision Decision);
-
-/// <summary>Shared mock/real-adapter seam for destination resolution and immutable-target decisions.</summary>
-public interface IBoundaryProbe
-{
-    /// <summary>Resolve the requested destination and return the observed path and decision.</summary>
-    BoundaryObservation Evaluate(BoundaryRequest input);
-}
-
 /// <summary>Assertions shared by correct mocks, wrong mocks, and future real adapters.</summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public static class ContractAssertions
 {
     /// <summary>Requires all decision fields, including the exact first failing position.</summary>
@@ -50,7 +28,7 @@ public static class ContractAssertions
         var expectedNames = preflight
             ? new[] { "Preflight", "Run", "Postflight", "Receipt" }
             : new[] { "Preflight", "Receipt" };
-        Assert.Equal(expectedNames, calls.Select(c => c.GetMethodInfo().Name));
+        Assert.Equal(expectedNames, calls.Select(c => c.GetMethodInfo().Name), global::System.StringComparer.Ordinal);
         Assert.Equal(preflight, Assert.IsType<bool>(calls[0].GetArguments()[0]));
         if (preflight)
             Assert.Equal(postflight, Assert.IsType<bool>(calls[2].GetArguments()[0]));
@@ -122,19 +100,4 @@ public static class ContractAssertions
 
     /// <summary>Only assertion failures count as rejection, not arbitrary application errors.</summary>
     public static void Rejects(Action assertion) => Assert.ThrowsAny<XunitException>(assertion);
-}
-
-/// <summary>Synthetic oracle identity and inventory; never a real native acceptance receipt.</summary>
-public sealed record OracleState(string? Commit, bool CleanBefore, bool CleanAfter,
-    string BeforeInventory, string AfterInventory, string Source, bool Patched);
-
-/// <summary>Fixture constants are expectations, not live environment discovery.</summary>
-public static class Fixtures
-{
-    /// <summary>Pinned upstream reference from the approved immutable plan.</summary>
-    public const string Commit = "cc67418cba58e71d8e70fd353e9de47199ad2075";
-    /// <summary>Synthetic hash-shaped fixture value, not a claimed file hash.</summary>
-    public static readonly string Hash = new('a', 64);
-    /// <summary>Valid synthetic immutable-target state.</summary>
-    public static OracleState Clean => new(Commit, true, true, Hash, Hash, "upstream-vice", false);
 }

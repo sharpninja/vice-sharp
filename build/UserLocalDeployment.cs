@@ -4,21 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace ViceSharp.Build.Packaging;
 
-/// <summary>TR-BUILD-001 / TR-PLAT-001: user-owned Linux desktop installation paths.</summary>
-internal sealed record UserDeploymentPaths(string UserHome, string DataHome)
-{
-    internal string InstallRoot => Path.Combine(DataHome, "vicesharp");
-    internal string Releases => Path.Combine(InstallRoot, "releases");
-    internal string Current => Path.Combine(InstallRoot, "current");
-    internal string Launcher => Path.Combine(UserHome, ".local", "bin", "vicesharp");
-    internal string Desktop => Path.Combine(DataHome, "applications", "vicesharp.desktop");
-    internal string Icon => Path.Combine(DataHome, "icons", "hicolor", "scalable", "apps", "vicesharp.svg");
-}
-
-/// <summary>One fully published, retained application release.</summary>
-internal sealed record UserDeploymentResult(string ReleasePath, UserDeploymentPaths Paths);
-
 /// <summary>Installs self-contained Linux payloads without package managers or system writes.</summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
+/// <remarks>2026-12-12: Preserve the established deployment-tool exception payloads by explicitly retaining their null parameter names; no product AC changes.</remarks>
 internal static class UserLocalDeployment
 {
     private const string Marker = "Managed by ViceSharp DeployUser";
@@ -62,14 +50,14 @@ internal static class UserLocalDeployment
     internal static UserDeploymentPaths CreatePaths(string userHome, string? dataHome, bool isRoot)
     {
         if (isRoot)
-            throw new ArgumentException("DeployUser must run as a normal user, never root.");
+            throw new ArgumentException("DeployUser must run as a normal user, never root.", paramName: null);
         string userDirectory = AbsolutePath(userHome);
-        if (userDirectory == Path.GetPathRoot(userDirectory))
-            throw new ArgumentException("The user home must be a non-root directory.");
+        if (string.Equals(userDirectory, Path.GetPathRoot(userDirectory), global::System.StringComparison.Ordinal))
+            throw new ArgumentException("The user home must be a non-root directory.", paramName: null);
         string dataDirectory = string.IsNullOrEmpty(dataHome)
             ? Path.Combine(userDirectory, ".local", "share") : AbsolutePath(dataHome);
         if (!Within(dataDirectory, userDirectory))
-            throw new ArgumentException("XDG_DATA_HOME must be an absolute directory inside the user home.");
+            throw new ArgumentException("XDG_DATA_HOME must be an absolute directory inside the user home.", paramName: null);
         return new(userDirectory, dataDirectory);
     }
 
@@ -84,8 +72,8 @@ internal static class UserLocalDeployment
         if (!OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException("DeployUser requires Linux.");
         if (paths != CreatePaths(paths.UserHome, paths.DataHome, GetEffectiveUserId() == 0))
-            throw new ArgumentException("Deployment paths must be normalized user-local paths.");
-        if (!Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+\z"))
+            throw new ArgumentException("Deployment paths must be normalized user-local paths.", paramName: null);
+        if (!Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.NonBacktracking))
             throw new InvalidOperationException("DeployUser requires a numeric X.Y.Z version.");
         payload = AbsolutePath(payload);
         icon = AbsolutePath(icon);
@@ -106,28 +94,9 @@ internal static class UserLocalDeployment
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var activeLinks = ValidateTargets(paths);
         if (directoryLinks.Count != activeLinks.Count || directoryLinks.Any(link =>
-                !activeLinks.TryGetValue(link.Key, out var target) || target != link.Value))
+                !activeLinks.TryGetValue(link.Key, out var target) || !string.Equals(target, link.Value, global::System.StringComparison.Ordinal)))
             throw new InvalidOperationException("DeployUser directory links changed while acquiring the deployment lock.");
-        Directory.CreateDirectory(paths.Releases);
-        string unique = Guid.NewGuid().ToString("N");
-        string staging = Path.Combine(paths.Releases, ".staging-" + unique);
-        Directory.CreateDirectory(staging);
-        foreach (var entry in entries)
-        {
-            string source = Path.Combine(payload, entry);
-            string destination = Path.Combine(staging, entry);
-            NoLinks(source);
-            if (Directory.Exists(source))
-                Directory.CreateDirectory(destination);
-            else
-            {
-                File.Copy(source, destination);
-                File.SetUnixFileMode(destination, File.GetUnixFileMode(source));
-            }
-        }
-        ValidatePayload(ResolveManagedPath(staging, activeLinks));
-        string release = Path.Combine(paths.Releases, version + "-" + unique);
-        Directory.Move(staging, release);
+        var (unique, release) = StageUserRelease(payload, version, paths, entries, activeLinks);
 
         string executable = Path.Combine(paths.Current, "ViceSharp.Avalonia");
         string launcher = $"#!/bin/sh\n# {Marker}\nexec {ShellQuote(executable)} \"$@\"\n";
@@ -135,44 +104,18 @@ internal static class UserLocalDeployment
             + $"Comment=Commodore emulator\nExec=/bin/sh {DesktopArgument(paths.Launcher)} %f\n"
             + "Icon=vicesharp\nTerminal=false\nCategories=Game;Emulator;\n";
         string iconText = File.ReadAllText(icon) + $"\n<!-- {Marker} -->\n";
-        var saved = new List<SavedEntrypoint>();
-        try
-        {
-            Publish(paths.Launcher, Encoding.UTF8.GetBytes(launcher), Executable, saved);
-            Publish(paths.Desktop, Encoding.UTF8.GetBytes(desktop), Readable, saved);
-            Publish(paths.Icon, Encoding.UTF8.GetBytes(iconText), Readable, saved);
-            beforeActivation?.Invoke();
-            string pending = Path.Combine(paths.InstallRoot, ".current-" + unique);
-            Directory.CreateSymbolicLink(pending, release);
-            // Same-directory rename is the final activation step. The previous release remains intact.
-            // File.Move treats directory symlinks as missing files; POSIX rename
-            // replaces the link itself without following either release directory.
-            if (Rename(pending, paths.Current) != 0)
-                throw new IOException("Could not atomically activate the user release.",
-                    new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
-        }
-        catch
-        {
-            foreach (var previous in saved.AsEnumerable().Reverse())
-            {
-                if (previous.Bytes is null)
-                    File.Move(previous.Path, previous.Path + ".failed-" + unique);
-                else
-                    AtomicWrite(previous.Path, previous.Bytes, previous.Mode);
-            }
-            throw;
-        }
+        ActivateUserRelease(paths, unique, release, launcher, desktop, iconText, beforeActivation);
         return new(release, paths);
     }
 
     private static string AbsolutePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.Any(char.IsControl))
-            throw new ArgumentException("Deployment paths must be absolute and contain no control characters.");
+            throw new ArgumentException("Deployment paths must be absolute and contain no control characters.", paramName: null);
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
-    private static bool Within(string path, string root) => path == root
+    private static bool Within(string path, string root) => string.Equals(path, root, global::System.StringComparison.Ordinal)
         || path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     private static void NoLinks(string path, IReadOnlyDictionary<string, string>? directoryLinks = null)
@@ -183,7 +126,7 @@ internal static class UserLocalDeployment
             try { attributes = File.GetAttributes(current); }
             catch (FileNotFoundException) { continue; }
             catch (DirectoryNotFoundException) { continue; }
-            if ((attributes & FileAttributes.ReparsePoint) != 0 && directoryLinks?.ContainsKey(current) != true)
+            if ((attributes & FileAttributes.ReparsePoint) != FileAttributes.None && directoryLinks?.ContainsKey(current) != true)
                 throw new InvalidOperationException($"DeployUser refuses symbolic-link paths: {current}");
         }
     }
@@ -249,8 +192,8 @@ internal static class UserLocalDeployment
             var ownership = ReadOwnership(current);
             uint owner = ownership.UserId;
             var mode = (UnixFileMode)ownership.Mode;
-            bool shared = (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0;
-            bool stickyRoot = owner == 0 && (mode & UnixFileMode.StickyBit) != 0;
+            bool shared = (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != UnixFileMode.None;
+            bool stickyRoot = owner == 0 && (mode & UnixFileMode.StickyBit) != UnixFileMode.None;
             if ((owner != userId && owner != 0) || (shared && !stickyRoot))
                 throw new InvalidOperationException($"DeployUser refuses an untrusted directory on the link path: {current}");
         }
@@ -278,7 +221,7 @@ internal static class UserLocalDeployment
         NoLinks(ownership, links);
         NoLinks(Path.Combine(paths.InstallRoot, ".deploy.lock"), links);
         if ((links.Count > 0 || Directory.Exists(paths.InstallRoot))
-            && (!File.Exists(ownership) || File.ReadAllText(ownership).Trim() != Marker))
+            && (!File.Exists(ownership) || !string.Equals(File.ReadAllText(ownership).Trim(), Marker, global::System.StringComparison.Ordinal)))
             throw new InvalidOperationException($"DeployUser refuses an unmanaged installation directory: {paths.InstallRoot}");
         foreach (string file in new[] { paths.Launcher, paths.Desktop, paths.Icon })
         {
@@ -290,7 +233,7 @@ internal static class UserLocalDeployment
         if (current.LinkTarget is not null)
         {
             var target = current.ResolveLinkTarget(false);
-            if (target is null || Path.GetDirectoryName(target.FullName) != paths.Releases || !Directory.Exists(target.FullName))
+            if (target is null || !string.Equals(Path.GetDirectoryName(target.FullName), paths.Releases, global::System.StringComparison.Ordinal) || !Directory.Exists(target.FullName))
                 throw new InvalidOperationException("The current release link must select an existing managed release.");
             NoLinks(target.FullName, links);
         }
@@ -328,7 +271,7 @@ internal static class UserLocalDeployment
         }
         if (!entries.Any(entry => entry.EndsWith(".vkm", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("The self-contained publish payload is missing bundled VICE keymaps.");
-        if ((File.GetUnixFileMode(Path.Combine(payload, "ViceSharp.Avalonia")) & UnixFileMode.UserExecute) == 0)
+        if ((File.GetUnixFileMode(Path.Combine(payload, "ViceSharp.Avalonia")) & UnixFileMode.UserExecute) == UnixFileMode.None)
             throw new InvalidOperationException("The published ViceSharp apphost must be executable by its owner.");
         return entries;
     }
@@ -350,7 +293,7 @@ internal static class UserLocalDeployment
     {
         if (!OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException();
-        string temporary = path + ".pending-" + Guid.NewGuid().ToString("N");
+        string temporary = path + ".pending-" + Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture);
         File.WriteAllBytes(temporary, bytes);
         File.SetUnixFileMode(temporary, mode);
         File.Move(temporary, path, overwrite: true);
@@ -365,5 +308,64 @@ internal static class UserLocalDeployment
         string quoted = argument.Replace("\\", "\\\\").Replace("\"", "\\\"")
             .Replace("$", "\\$").Replace("`", "\\`").Replace("%", "%%");
         return "\"" + quoted.Replace("\\", "\\\\") + "\"";
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static (string Unique, string Release) StageUserRelease(string payload, string version, UserDeploymentPaths paths, IEnumerable<string> entries, IReadOnlyDictionary<string, string> activeLinks)
+    {
+        Directory.CreateDirectory(paths.Releases);
+        string unique = Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture);
+        string staging = Path.Combine(paths.Releases, ".staging-" + unique);
+        Directory.CreateDirectory(staging);
+        foreach (var entry in entries)
+        {
+            string source = Path.Combine(payload, entry);
+            string destination = Path.Combine(staging, entry);
+            NoLinks(source);
+            if (Directory.Exists(source))
+                Directory.CreateDirectory(destination);
+            else
+            {
+                File.Copy(source, destination);
+                File.SetUnixFileMode(destination, File.GetUnixFileMode(source));
+            }
+        }
+        ValidatePayload(ResolveManagedPath(staging, activeLinks));
+        string release = Path.Combine(paths.Releases, version + "-" + unique);
+        Directory.Move(staging, release);
+        return (unique, release);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static void ActivateUserRelease(UserDeploymentPaths paths, string unique, string release, string launcher, string desktop, string iconText, Action? beforeActivation)
+    {
+        var saved = new List<SavedEntrypoint>();
+        try
+        {
+            Publish(paths.Launcher, Encoding.UTF8.GetBytes(launcher), Executable, saved);
+            Publish(paths.Desktop, Encoding.UTF8.GetBytes(desktop), Readable, saved);
+            Publish(paths.Icon, Encoding.UTF8.GetBytes(iconText), Readable, saved);
+            beforeActivation?.Invoke();
+            string pending = Path.Combine(paths.InstallRoot, ".current-" + unique);
+            Directory.CreateSymbolicLink(pending, release);
+            // Same-directory rename is the final activation step. The previous release remains intact.
+            // File.Move treats directory symlinks as missing files; POSIX rename
+            // replaces the link itself without following either release directory.
+            if (Rename(pending, paths.Current) != 0)
+                throw new IOException("Could not atomically activate the user release.",
+                    new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
+        }
+        catch
+        {
+            foreach (var previous in saved.AsEnumerable().Reverse())
+            {
+                if (previous.Bytes is null)
+                    File.Move(previous.Path, previous.Path + ".failed-" + unique);
+                else
+                    AtomicWrite(previous.Path, previous.Bytes, previous.Mode);
+            }
+            throw;
+        }
     }
 }

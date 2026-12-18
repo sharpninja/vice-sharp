@@ -11,6 +11,7 @@ namespace ViceSharp.ViceCompatibility;
 /// to 550) copies three uninitialized clocks into every unit whose type is not DRIVE_TYPE_NONE when its module is
 /// missing or has has_tde 0; initcmdline.c lines 279 to 286 make -limitcycles an absolute maincpu_clk limit.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-VSFLOCKSTEP-RESUME-001 tr-vsflockstep-resume-001-ac-1. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class X64ScNativeLaunch
 {
     private const int ModuleHeaderSize = 22;
@@ -52,7 +53,7 @@ public static class X64ScNativeLaunch
     {
         foreach (var (name, offset, size) in Modules(snapshot))
         {
-            if (name != "MAINCPU") continue;
+            if (!string.Equals(name, "MAINCPU", StringComparison.Ordinal)) continue;
             if (size - ModuleHeaderSize < 15) throw Invalid("MAINCPU payload is too short for the register fields.");
             var p = offset + ModuleHeaderSize;
             return new(snapshot[offset + 16], snapshot[offset + 17],
@@ -73,7 +74,7 @@ public static class X64ScNativeLaunch
     /// <exception cref="InvalidDataException">The snapshot or its VIC-II module is malformed or unsupported.</exception>
     public static byte ReadViciiModel(ReadOnlySpan<byte> snapshot)
     {
-        var modules = Modules(snapshot).Where(module => module.Name == "VIC-II").ToArray();
+        var modules = Modules(snapshot).Where(module => string.Equals(module.Name, "VIC-II", StringComparison.Ordinal)).ToArray();
         if (modules.Length != 1)
             throw Invalid("Exactly one VIC-II module is required for resume.");
         var (_, offset, size) = modules[0];
@@ -90,18 +91,33 @@ public static class X64ScNativeLaunch
     /// </summary>
     public static string[] ComputePrecondition(ReadOnlySpan<byte> snapshot)
     {
+        uint mask = ComputeDriveNoneMask(snapshot);
         var flags = new List<string>();
+        for (int index = 0; index < 4; index++)
+        {
+            if ((mask & (1U << index)) == 0)
+                continue;
+            flags.Add($"-drive{8 + index}type");
+            flags.Add("0");
+        }
+        return [.. flags];
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-VSFLOCKSTEP-RESUME-001 ac-01. The drive preconditions
+    /// passed to the in-process reader, one bit per unit starting at drive 8.
+    /// </summary>
+    public static uint ComputeDriveNoneMask(ReadOnlySpan<byte> snapshot)
+    {
+        uint mask = 0;
         foreach (var unit in ReadDriveUnits(snapshot))
         {
             if (unit.Present && unit.HasTde is null)
                 throw Invalid($"DRIVE{unit.Unit} payload is shorter than two bytes; has_tde and has_drives are unreadable.");
             if (!unit.Present || unit.HasTde == 0)
-            {
-                flags.Add($"-drive{unit.Unit}type");
-                flags.Add("0");
-            }
+                mask |= 1U << (unit.Unit - 8);
         }
-        return [.. flags];
+        return mask;
     }
 
     /// <summary>

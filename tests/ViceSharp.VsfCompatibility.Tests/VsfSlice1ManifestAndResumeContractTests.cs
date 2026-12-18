@@ -11,6 +11,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// (Category VsfSlice1Real) binds the same assertions in D5 to the manifest file, the generator and the observer
 /// streams. TR-VSFLOCKSTEP-RESUME-001 AC1; TEST-VSFLOCKSTEP-001.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "VsfSlice1Contract")]
 public sealed class VsfSlice1ManifestAndResumeContractTests
 {
@@ -19,15 +20,17 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
     // fsdrive_snapshot_read_module) was missing from this list until the D5 real binding (2026-10-21T05:59).
     public static readonly string[] PinnedX64scOrder = ["MAINCPU", "C64", "CIA1", "CIA2", "SID", "DRIVE8", "DRIVE9", "DRIVE10", "DRIVE11", "FSDRIVE", "VIC-II", "C64GLUE", "EVENT", "MEMHACKS", "TAPEPORT", "KEYBOARD", "JOYPORT1", "JOYPORT2", "USERPORT"];
 
-    public sealed record ModuleEntry(string Machine, string Name, string Version, int RestoreOrder, string[] Categories, string NativeExport, string NativeImport, string ManagedRecord, string ManagedAdapter, bool Mandatory, string SourceAnchor);
+    /// <summary>2026-12-16, TEST-SNP-002/ac-06. Keep missing mandatory flags distinct from explicit optional flags.</summary>
+    public sealed record ModuleEntry(string Machine, string Name, string Version, int RestoreOrder, string[] Categories, string NativeExport, string NativeImport, string ManagedRecord, string ManagedAdapter, bool? Mandatory, string SourceAnchor);
     public sealed record FixtureEntry(string Path, string Sha256, long Length, string Machine, string Model, string Command, ulong TriggerClock, ulong WriteClock, string[] RomHashes, string[] MediaHashes);
     public sealed record ContainerFraming(int MagicBytes, int ContainerVersionBytes, int MachineFieldBytes, int CurrentHeaderBytes, int LegacyHeaderBytes);
     public sealed record Manifest(int SchemaVersion, string ViceCommit, string FixtureGeneratorVersion, ContainerFraming Framing, string[] RomAllowlist, FixtureEntry[] Fixtures, ModuleEntry[] Modules);
 
+    /// <summary>2026-12-16, TEST-SNP-002/ac-06. Script the pinned x64sc reader roster with EVENT optional in mode zero.</summary>
     public static Manifest ValidManifest() => new(1, VsfSlice1PrerequisiteContractTests.PinnedSha, "1.0.0", new(19, 2, 16, 58, 37),
         [new string('1', 64), new string('2', 64)],
         [new("fixtures/xvic-pal-100000.vsf", new string('C', 64), 1000, "xvic", "PAL", "cmd", 100000, 100000, [new string('2', 64)], [])],
-        PinnedX64scOrder.Select((n, i) => new ModuleEntry("x64sc", n, "1.0", i, ["deterministic"], n.ToLowerInvariant() + "_snapshot_write_module", n.ToLowerInvariant() + "_snapshot_read_module", "Managed" + n, "Adapter" + n, true, "c64-snapshot.c:121")).ToArray());
+        PinnedX64scOrder.Select((n, i) => new ModuleEntry("x64sc", n, "1.0", i, ["deterministic"], n.ToLowerInvariant() + "_snapshot_write_module", n.ToLowerInvariant() + "_snapshot_read_module", "Managed" + n, "Adapter" + n, !string.Equals(n, "EVENT", StringComparison.Ordinal), "c64-snapshot.c:121")).ToArray());
 
     internal static void AssertManifest(Manifest m, string[] moduleNamesInFixtures)
     {
@@ -38,9 +41,9 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         Assert.Equal(new ContainerFraming(19, 2, 16, 58, 37), m.Framing);
         Assert.NotEmpty(m.RomAllowlist);
         Assert.All(m.RomAllowlist, h => Assert.Matches("^[0-9A-F]{64}$", h));
-        Assert.Equal(m.RomAllowlist.Length, m.RomAllowlist.Distinct().Count());
+        Assert.Equal(m.RomAllowlist.Length, m.RomAllowlist.Distinct(global::System.StringComparer.Ordinal).Count());
         Assert.NotEmpty(m.Fixtures);
-        Assert.Equal(m.Fixtures.Length, m.Fixtures.Select(f => f.Path).Distinct().Count());
+        Assert.Equal(m.Fixtures.Length, m.Fixtures.Select(f => f.Path).Distinct(global::System.StringComparer.Ordinal).Count());
         foreach (var f in m.Fixtures)
         {
             Assert.Matches("^[0-9A-F]{64}$", f.Sha256);
@@ -50,24 +53,56 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
             Assert.NotEmpty(f.RomHashes);
         }
         Assert.NotEmpty(m.Modules);
-        Assert.Equal(m.Modules.Length, m.Modules.Select(e => e.Machine + "/" + e.Name).Distinct().Count());
+        Assert.Equal(m.Modules.Length, m.Modules.Select(e => e.Machine + "/" + e.Name).Distinct(global::System.StringComparer.Ordinal).Count());
         foreach (var e in m.Modules)
         {
             foreach (var field in new[] { e.Machine, e.Name, e.Version, e.NativeExport, e.NativeImport, e.ManagedRecord, e.ManagedAdapter, e.SourceAnchor })
                 Assert.False(string.IsNullOrWhiteSpace(field), "every schema-1 module field is required");
             Assert.NotEmpty(e.Categories);
         }
-        var x64sc = m.Modules.Where(e => e.Machine == "x64sc").OrderBy(e => e.RestoreOrder).Select(e => e.Name).ToArray();
-        Assert.Equal(PinnedX64scOrder, x64sc);
-        foreach (var name in moduleNamesInFixtures) Assert.Contains(m.Modules, e => e.Name == name);
+        AssertX64scTransferMappings(m.Modules);
+        foreach (var name in moduleNamesInFixtures) Assert.Contains(m.Modules, e => string.Equals(e.Name, name, global::System.StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-04 and TEST-SNP-002/ac-05 and ac-06.
+    /// Require exactly one mapping for each pinned x64sc reader unit in reader order, with an
+    /// explicit mandatory flag and a populated, non-pending managed record and adapter for required units.
+    /// </summary>
+    internal static void AssertX64scTransferMappings(ModuleEntry[] modules)
+    {
+        var units = modules.Where(unit => string.Equals(unit.Machine, "x64sc", StringComparison.Ordinal))
+            .OrderBy(unit => unit.RestoreOrder).ToArray();
+        Assert.Equal(PinnedX64scOrder, units.Select(unit => unit.Name), StringComparer.Ordinal);
+        foreach (var unit in units)
+        {
+            bool mandatory = !string.Equals(unit.Name, "EVENT", StringComparison.Ordinal);
+            Assert.True(unit.Mandatory == mandatory,
+                $"x64sc reader unit {unit.Name} must explicitly declare mandatory={mandatory}.");
+            if (mandatory)
+            {
+                Assert.True(HasMapping(unit.ManagedRecord), $"x64sc reader unit {unit.Name} needs a managed record.");
+                Assert.True(HasMapping(unit.ManagedAdapter), $"x64sc reader unit {unit.Name} needs a managed adapter.");
+            }
+        }
+
+        static bool HasMapping(string? mapping) =>
+            !string.IsNullOrWhiteSpace(mapping) && !mapping.StartsWith("pending:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-04 and TEST-SNP-002/ac-05 and ac-06.
+    /// Reject a missing or wrong classification for every C64 unit and a missing or duplicated required mapping.
+    /// </summary>
     [Fact]
     public void Manifest_CoversEveryDeterministicModule_and_every_schema_field_is_checked()
     {
         var names = PinnedX64scOrder;
-        AssertManifest(ValidManifest(), names);
+        var valid = ValidManifest();
+        AssertManifest(valid, names);
         void Reject(Func<Manifest, Manifest> mutate) => Assert.ThrowsAny<XunitException>(() => AssertManifest(mutate(ValidManifest()), names));
+        static void RejectMapping(ModuleEntry[] units) =>
+            Assert.ThrowsAny<XunitException>(() => AssertX64scTransferMappings(units));
         Reject(m => m with { SchemaVersion = 2 });
         Reject(m => m with { ViceCommit = "abc" });
         Reject(m => m with { FixtureGeneratorVersion = "" });
@@ -78,12 +113,31 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         Reject(m => m with { Fixtures = [m.Fixtures[0], m.Fixtures[0]] });                           // duplicate fixture
         Reject(m => m with { Fixtures = [m.Fixtures[0] with { WriteClock = 100003 }] });              // not the literal checkpoint
         Reject(m => m with { Fixtures = [m.Fixtures[0] with { RomHashes = [] }] });
-        Reject(m => m with { Modules = m.Modules.Skip(1).ToArray() });                                // missing module (MAINCPU)
-        Reject(m => m with { Modules = [.. m.Modules, m.Modules[0]] });                               // duplicate module
-        Reject(m => m with { Modules = m.Modules.Select(e => e.Name == "SID" ? e with { NativeImport = "" } : e).ToArray() }); // blank edge
-        Reject(m => m with { Modules = m.Modules.Select(e => e.Name == "SID" ? e with { RestoreOrder = 0 } : e).ToArray() }); // restore order drift
-        Reject(m => m with { Modules = m.Modules.Select(e => e.Name == "CIA1" ? e with { Categories = [] } : e).ToArray() });
-        Reject(m => m with { Modules = m.Modules.Select(e => e.Name == "CIA1" ? e with { SourceAnchor = " " } : e).ToArray() });
+        for (int index = 0; index < names.Length; index++)
+        {
+            RejectUnit(unit => unit with { Mandatory = !unit.Mandatory });
+            RejectUnit(unit => unit with { Mandatory = null });
+            if (string.Equals(names[index], "EVENT", StringComparison.Ordinal))
+                continue;
+
+            RejectMapping([.. valid.Modules[..index], .. valid.Modules[(index + 1)..]]);
+            RejectMapping([.. valid.Modules, valid.Modules[index]]);
+            RejectUnit(unit => unit with { ManagedRecord = "" });
+            RejectUnit(unit => unit with { ManagedAdapter = "" });
+            RejectUnit(unit => unit with { ManagedRecord = "pending: fixture record" });
+            RejectUnit(unit => unit with { ManagedAdapter = "pending: fixture adapter" });
+
+            void RejectUnit(Func<ModuleEntry, ModuleEntry> mutate)
+            {
+                var units = valid.Modules.ToArray();
+                units[index] = mutate(units[index]);
+                RejectMapping(units);
+            }
+        }
+        Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "SID", global::System.StringComparison.Ordinal) ? e with { NativeImport = "" } : e).ToArray() }); // blank edge
+        Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "SID", global::System.StringComparison.Ordinal) ? e with { RestoreOrder = 0 } : e).ToArray() }); // restore order drift
+        Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "CIA1", global::System.StringComparison.Ordinal) ? e with { Categories = [] } : e).ToArray() });
+        Reject(m => m with { Modules = m.Modules.Select(e => string.Equals(e.Name, "CIA1", global::System.StringComparison.Ordinal) ? e with { SourceAnchor = " " } : e).ToArray() });
     }
 
     // Regeneration and the N21 retention contract: candidate outcomes the generator must classify.
@@ -101,7 +155,7 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         var accepted = runs.All(r => r.WriterResult == 0 && r.WriteClock == r.Trigger && r.CandidateBytes is { Length: > 0 });
         if (accepted)
         {
-            Assert.Single(runs.Select(r => r.CandidateSha256).Distinct());
+            Assert.Single(runs.Select(r => r.CandidateSha256).Distinct(global::System.StringComparer.Ordinal));
             Assert.All(runs, r => Assert.Equal(0, r.ExitCode));
             Assert.All(runs, r => Assert.Empty(r.BlockedIds));
             return;
@@ -127,7 +181,7 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         const ulong trigger = VsfSlice1PrerequisiteContractTests.XvicFixtureCheckpoint;
         Assert.Equal(4, runs.Length);
         foreach (var host in new[] { "LAB-OMARCHY", "PAYTON-LEGION2" })
-            Assert.Equal(2, runs.Count(r => r.Host == host));
+            Assert.Equal(2, runs.Count(r => string.Equals(r.Host, host, global::System.StringComparison.Ordinal)));
         Assert.All(runs, run =>
         {
             Assert.Equal(trigger, run.Trigger);
@@ -236,7 +290,7 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         Assert.Equal(2 * gates.Length, obs.Length);
         for (var k = 0; k < obs.Length; k++) Assert.Equal(k.ToString(System.Globalization.CultureInfo.InvariantCulture), obs[k][2]);
         var firstAccess = obs.First(o => o[6] is "read" or "write" or "dummy");
-        foreach (var o in obs.TakeWhile(o => o != firstAccess)) Assert.True(o[6] == "idle" && (o[10] == "1" || o[3] == "PHI1"), "only idle or stolen half-cycles may precede the first CPU access");
+        foreach (var o in obs.TakeWhile(o => o != firstAccess)) Assert.True(string.Equals(o[6], "idle", global::System.StringComparison.Ordinal) && (string.Equals(o[10], "1", global::System.StringComparison.Ordinal) || string.Equals(o[3], "PHI1", global::System.StringComparison.Ordinal)), "only idle or stolen half-cycles may precede the first CPU access");
         Assert.True(firstAccess[6] is "read" or "dummy", "the first CPU access is a read or dummy at PC");
         Assert.Equal(i.Pc.ToString(System.Globalization.CultureInfo.InvariantCulture), firstAccess[7]);
         Assert.Equal("VICE_EXIT,limit", lines[^1]);
@@ -260,17 +314,17 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
         Reject(l => l.Where(x => !x.StartsWith("VICE_SNAP,resume,", StringComparison.Ordinal)).ToArray());                   // absent boundary
         Reject(l => l.Select(x => x.StartsWith("VICE_SNAP,resume,", StringComparison.Ordinal) ? x.Replace(",160", ",161") : x).ToArray()); // register mismatch
         Reject(l => l.Select(x => x.StartsWith("VICE_SNAP,resume,", StringComparison.Ordinal) ? "VICE_SNAP,resume-fail,-1" : x).ToArray()); // resume-fail
-        Reject(l => l.Select(x => x == "VICE_SNAP,load,0" ? "VICE_SNAP,load,-1" : x).Concat(["VICE_RESET"]).ToArray());         // later module fails after MAINCPU
+        Reject(l => l.Select(x => string.Equals(x, "VICE_SNAP,load,0", global::System.StringComparison.Ordinal) ? "VICE_SNAP,load,-1" : x).Concat(["VICE_RESET"]).ToArray());         // later module fails after MAINCPU
         Reject(l => [.. l[..3], "VICE_RESET", .. l[3..]]);                                                                   // unrelated reset after load
         Reject(l => l.Select(x => x.Contains(",read,22377,", StringComparison.Ordinal) ? x.Replace(",read,22377,", ",read,22378,") : x).ToArray()); // first access not at PC
-        Reject(l => l.Select(x => x == $"VICE_GATE,{input.Clock + 1}" ? $"VICE_GATE,{input.Clock + 2}" : x).ToArray());       // post-load clock not clk+1
+        Reject(l => l.Select(x => string.Equals(x, $"VICE_GATE,{input.Clock + 1}", global::System.StringComparison.Ordinal) ? $"VICE_GATE,{input.Clock + 2}" : x).ToArray());       // post-load clock not clk+1
         Reject(l => ["VICE_EXIT,limit"]);                                                                                     // prelude-only exit
         Reject(l => l[..9].Concat(["VICE_EXIT,limit"]).ToArray());                                                            // early termination (window not complete)
         Reject(l => l.Where(x => !x.StartsWith("VICE_OBS,1,5,", StringComparison.Ordinal)).ToArray());                       // missing half-cycle
         Reject(l => [.. l[..5], l[4], .. l[5..]]);                                                                            // extra half-cycle
         Reject(l => { var c = l.ToArray(); (c[3], c[4]) = (c[4], c[3]); return c; });                                          // reordered half-cycles
         Reject(l => l, input.Clock);                                                                                           // budget below the window (N07)
-        Reject(l => l.Select(x => x.StartsWith("VICE_SNAP,drives,", StringComparison.Ordinal) ? x : x).Concat(["VICE_GATE_STOP,65"]).ToArray()); // gate stop
+        Reject(l => l.Select(x => { _ = x.StartsWith("VICE_SNAP,drives,", StringComparison.Ordinal); return x; }).Concat(["VICE_GATE_STOP,65"]).ToArray()); // gate stop
 
         // Low-clock positive (N23): the limit is raised to the prelude plus window and the whole window still follows the load.
         var low = Approved with { Clock = 5000, WindowCycles = 4 };
@@ -284,7 +338,8 @@ public sealed class VsfSlice1ManifestAndResumeContractTests
 
     /// <summary>N18: the window is specified in whole CPU cycles; two VICE_OBS records per cycle; an odd half-cycle request is rejected.</summary>
     public static long HalfCycles(ulong windowCycles) => windowCycles == 0 ? throw new ArgumentOutOfRangeException(nameof(windowCycles)) : checked((long)(windowCycles * 2));
-    public static ulong WindowFromHalfCycles(long halfCycles) => halfCycles <= 0 || halfCycles % 2 == 1 ? throw new ArgumentException("windows are whole cycles") : (ulong)(halfCycles / 2);
+    /// <remarks>2026-12-12, TR-VSFLOCKSTEP-RESUME-001 AC1: Preserve whole-cycle rejection and its existing null parameter-name payload.</remarks>
+    public static ulong WindowFromHalfCycles(long halfCycles) => halfCycles <= 0 || halfCycles % 2 == 1 ? throw new ArgumentException("windows are whole cycles", paramName: null) : (ulong)(halfCycles / 2);
 
     [Theory]
     [InlineData(4UL, 8L)]

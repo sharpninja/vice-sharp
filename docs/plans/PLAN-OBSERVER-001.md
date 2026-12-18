@@ -1,5 +1,7 @@
 # PLAN-OBSERVER-001: Phase C step 3 under option B (runtime table interposition with the fast path withheld)
 
+The 2026-11-24 [Phase E A2 decision](PLAN-PHASE-E-A2.md) governs new x64sc observer runs. The A2 calculation in the Phase C account below describes the historical emitter.
+
 Prepared 2026-10-19T20:45 on LAB-OMARCHY at `develop` `3ef73d6` while Payton's ruling on the Phase C step 3 blocker is open, so that a choice of B starts work at once. Scope of record: `HANDOFF.lockstep-plan.md` section 4 Phase C steps 3 to 5, as amended by `HANDOFF.lockstep-plan.v2.md` section 4 and the section 11 decisions (D3 no hostile validation until the scope is code complete, D4 approved, D6 develop only, D8 accuracy first). Evidence base: `docs/receipts/lockstep/20261019T201000-phase-c-step3-windows/` (LEGION2 nm probe), `20261019T203900-phase-c-step3-option-analysis-linux/` (source analysis, cross-checked by LEGION2), the step 1 contracts (`OBSERVATION-RECORD-SLICE.md`, `OBSERVATION-LINE-SLICE.md`) and the step 2 binding (`b2ddf745`). This plan is not approved until Payton rules B; it is a plan, not code.
 
 ## 1. Mechanism (decision-complete)

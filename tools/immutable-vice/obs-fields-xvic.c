@@ -6,6 +6,7 @@
  *  - interrupt mask: maincpu_int_status->global_pending_int (interrupt.h 55 to 128, real header);
  *  - PHI1 data: vic.vbuf, the last byte the VIC fetched (vic20/victypes.h 207, vic-cycle.c 300),
  *    read through the real header.
+ * 2026-11-24, Phase E A2: no VIC-II countdown applies to xvic (D15).
  * Compile with -I<work>/src -I<build>/src -I<work>/src/vic20 -I<work>/src/raster. */
 #include "vice.h"
 #include "interrupt.h"
@@ -24,6 +25,7 @@ void vice_sharp_obs_fill(vice_sharp_obs_input *in)
 {
     in->interrupt_mask = maincpu_int_status != NULL ? (maincpu_int_status->global_pending_int & 0x7fu) : 0u;
     in->ba_high = 0;
+    in->vicii_prefetch_cycles = 0;
     in->stolen = 0;
     in->phi1_data_known = 1;
     in->phi1_data = vic.vbuf;

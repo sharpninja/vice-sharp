@@ -6,6 +6,8 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// mem_get_current_bank_config, global setters, and an intra-object banking change that re-points all
 /// four pointers. The double is not VICE. No VICE sources, objects, build targets or emulator binaries are used here.
 /// </summary>
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+[Trait("Category", "Integration")]
 public sealed class BusObserverRowsImplementationTests
 {
     private static readonly CompiledCFixture Fixture = CompiledBusProbe.Build("bus-probe-rows", "-DVICE_SHARP_ROWS=32");

@@ -29,4 +29,11 @@ public sealed record SnapshotFixtureSpec(
     string CandidatePath,
     string StderrPath,
     string Host,
-    ulong LimitMargin = 50_000);
+    ulong LimitMargin = 50_000)
+{
+    /// <summary>
+    /// 2026-11-28, TR-VSFLOCKSTEP-RESUME-001 AC1. Send the native log to
+    /// captured stdout when the pinned observer's file logger is unsafe.
+    /// </summary>
+    public bool LogToStdout { get; init; }
+}

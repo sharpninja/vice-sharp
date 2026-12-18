@@ -1,10 +1,98 @@
+using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 
 namespace ViceSharp.Core;
 
+/// <remarks>Analyzer repair context (2026-12-12): TR-LOCKSTEP-VSF-001 ac-03. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed partial class SystemClock
 {
     private const byte ClockSnapshotVersion = 1;
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-ram-coordinator-rollback.
+    /// Keep exact in-process counters and IRQ edge stamps on either CPU execution path.
+    /// </summary>
+    internal Action CaptureClockRollback()
+    {
+        var devices = _devices.ToArray();
+        long cycle = _cycle;
+        var timing = CaptureInterruptTiming();
+        timing = timing with { StagedSchedule = timing.StagedSchedule ?? CaptureStagedSchedule() };
+        return () =>
+        {
+            if (!_devices.SequenceEqual(devices, ReferenceEqualityComparer.Instance))
+                throw new InvalidOperationException("The clock devices changed during restore.");
+            _cycle = cycle;
+            InjectInterruptTiming(timing);
+        };
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-SNP-003 and FR-MOS6510-INTERRUPT-001 ac-06.
+    /// Typed in-process schedule state. Master-cycle position stays with the replay caller.
+    /// </summary>
+    internal sealed record StagedClockReplay(long Frequency, StagedDevicePhase[] Phases,
+        InterruptLine.ReplayState? Irq, InterruptLine.ReplayState? Nmi);
+
+    /// <summary>
+    /// 2026-11-26, FR-SNP-003. One device's dispatch identity and its divisor position.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct StagedDevicePhase(DeviceId Id, ClockPhase Phase, uint Divisor, uint Counter);
+
+    /// <summary>
+    /// 2026-11-26, FR-SNP-003 and FR-MOS6510-INTERRUPT-001 ac-06.
+    /// Capture the current device phases and physical line latches without changing the file format.
+    /// </summary>
+    private StagedClockReplay CaptureStagedSchedule()
+    {
+        return new(FrequencyHz,
+            _devices.Select(device => new StagedDevicePhase(device.Id, device.Phase, device.ClockDivisor, GetCounter(device))).ToArray(),
+            CaptureLine(_irqLine), CaptureLine(_nmiLine));
+
+        static InterruptLine.ReplayState? CaptureLine(IInterruptLine? line) => line switch
+        {
+            null => null,
+            InterruptLine supported => supported.CaptureReplayState(),
+            _ => throw new InvalidOperationException("Exact staged replay requires snapshot-capable interrupt lines.")
+        };
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-SNP-003. Check the entire staged schedule before the owning restore mutates the machine.
+    /// </summary>
+    internal void ValidateStagedSchedule(StagedClockReplay state)
+    {
+        if (_cycleExecution is null || state.Frequency != FrequencyHz || state.Phases.Length != _devices.Count ||
+            !LineMatches(_irqLine, state.Irq) || !LineMatches(_nmiLine, state.Nmi))
+            throw InvalidSnapshot("in-process staged topology does not match", SnapshotPayloadParameterName);
+        for (var index = 0; index < _devices.Count; index++)
+        {
+            var device = _devices[index];
+            var phase = state.Phases[index];
+            if (phase.Id != device.Id || phase.Phase != device.Phase || phase.Divisor != device.ClockDivisor ||
+                phase.Counter >= device.ClockDivisor)
+                throw InvalidSnapshot("in-process staged device phase does not match", SnapshotPayloadParameterName);
+        }
+
+        static bool LineMatches(IInterruptLine? line, InterruptLine.ReplayState? snapshot) =>
+            snapshot is null ? line is null : line is InterruptLine;
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-SNP-003 and FR-MOS6510-INTERRUPT-001 ac-06.
+    /// Restore the captured line state after chips and inputs, then resume the same counter slots.
+    /// </summary>
+    private void RestoreStagedSchedule(StagedClockReplay state)
+    {
+        if (_irqLine is InterruptLine irq && state.Irq is { } irqState)
+            irq.RestoreReplayState(irqState);
+        if (_nmiLine is InterruptLine nmi && state.Nmi is { } nmiState)
+            nmi.RestoreReplayState(nmiState);
+        for (var index = 0; index < _devices.Count; index++)
+            SetCounter(_devices[index], state.Phases[index].Counter);
+        _debugFetchIrqSample = default;
+    }
 
     /// <summary>
     /// Captures master-cycle position, dispatch counters and interrupt timing at
@@ -52,10 +140,13 @@ public sealed partial class SystemClock
         _irqDelayCycles = state.IrqDelayCycles;
         _nmiWasAsserted = state.NmiWasAsserted;
         _nmiPending = state.NmiPending;
+        _restoredVicIrq = null;
+        _restoredVicNmiClock = null;
         RestoreLine(_irqLine, state.Irq);
         RestoreLine(_nmiLine, state.Nmi);
         for (var i = 0; i < _devices.Count; i++)
             SetCounter(_devices[i], state.Counters[i]);
+        RestartStagedInterruptsFromFile();
         _debugFetchIrqSample = default;
     }
 
@@ -74,47 +165,67 @@ public sealed partial class SystemClock
             SetCounter(device, device.ClockDivisor > 1 ? (uint)(cycle % device.ClockDivisor) : 0);
         _nmiWasAsserted = _nmiLine?.IsAsserted == true;
         _nmiPending = false;
+        _restoredVicIrq = null;
+        _restoredVicNmiClock = null;
         _irqAssertCycle = _irqLine?.IsAsserted == true ? cycle : long.MaxValue;
         _irqDelayCycles = 0;
         if (_irqLine is InterruptLine irq) irq.ConsumeRisingEdge();
         if (_nmiLine is InterruptLine nmi) nmi.ConsumeRisingEdge();
+        RestartStagedInterruptsFromFile();
         _debugFetchIrqSample = default;
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-SNP-003 ac-03 and FR-MOS6510-INTERRUPT-001 ac-06.
+    /// Seed the staged clock from the file's available timing and line state.
+    /// In-process timing that has no representation in the file is cleared.
+    /// </summary>
+    private void RestartStagedInterruptsFromFile()
+    {
+        if (_cycleExecution is null)
+            return;
+        var irqPending = _irqLine?.IsAsserted == true;
+        var irqStamp = _irqAssertCycle != long.MaxValue
+            ? _irqAssertCycle
+            : irqPending ? _cycle : (long?)null;
+        _stagedInterruptClocks = new(irqStamp, null, _nmiPending ? _cycle : null,
+            (uint)_irqDelayCycles, _nmiPending ? 2u : 0, irqPending);
     }
 
     private ClockState ReadSnapshot(ReadOnlySpan<byte> payload)
     {
         if (payload.Length > 1_048_576)
-            throw InvalidSnapshot("exceeds the supported size");
+            throw InvalidSnapshot("exceeds the supported size", SnapshotPayloadParameterName);
         try
         {
             using var stream = new MemoryStream(payload.ToArray(), writable: false);
             using var reader = new BinaryReader(stream);
             if (reader.ReadByte() != ClockSnapshotVersion || reader.ReadInt64() != FrequencyHz)
-                throw InvalidSnapshot("version or frequency does not match");
+                throw InvalidSnapshot("version or frequency does not match", SnapshotPayloadParameterName);
             var cycle = reader.ReadInt64();
             var irqCycle = reader.ReadInt64();
             var irqDelay = reader.ReadInt32();
             if (cycle < 0 || irqDelay < 0 || (irqCycle != long.MaxValue && (irqCycle < 0 || irqCycle > cycle)))
-                throw InvalidSnapshot("invalid cycle or interrupt delay");
+                throw InvalidSnapshot("invalid cycle or interrupt delay", SnapshotPayloadParameterName);
             var nmiWasAsserted = ReadFlag(reader);
             var nmiPending = ReadFlag(reader);
             var irq = ReadLine(reader, _irqLine);
             var nmi = ReadLine(reader, _nmiLine);
             if (reader.ReadInt32() != _devices.Count)
-                throw InvalidSnapshot("device count does not match");
+                throw InvalidSnapshot("device count does not match", SnapshotPayloadParameterName);
             var counters = new uint[_devices.Count];
             for (var i = 0; i < counters.Length; i++)
             {
                 var device = _devices[i];
                 if (reader.ReadUInt32() != device.Id.Value || reader.ReadInt32() != (int)device.Phase
                     || reader.ReadUInt32() != device.ClockDivisor)
-                    throw InvalidSnapshot("device identity, phase or divisor does not match");
+                    throw InvalidSnapshot("device identity, phase or divisor does not match", SnapshotPayloadParameterName);
                 counters[i] = reader.ReadUInt32();
                 if (device.ClockDivisor == 0 || counters[i] >= device.ClockDivisor)
-                    throw InvalidSnapshot("device counter is out of range");
+                    throw InvalidSnapshot("device counter is out of range", SnapshotPayloadParameterName);
             }
             if (stream.Position != stream.Length)
-                throw InvalidSnapshot("unexpected trailing bytes");
+                throw InvalidSnapshot("unexpected trailing bytes", SnapshotPayloadParameterName);
             return new(cycle, irqCycle, irqDelay, nmiWasAsserted, nmiPending, irq, nmi, counters);
         }
         catch (EndOfStreamException ex)
@@ -139,18 +250,18 @@ public sealed partial class SystemClock
     {
         var present = ReadFlag(reader);
         if (present != (line is not null) || (present && line is not InterruptLine))
-            throw InvalidSnapshot("interrupt line topology does not match");
+            throw InvalidSnapshot("interrupt line topology does not match", SnapshotPayloadParameterName);
         if (!present) return null;
         var edge = ReadFlag(reader);
         var count = reader.ReadInt32();
         if (count < 0 || count > (reader.BaseStream.Length - reader.BaseStream.Position) / sizeof(uint))
-            throw InvalidSnapshot("invalid interrupt source count");
+            throw InvalidSnapshot("invalid interrupt source count", SnapshotPayloadParameterName);
         var sources = new uint[count];
         for (var i = 0; i < count; i++)
         {
             sources[i] = reader.ReadUInt32();
             if (i > 0 && sources[i] <= sources[i - 1])
-                throw InvalidSnapshot("interrupt source identities are not unique and ordered");
+                throw InvalidSnapshot("interrupt source identities are not unique and ordered", SnapshotPayloadParameterName);
         }
         return new(edge, sources);
     }
@@ -159,7 +270,7 @@ public sealed partial class SystemClock
     {
         0 => false,
         1 => true,
-        _ => throw InvalidSnapshot("invalid boolean flag")
+        _ => throw InvalidSnapshot("invalid boolean flag", SnapshotPayloadParameterName)
     };
 
     private static void RestoreLine(IInterruptLine? line, LineState? state)
@@ -185,7 +296,10 @@ public sealed partial class SystemClock
             if (ReferenceEquals(_phi2SlowDevices[i].Device, device)) _phi2SlowDevices[i].Counter = counter;
     }
 
-    private static ArgumentException InvalidSnapshot(string reason) => new($"Clock snapshot {reason}.", "payload");
+    // 2026-12-12, FR-SNP-003: preserve the root payload argument name through the shared exception factory.
+    private const string SnapshotPayloadParameterName = "payload";
+
+    private static ArgumentException InvalidSnapshot(string reason, string parameterName) => new($"Clock snapshot {reason}.", parameterName);
     private sealed record LineState(bool Edge, uint[] Sources);
     private sealed record ClockState(long Cycle, long IrqAssertCycle, int IrqDelayCycles,
         bool NmiWasAsserted, bool NmiPending, LineState? Irq, LineState? Nmi, uint[] Counters);

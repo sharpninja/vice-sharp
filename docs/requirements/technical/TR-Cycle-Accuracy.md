@@ -16,7 +16,7 @@
 **Title:** Sub-Cycle Bus-Phase Accuracy Matching VICE x64sc Behavior
 **Priority:** P0 -- Critical
 **Category:** Accuracy
-**Status:** Pending; all seven structured acceptance criteria remain unsatisfied.
+**Status:** Pending.
 
 The supported MCP update/readback on 2026-10-07 corrected an unsupported `closed` status without changing the requirement description or any acceptance criterion. Receipt: `docs/receipts/hv/20261007T131928-0500-phase0-mock-scope-grok.cycle-status-remediation.json`. A bus-address comparator fixture alone does not cover criterion 4; PHI2/AEC gating requires its own evidence.
 
@@ -45,6 +45,7 @@ Many C64 programs rely on exact cycle timing for visual effects (raster bars, FL
 5. The Lorenz test suite passes at 100% (same pass rate as VICE x64sc).
 6. The VICE cycle-exact test programs (e.g., those in the VICE test suite repository) produce identical output.
 7. Raster effects that depend on sub-cycle timing (FLI, AGSP, sprite stretching) work correctly.
+8. `ac-ten-profile-frame-bus-parity`. For every no-cartridge x64sc profile, compare both ordered half-cycles and all physical CPU transfers against the pinned VICE reset reference for ten times the profile's cycles per line times raster lines. Exercise forced-mapped and default packed fetch against their corresponding traces. Reject a missing, extra, shifted, or changed observation, including at a frame wrap.
 
 ### Verification Method
 

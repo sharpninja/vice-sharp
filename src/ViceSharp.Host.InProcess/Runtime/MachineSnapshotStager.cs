@@ -4,6 +4,7 @@ using ViceSharp.Chips.Cia;
 using ViceSharp.Chips.Cpu;
 using ViceSharp.Chips.VicIi;
 using ViceSharp.Core;
+using ViceSharp.Core.Snapshots;
 
 namespace ViceSharp.Host.Runtime;
 
@@ -24,6 +25,12 @@ namespace ViceSharp.Host.Runtime;
 /// </remarks>
 public sealed class MachineSnapshotStager
 {
+    /// <summary>
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Seeded C64 machine state
+    /// retains the VICE stream and pin deadlines beside the existing clock payload.
+    /// </summary>
+    public const string FormatV4 = "vice-sharp.machine-snapshot.v4";
+
     /// <summary>The v3 envelope adds the complete master-clock scheduling state to the v2 chip payload.</summary>
     public const string FormatV3 = "vice-sharp.machine-snapshot.v3";
 
@@ -36,6 +43,7 @@ public sealed class MachineSnapshotStager
     private const int VicRegisterBytes = 64;
     private const int SidRegisterBytes = 32;
     private const int SidWritableRegisters = 0x19; // $D400-$D418; $D419+ are read-only.
+    private const int RandomEnvelopeBytes = 1 + C64RandomSnapshot.ByteCount;
 
     private const int PayloadBytes =
         1 + RamBytes + ColorBytes + 2 /* pport */ + 7 /* cpu */
@@ -61,6 +69,46 @@ public sealed class MachineSnapshotStager
         clockPayload.CopyTo(payload, 2 + PayloadBytes);
         return payload;
     }
+
+    /// <summary>2026-11-26, TR-DET-001 ac-vice-random-stream. Check for x64sc stream and clock state.</summary>
+    internal static bool CanCaptureRandomState(IMachine machine) =>
+        machine.Clock is SystemClock &&
+        machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap { StartupRandom: not null };
+
+    /// <summary>2026-11-26, TR-DET-001 ac-vice-random-stream. Capture the v4 continuation and v3 body together.</summary>
+    internal byte[] CaptureWithRandomState(IMachine machine)
+    {
+        var memory = RequireSeededC64(machine);
+        var random = memory.CaptureRandomSnapshot()!;
+        var body = CaptureWithClock(machine);
+        var payload = new byte[RandomEnvelopeBytes + body.Length];
+        payload[0] = 4;
+        random.Write(payload.AsSpan(1, C64RandomSnapshot.ByteCount));
+        body.CopyTo(payload, RandomEnvelopeBytes);
+        return payload;
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Validate the continuation
+    /// and clock before applying either. Restore the native port state last.
+    /// </summary>
+    internal void RestoreWithRandomState(IMachine machine, ReadOnlySpan<byte> payload, ulong cycle)
+    {
+        if (payload.Length <= RandomEnvelopeBytes || payload[0] != 4)
+            throw new ArgumentException("Expected a v4 machine snapshot with C64 random state.", nameof(payload));
+
+        var memory = RequireSeededC64(machine);
+        var random = C64RandomSnapshot.Read(payload.Slice(1, C64RandomSnapshot.ByteCount));
+        memory.ValidateRandomSnapshot(random);
+        RestoreWithClock(machine, payload[RandomEnvelopeBytes..], cycle);
+        memory.RestoreRandomSnapshot(random);
+    }
+
+    /// <summary>2026-11-26, TR-DET-001 ac-vice-random-stream. Require a target that can continue the saved stream.</summary>
+    private static C64MemoryMap RequireSeededC64(IMachine machine) =>
+        machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap { StartupRandom: not null } memory
+            ? memory
+            : throw new ArgumentException("The machine snapshot requires a seeded C64 board.", nameof(machine));
 
     /// <summary>Validates both sections and the DTO cycle before mutating any machine state.</summary>
     public void RestoreWithClock(IMachine machine, ReadOnlySpan<byte> payload, ulong cycle)
@@ -96,6 +144,7 @@ public sealed class MachineSnapshotStager
     /// <summary>Captures the machine's snapshot payload (side-effect free).</summary>
     /// <param name="machine">The C64 machine to capture.</param>
     /// <returns>The v2 payload.</returns>
+        /// <remarks>2026-12-12: FR-HOST-005/ac-01. Factor only the existing VIC-II and CIA capture segment; preserve bus reads, payload field order and final size check.</remarks>
     public byte[] Capture(IMachine machine)
     {
         ArgumentNullException.ThrowIfNull(machine);
@@ -130,6 +179,30 @@ public sealed class MachineSnapshotStager
         span[offset++] = cpuState.S;
         span[offset++] = cpuState.P;
 
+        CapturePeripheralState(vic, cia1, cia2, span, ref offset);
+
+        if (machine.Devices.GetByRole(DeviceRole.AudioChip) is IAddressSpace sid)
+        {
+            for (var r = 0; r < SidRegisterBytes; r++)
+                span[offset + r] = sid.Peek((ushort)(0xD400 + r));
+        }
+
+        offset += SidRegisterBytes;
+        if (offset != PayloadBytes)
+            throw new InvalidOperationException($"Snapshot payload layout drifted: wrote {offset} of {PayloadBytes} bytes.");
+
+        return payload;
+    }
+
+    /// <summary>Append the existing VIC-II and CIA payload fields in their original order.</summary>
+    /// <param name="vic">The resolved VIC-II device.</param>
+    /// <param name="cia1">The resolved first CIA.</param>
+    /// <param name="cia2">The resolved second CIA.</param>
+    /// <param name="span">The existing destination payload.</param>
+    /// <param name="offset">The current payload cursor, advanced through these fields.</param>
+    /// <remarks>2026-12-12: FR-HOST-005/ac-01. Mechanical analyzer maintenance; preserve statement, callback, exception and state order.</remarks>
+    private static void CapturePeripheralState(Mos6569 vic, Mos6526 cia1, Mos6526 cia2, Span<byte> span, ref int offset)
+    {
         var vicState = vic.CaptureSnapshotState();
         vicState.Registers.AsSpan(0, VicRegisterBytes).CopyTo(span.Slice(offset, VicRegisterBytes));
         offset += VicRegisterBytes;
@@ -145,30 +218,20 @@ public sealed class MachineSnapshotStager
         span[offset++] = vicState.VideoMatrixLineIndex;
         span[offset++] = vicState.RefreshCounter;
         span[offset++] = vicState.SpriteDmaActiveMask;
-
         offset = WriteCia(span, offset, cia1.CaptureSnapshotState());
         offset = WriteCia(span, offset, cia2.CaptureSnapshotState());
-
-        if (machine.Devices.GetByRole(DeviceRole.AudioChip) is IAddressSpace sid)
-        {
-            for (var r = 0; r < SidRegisterBytes; r++)
-                span[offset + r] = sid.Peek((ushort)(0xD400 + r));
-        }
-
-        offset += SidRegisterBytes;
-        if (offset != PayloadBytes)
-            throw new InvalidOperationException($"Snapshot payload layout drifted: wrote {offset} of {PayloadBytes} bytes.");
-
-        return payload;
     }
 
     /// <summary>
     /// Restores a v2 payload into the machine: RAM and color RAM first, the SID
     /// register file by replay (with I/O banked in), then the VIC/CIA/CPU injections,
     /// and the 6510 port LAST so the snapshot's banking is final.
+    /// 2026-11-25, FR-SNP-003 ac-03. Preserve the payload's main RAM below
+    /// the processor port when reapplying the port latches.
     /// </summary>
     /// <param name="machine">The C64 machine to restore into.</param>
     /// <param name="payload">A payload produced by <see cref="Capture"/>.</param>
+    /// <remarks>2026-12-12: FR-HOST-005/ac-02. Factor the peripheral payload segment without changing RAM, color, SID, VIC, CIA, processor-port and CPU restore order.</remarks>
     public void Restore(IMachine machine, ReadOnlySpan<byte> payload)
     {
         ArgumentNullException.ThrowIfNull(machine);
@@ -180,7 +243,8 @@ public sealed class MachineSnapshotStager
         var (ram, cpu, vic, cia1, cia2) = ResolveDevices(machine);
         var offset = 1;
 
-        payload.Slice(offset, RamBytes).CopyTo(ram.Span);
+        var mainRam = payload.Slice(offset, RamBytes);
+        mainRam.CopyTo(ram.Span);
         offset += RamBytes;
 
         var color = payload.Slice(offset, ColorBytes);
@@ -205,6 +269,19 @@ public sealed class MachineSnapshotStager
         for (var i = 0; i < ColorBytes; i++)
             machine.Bus.Write((ushort)(0xD800 + i), color[i]);
 
+        RestorePeripheralState(machine, vic, cia1, cia2, payload, ref offset);
+
+        machine.Bus.Write(0x0000, pportDir);
+        machine.Bus.Write(0x0001, pportData);
+        mainRam[..2].CopyTo(ram.Span);
+
+        cpu.InjectSnapshotResumeState(a, x, y, s, p, pc);
+    }
+
+    /// <summary>Restores VIC, CIA and SID state at the original point between color RAM and final port/CPU restore.</summary>
+    /// <remarks>2026-12-12: FR-HOST-005/ac-02. Preserve exact payload decoding, bus writes and injection order without additional allocations.</remarks>
+    private static void RestorePeripheralState(IMachine machine, Mos6569 vic, Mos6526 cia1, Mos6526 cia2, ReadOnlySpan<byte> payload, ref int offset)
+    {
         var vicRegisters = payload.Slice(offset, VicRegisterBytes);
         offset += VicRegisterBytes;
         var rasterLine = BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(offset, 2));
@@ -219,35 +296,16 @@ public sealed class MachineSnapshotStager
         var vmli = payload[offset++];
         var refresh = payload[offset++];
         var spriteDma = payload[offset++];
-
         var cia1State = ReadCia(payload, ref offset);
         var cia2State = ReadCia(payload, ref offset);
-
         for (var r = 0; r < SidWritableRegisters; r++)
             machine.Bus.Write((ushort)(0xD400 + r), payload[offset + r]);
         offset += SidRegisterBytes;
-
-        vic.InjectSnapshotState(
-            vicRegisters,
-            rasterLine,
-            inLineCycle,
-            allowBadLines: (vicFlags & 0x01) != 0,
-            idleState: (vicFlags & 0x02) != 0,
-            videoCounter: vc,
-            videoCounterBase: vcBase,
-            rowCounter: rc,
-            videoMatrixLineIndex: vmli,
-            refreshCounter: refresh,
-            spriteDmaActiveMask: spriteDma);
-
+        vic.InjectSnapshotState(vicRegisters, rasterLine, inLineCycle, allowBadLines: (vicFlags & 0x01) != 0, idleState: (vicFlags & 0x02) != 0, videoCounter: vc, videoCounterBase: vcBase, rowCounter: rc, videoMatrixLineIndex: vmli, refreshCounter: refresh, spriteDmaActiveMask: spriteDma);
         InjectCia(cia1, cia1State);
         InjectCia(cia2, cia2State);
-
-        machine.Bus.Write(0x0000, pportDir);
-        machine.Bus.Write(0x0001, pportData);
-
-        cpu.InjectSnapshotResumeState(a, x, y, s, p, pc);
     }
+
 
     /// <summary>Whether the machine has the C64 device shape this stager snapshots.</summary>
     /// <param name="machine">The machine to test.</param>

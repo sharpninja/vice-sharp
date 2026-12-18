@@ -14,26 +14,34 @@ using Xunit;
 /// for direct selection, host refresh, and local restore without discarding the
 /// inactive family's draft values.
 /// </summary>
+/// <remarks>2026-12-12: FR-UISETVIS-001; TEST-UISET-003. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class Vic20SettingsVisibilityNotificationTests
 {
+    /// <summary>Runs the existing SelectedMachineProfile_FamilyChange_NotifiesVic20Visibility contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: FR-UISETVIS-001; TEST-UISET-003. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-UISETVIS-001, TEST-UISET-003: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void SelectedMachineProfile_FamilyChange_NotifiesVic20Visibility()
     {
         var vm = new AttachPanelViewModel(new DisconnectedHostProtocolClient());
         var changes = TrackPropertyChanges(vm);
 
-        vm.SelectedMachineProfile = vm.MachineProfiles.Single(profile => profile.Id == "vic20");
+        vm.SelectedMachineProfile = vm.MachineProfiles.Single(profile => string.Equals(profile.Id, "vic20", global::System.StringComparison.Ordinal));
 
         Assert.True(vm.IsVic20Selected);
-        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes);
+        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
 
         changes.Clear();
-        vm.SelectedMachineProfile = vm.MachineProfiles.Single(profile => profile.Id == "c64");
+        vm.SelectedMachineProfile = vm.MachineProfiles.Single(profile => string.Equals(profile.Id, "c64", global::System.StringComparison.Ordinal));
 
         Assert.False(vm.IsVic20Selected);
-        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes);
+        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
     }
 
+    /// <summary>Runs the existing RefreshSettings_HostFamilyChange_NotifiesBeforeSettingsFailure contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-UISETVIS-001; TEST-UISET-003. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-UISETVIS-001, TEST-UISET-003: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public async Task RefreshSettings_HostFamilyChange_NotifiesBeforeSettingsFailure()
     {
@@ -60,28 +68,33 @@ public sealed class Vic20SettingsVisibilityNotificationTests
         await vm.RefreshAsync(TestContext.Current.CancellationToken);
 
         Assert.True(vm.IsVic20Selected);
-        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes);
+        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
     }
 
+    /// <summary>Runs the existing RevertSettings_FamilyChange_NotifiesVic20Visibility contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: FR-UISETVIS-001; TEST-UISET-003. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-UISETVIS-001, TEST-UISET-003: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void RevertSettings_FamilyChange_NotifiesVic20Visibility()
     {
         var vm = new AttachPanelViewModel(new DisconnectedHostProtocolClient());
-        vm.SelectedMachineProfile = vm.MachineProfiles.Single(profile => profile.Id == "vic20ntsc");
+        vm.SelectedMachineProfile = vm.MachineProfiles.Single(profile => string.Equals(profile.Id, "vic20ntsc", global::System.StringComparison.Ordinal));
         var changes = TrackPropertyChanges(vm);
 
         vm.RevertSettings();
 
         Assert.False(vm.IsVic20Selected);
-        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes);
+        Assert.Contains(nameof(AttachPanelViewModel.IsVic20Selected), changes, global::System.StringComparer.Ordinal);
     }
 
+    /// <summary>Runs the existing SwitchingMachineFamily_PreservesVic20DraftAndVisibilityFlag contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: FR-UISETVIS-001; TEST-UISET-003. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void SwitchingMachineFamily_PreservesVic20DraftAndVisibilityFlag()
     {
         var vm = new AttachPanelViewModel(new DisconnectedHostProtocolClient());
-        var vic20 = vm.MachineProfiles.Single(profile => profile.Id == "vic20");
-        var c64 = vm.MachineProfiles.Single(profile => profile.Id == "c64");
+        var vic20 = vm.MachineProfiles.Single(profile => string.Equals(profile.Id, "vic20", global::System.StringComparison.Ordinal));
+        var c64 = vm.MachineProfiles.Single(profile => string.Equals(profile.Id, "c64", global::System.StringComparison.Ordinal));
 
         Assert.False(vm.IsVic20Selected);
         vm.SelectedMachineProfile = vic20;

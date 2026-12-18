@@ -150,13 +150,17 @@ public sealed partial class ViceEmulationGate : IEmulationGate
             (long Deadline, Anchor? Reanchor, long Cycle) timing;
             lock (session.SyncRoot)
             {
-                if (session.RunState != EmulatorRunState.Running)
+                if (session.RunState != EmulatorRunState.Running || !registry.IsCurrent(session))
+                {
+                    if (_anchors.TryGetValue(session, out var idleAnchor))
+                        idleAnchor.Primed = false;
                     continue;
+                }
 
-                ranAny = true;
                 try
                 {
                     timing = TickSession(session, advance, swFreq);
+                    ranAny = true;
                 }
                 catch (Exception fault)
                 {
@@ -171,8 +175,24 @@ public sealed partial class ViceEmulationGate : IEmulationGate
             // Re-anchor about once per emulated second, after waiting as before.
             if (timing.Reanchor is { } anchor)
             {
-                anchor.AnchorWall = Stopwatch.GetTimestamp();
-                anchor.AnchorCycle = timing.Cycle;
+                lock (session.SyncRoot)
+                {
+                    try
+                    {
+                        if (session.RunState == EmulatorRunState.Running && registry.IsCurrent(session)
+                            && session.LimiterEnabled && session.LimiterRatePercent == anchor.LimiterRatePercent
+                            && session.SnapshotMutationGeneration == anchor.SnapshotGeneration
+                            && session.Machine.Clock.TotalCycles == timing.Cycle)
+                        {
+                            anchor.AnchorWall = Stopwatch.GetTimestamp();
+                            anchor.AnchorCycle = timing.Cycle;
+                        }
+                    }
+                    catch (Exception fault)
+                    {
+                        registry.DetachFaultedSession(session, fault);
+                    }
+                }
             }
         }
 
@@ -212,25 +232,38 @@ public sealed partial class ViceEmulationGate : IEmulationGate
             : EvaluateSound(audioChip);
         if (soundAction != SoundAction.NotTimingSource)
         {
+            anchor.Primed = false;
             LastRegulator = PacingRegulator.Sound;
             advance(session, chunk);
             return default;
         }
 
+        return AdvanceVsyncSession(session, advance, anchor, swFreq, frequencyHz, chunk);
+    }
+
+    /// <summary>2026-12-12, FR-PACESEL-001/ac-1: Advance against the vsync anchor and return the wait to the caller.</summary>
+    private (long Deadline, Anchor? Reanchor, long Cycle) AdvanceVsyncSession(
+        EmulatorRuntimeSession session, Func<EmulatorRuntimeSession, long, long> advance,
+        Anchor anchor, long swFreq, long frequencyHz, long chunk)
+    {
         // vsync (vsync.c): when sound is not the timing source, run a chunk then sleep so
         // wall-clock tracks emulated-cycle progress - a true 100% pace.
         LastRegulator = PacingRegulator.Vsync;
 
-        var speed = Math.Clamp(session.LimiterRatePercent, 1.0, 100_000.0) / 100.0;
+        var rate = session.LimiterRatePercent;
+        var speed = Math.Clamp(rate, 1.0, 100_000.0) / 100.0;
         var emulatedClkPerSecond = (long)(frequencyHz * speed);
 
         var totalCycles = session.Machine.Clock.TotalCycles;
 
         var now = Stopwatch.GetTimestamp();
-        if (!anchor.Primed)
+        var generation = session.SnapshotMutationGeneration;
+        if (!anchor.Primed || anchor.SnapshotGeneration != generation || anchor.LimiterRatePercent != rate)
         {
             anchor.AnchorWall = now;
             anchor.AnchorCycle = totalCycles;
+            anchor.SnapshotGeneration = generation;
+            anchor.LimiterRatePercent = rate;
             anchor.Primed = true;
         }
 
@@ -307,6 +340,8 @@ public sealed partial class ViceEmulationGate : IEmulationGate
         public bool Primed;
         public long AnchorWall;
         public long AnchorCycle;
+        public ulong SnapshotGeneration;
+        public double LimiterRatePercent;
     }
 
     [SupportedOSPlatform("windows")]

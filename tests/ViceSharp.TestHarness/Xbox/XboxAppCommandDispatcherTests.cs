@@ -37,6 +37,8 @@ using Xunit;
 /// invoked; unrelated interface members throw so an accidental call surfaces.
 /// </para>
 /// </remarks>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: TEST-SYSBTN-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, FR-SYSBTN-006/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxAppCommandDispatcherTests
 {
@@ -65,6 +67,9 @@ public sealed class XboxAppCommandDispatcherTests
     /// <see cref="IEmulatorHost.ResetAndAutostartDrive8Async"/> with the target
     /// session, and touches no other service.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: TEST-SYSBTN-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task AutostartDrive8_InvokesResetAndAutostartDrive8OnHost()
@@ -73,8 +78,8 @@ public sealed class XboxAppCommandDispatcherTests
 
         var result = await dispatcher.DispatchAsync(Session, AppCommand.AutostartDrive8, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { nameof(IEmulatorHost.ResetAndAutostartDrive8Async) }, host.Calls);
-        Assert.Equal(new[] { Session }, host.Sessions);
+        Assert.Equal(new[] { nameof(IEmulatorHost.ResetAndAutostartDrive8Async) }, host.Calls, global::System.StringComparer.Ordinal);
+        Assert.Equal(new[] { Session }, host.Sessions, global::System.StringComparer.Ordinal);
         Assert.False(result.ToggleSwapPorts);
         AssertNoOtherServices(snapshots, settings, exit);
     }
@@ -83,6 +88,9 @@ public sealed class XboxAppCommandDispatcherTests
     /// TEST-SYSBTN-002 (IMPL-XBOXUWP-013): WarmReset marshals onto
     /// <see cref="IEmulatorHost.WarmResetAsync"/>.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: TEST-SYSBTN-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task WarmReset_InvokesWarmResetOnHost()
@@ -91,8 +99,8 @@ public sealed class XboxAppCommandDispatcherTests
 
         var result = await dispatcher.DispatchAsync(Session, AppCommand.WarmReset, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { nameof(IEmulatorHost.WarmResetAsync) }, host.Calls);
-        Assert.Equal(new[] { Session }, host.Sessions);
+        Assert.Equal(new[] { nameof(IEmulatorHost.WarmResetAsync) }, host.Calls, global::System.StringComparer.Ordinal);
+        Assert.Equal(new[] { Session }, host.Sessions, global::System.StringComparer.Ordinal);
         Assert.False(result.ToggleSwapPorts);
         AssertNoOtherServices(snapshots, settings, exit);
     }
@@ -101,6 +109,9 @@ public sealed class XboxAppCommandDispatcherTests
     /// TEST-SYSBTN-002 (IMPL-XBOXUWP-013): ColdReset marshals onto
     /// <see cref="IEmulatorHost.ColdResetAsync"/>.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: TEST-SYSBTN-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task ColdReset_InvokesColdResetOnHost()
@@ -109,8 +120,8 @@ public sealed class XboxAppCommandDispatcherTests
 
         var result = await dispatcher.DispatchAsync(Session, AppCommand.ColdReset, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { nameof(IEmulatorHost.ColdResetAsync) }, host.Calls);
-        Assert.Equal(new[] { Session }, host.Sessions);
+        Assert.Equal(new[] { nameof(IEmulatorHost.ColdResetAsync) }, host.Calls, global::System.StringComparer.Ordinal);
+        Assert.Equal(new[] { Session }, host.Sessions, global::System.StringComparer.Ordinal);
         Assert.False(result.ToggleSwapPorts);
         AssertNoOtherServices(snapshots, settings, exit);
     }
@@ -120,6 +131,9 @@ public sealed class XboxAppCommandDispatcherTests
     /// (<see cref="IEmulatorHost.SetLimiterRateAsync"/> rate 0, the host's documented
     /// warp entry).
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: TEST-SYSBTN-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task WarpHoldOn_SetsLimiterToWarpRate()
@@ -128,8 +142,8 @@ public sealed class XboxAppCommandDispatcherTests
 
         var result = await dispatcher.DispatchAsync(Session, AppCommand.WarpHoldOn, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { nameof(IEmulatorHost.SetLimiterRateAsync) }, host.Calls);
-        Assert.Equal(new[] { Session }, host.Sessions);
+        Assert.Equal(new[] { nameof(IEmulatorHost.SetLimiterRateAsync) }, host.Calls, global::System.StringComparer.Ordinal);
+        Assert.Equal(new[] { Session }, host.Sessions, global::System.StringComparer.Ordinal);
         Assert.Equal(AppCommandDispatcher.WarpLimiterRatePercent, host.LastLimiterRate);
         Assert.Equal(0, host.LastLimiterRate);
         Assert.False(result.ToggleSwapPorts);
@@ -140,6 +154,9 @@ public sealed class XboxAppCommandDispatcherTests
     /// TEST-SYSBTN-002 (IMPL-XBOXUWP-013): WarpHoldOff restores the limiter to the
     /// normal 100% rate (<see cref="IEmulatorHost.SetLimiterRateAsync"/> rate 100).
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: TEST-SYSBTN-002. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task WarpHoldOff_RestoresLimiterToFullRate()
@@ -148,8 +165,8 @@ public sealed class XboxAppCommandDispatcherTests
 
         var result = await dispatcher.DispatchAsync(Session, AppCommand.WarpHoldOff, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { nameof(IEmulatorHost.SetLimiterRateAsync) }, host.Calls);
-        Assert.Equal(new[] { Session }, host.Sessions);
+        Assert.Equal(new[] { nameof(IEmulatorHost.SetLimiterRateAsync) }, host.Calls, global::System.StringComparer.Ordinal);
+        Assert.Equal(new[] { Session }, host.Sessions, global::System.StringComparer.Ordinal);
         Assert.Equal(AppCommandDispatcher.NormalLimiterRatePercent, host.LastLimiterRate);
         Assert.Equal(100, host.LastLimiterRate);
         Assert.False(result.ToggleSwapPorts);
@@ -165,6 +182,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// <see cref="ISnapshotService.CaptureSnapshotAsync"/> for the target session and
     /// restores nothing.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task QuickSaveState_CapturesSnapshotOnly()
@@ -187,6 +206,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// QuickLoadState restores the exact snapshot captured (the dispatcher holds a
     /// quick-save slot), via <see cref="ISnapshotService.RestoreSnapshotAsync"/>.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task QuickLoadState_AfterSave_RestoresCapturedSnapshot()
@@ -210,6 +231,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// TEST-SYSBTN-002 (IMPL-XBOXUWP-013): QuickLoadState with no prior QuickSaveState
     /// is a safe no-op - nothing is captured and nothing is restored.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task QuickLoadState_WithoutPriorSave_IsNoOp()
@@ -235,6 +258,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// settings call; it only reports a local <c>ToggleSwapPorts</c> flip that the
     /// caller applies to its <see cref="XboxInputConfig"/>.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-006/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task SwapJoystickPorts_TogglesLocalFlag_AndCallsNoService()
@@ -260,6 +285,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// TEST-SYSBTN-002 (IMPL-XBOXUWP-013): RequestExit fires the injected exit
     /// callback exactly once and makes no host/snapshot/settings call.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task RequestExit_FiresExitCallbackOnce_AndCallsNoService()
@@ -280,6 +307,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// onOpenMenu and CloseMenu fires onCloseMenu (each exactly once) so the head can reveal/hide the
     /// shell menu over the running emulator - still with NO host/snapshot/settings call and no exit.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task OpenMainMenu_And_CloseMenu_FireTheirCallbacks_AndCallNoService()
@@ -316,6 +345,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// command, in order, so the head can drive XAML focus / activate / go back - still
     /// with NO host/snapshot/settings call and no exit.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task UiNavigate_FiresOnUiNavigateCallback_WithTheCommand_AndCallsNoService()
@@ -357,6 +388,8 @@ public sealed class XboxAppCommandDispatcherTests
     /// toggle plus the operator's Y/X/LB/RB key chords) each fire the UI callback with
     /// the exact command - still no host/snapshot/settings call and no exit.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public async Task KeyboardCommands_FireOnUiNavigateCallback_AndCallNoService()
@@ -423,6 +456,9 @@ public sealed class XboxAppCommandDispatcherTests
     /// UI layer, so the dispatcher makes zero host/snapshot/settings calls, fires no
     /// exit, and reports no swap flip for any of them.
     /// </summary>
+    /// <param name="command">The existing command input to UiOnlyCommand_ProducesNoServiceCall; values, defaults and evaluation order are preserved.</param>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Verify exact host command/session/limiter/snapshot calls and absence of service calls for local swap, exit/menu callbacks, keyboard and UI navigation commands. Current effective canonical context: FR-SYSBTN-004/ac-01, TEST-SYSBTN-002. Scope: Dispatch routing and explicit no-call cases are the asserted scope. They do not prove UI navigation, exit-confirmation, saved native snapshot contents or all host implementations. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Theory]
     [MemberData(nameof(UiOnlyCommands))]
     [Trait("Category", "Xbox")]

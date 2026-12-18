@@ -102,6 +102,7 @@ public sealed class VideoSurfaceTests
     /// Acceptance: VideoSurface.SetFrame is a public instance method
     /// taking a single VideoFrameDto? parameter and returning void.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-003 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void SetFrame_Method_Signature_AcceptsNullableVideoFrameDto()
     {
@@ -118,7 +119,7 @@ public sealed class VideoSurfaceTests
 
         var nullableContext = parameters[0]
             .GetCustomAttributesData()
-            .Any(attr => attr.AttributeType.FullName == "System.Runtime.CompilerServices.NullableAttribute");
+            .Any(attr => string.Equals(attr.AttributeType.FullName, "System.Runtime.CompilerServices.NullableAttribute", StringComparison.Ordinal));
         // Either the parameter is annotated nullable directly, or the
         // declaring type's nullable context covers it. The contract is
         // verified by the lack of [DisallowNull] and by the SetFrame
@@ -135,12 +136,13 @@ public sealed class VideoSurfaceTests
     /// Acceptance: VideoFrameDto exposes int Width, int Height,
     /// long Cycle and byte[] Bgra positional properties.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-003 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void VideoFrameDto_Layout_MatchesSetFrameContract()
     {
         var properties = typeof(VideoFrameDto)
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .ToDictionary(p => p.Name, p => p.PropertyType);
+            .ToDictionary(p => p.Name, p => p.PropertyType, StringComparer.Ordinal);
 
         Assert.Equal(typeof(int), properties["Width"]);
         Assert.Equal(typeof(int), properties["Height"]);

@@ -10,6 +10,7 @@ namespace ViceSharp.SnapshotFixtureGeneratorTool;
 /// upserts the manifest entry; refuses a blocked classification). Options are "--name value" pairs; repeatable
 /// options (--rom, --machine-arg, --receipt, --host) collect every value.
 /// </summary>
+/// <remarks>2026-12-12: Preserve existing CLI error messages and null parameter names while documenting the chosen ArgumentException overload.</remarks>
 public static class Program
 {
     public static int Main(string[] args)
@@ -100,7 +101,7 @@ public static class Program
         foreach (var a in args)
         {
             if (a.StartsWith("--", StringComparison.Ordinal)) { name = a[2..]; options.TryAdd(name, []); continue; }
-            if (name is null) throw new ArgumentException($"value '{a}' without an option");
+            if (name is null) throw new ArgumentException($"value '{a}' without an option", paramName: null);
             options[name].Add(a);
             name = null;
         }
@@ -108,7 +109,7 @@ public static class Program
     }
 
     private static string One(Dictionary<string, List<string>> o, string name)
-        => o.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : throw new ArgumentException($"--{name} is required exactly once");
+        => o.TryGetValue(name, out var v) && v.Count == 1 ? v[0] : throw new ArgumentException($"--{name} is required exactly once", paramName: null);
 
     private static IReadOnlyList<string> Many(Dictionary<string, List<string>> o, string name)
         => o.TryGetValue(name, out var v) ? v : [];

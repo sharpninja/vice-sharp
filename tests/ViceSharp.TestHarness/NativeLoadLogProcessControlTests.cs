@@ -13,12 +13,17 @@ namespace ViceSharp.TestHarness;
 /// independent: a host that carries a real library records resolved and loaded or failed lines, a host without one
 /// records unresolved lines.
 /// </summary>
+/// <remarks>2026-12-12: TR-VICE-ORACLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class NativeLoadLogProcessControlTests
 {
+    /// <summary>
+    /// 2026-11-26, TR-VICE-ORACLE-001 ac-02/ac-04. Locate the companion
+    /// probe beside the executing checkout when the assembly came from another host.
+    /// </summary>
     private static string ProbePath()
     {
         var assembly = Assembly.GetExecutingAssembly();
-        var sourceDirectory = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "TestHarnessSourceDirectory").Value!;
+        var sourceDirectory = TestHarnessSource.FindDirectory();
         var configuration = assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
         var path = Path.GetFullPath(Path.Combine(sourceDirectory, "..", "..", "tools", "ViceSharp.NativeLoadProbe", "bin", configuration, "net10.0", "ViceSharp.NativeLoadProbe.dll"));
         Assert.True(File.Exists(path), $"probe not built: {path}");
@@ -96,6 +101,11 @@ public sealed class NativeLoadLogProcessControlTests
     /// Acceptance: a fresh process records exactly one probe line per library in call order, each with a resolved
     /// path when and only when the outcome is resolved.
     /// </summary>
+    /// <param name="scenario">The existing scenario input.</param>
+    /// <param name="first">The existing first input.</param>
+    /// <param name="second">The existing second input.</param>
+    /// <remarks>2026-12-12: TR-VICE-ORACLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, TR-VICE-ORACLE-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Theory]
     [InlineData("x64-first", "vice_x64", "vice_xvic")]
     [InlineData("xvic-first", "vice_xvic", "vice_x64")]
@@ -108,10 +118,10 @@ public sealed class NativeLoadLogProcessControlTests
         var b = Parse(log[1]);
         Assert.Equal(first, a.Library);
         Assert.Equal(second, b.Library);
-        Assert.Contains(a.Outcome, ProbeOutcomes);
-        Assert.Contains(b.Outcome, ProbeOutcomes);
-        Assert.Equal(a.Outcome == "resolved", a.Path != "none");
-        Assert.Equal(b.Outcome == "resolved", b.Path != "none");
+        Assert.Contains(a.Outcome, ProbeOutcomes, global::System.StringComparer.Ordinal);
+        Assert.Contains(b.Outcome, ProbeOutcomes, global::System.StringComparer.Ordinal);
+        Assert.Equal(string.Equals(a.Outcome, "resolved", global::System.StringComparison.Ordinal), !string.Equals(a.Path, "none", global::System.StringComparison.Ordinal));
+        Assert.Equal(string.Equals(b.Outcome, "resolved", global::System.StringComparison.Ordinal), !string.Equals(b.Path, "none", global::System.StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -121,6 +131,11 @@ public sealed class NativeLoadLogProcessControlTests
     /// Acceptance: the scenario exits 2 (expected load failure) and the log holds a resolved line whose path names
     /// the planted file followed by a failed line with the same path.
     /// </summary>
+    /// <param name="scenario">The existing scenario input.</param>
+    /// <param name="library">The existing library input.</param>
+    /// <param name="fileStem">The existing fileStem input.</param>
+    /// <remarks>2026-12-12: TR-VICE-ORACLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, TR-VICE-ORACLE-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Theory]
     [InlineData("failing-load", "vice_x64", "vice_x64")]
     [InlineData("failing-load-xvic", "vice_xvic", "vice_xvic")]
@@ -129,10 +144,10 @@ public sealed class NativeLoadLogProcessControlTests
     {
         var (exit, log, stdout, stderr) = RunProbe(scenario);
         Assert.True(exit == 2, $"exit {exit}; stdout {stdout}; stderr {stderr}");
-        var probe = log.Select(Parse).First(l => l.Library == library && ProbeOutcomes.Contains(l.Outcome));
+        var probe = log.Select(Parse).First(l => string.Equals(l.Library, library, global::System.StringComparison.Ordinal) && ProbeOutcomes.Contains(l.Outcome, global::System.StringComparer.Ordinal));
         Assert.Equal("resolved", probe.Outcome);
         Assert.Contains(fileStem, probe.Path);
-        var load = log.Select(Parse).Single(l => l.Library == library && LoadOutcomes.Contains(l.Outcome));
+        var load = log.Select(Parse).Single(l => string.Equals(l.Library, library, global::System.StringComparison.Ordinal) && LoadOutcomes.Contains(l.Outcome, global::System.StringComparer.Ordinal));
         Assert.Equal("failed", load.Outcome);
         Assert.Equal(probe.Path, load.Path);
     }

@@ -1,6 +1,7 @@
 namespace ViceSharp.TestHarness;
 
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Cia;
 using ViceSharp.Chips.Cpu;
 using ViceSharp.Core;
 using ViceSharp.Host.Runtime;
@@ -25,7 +26,7 @@ public sealed class SnapshotClockRestoreTests
     public async Task CaptureAdvanceRestore_RewindsMasterClockAndStatus()
     {
         var (session, service) = CreateSession();
-        session.Machine.Clock.Step(37);
+        session.Machine.Clock.Step(37 - session.Machine.Clock.TotalCycles);
         var captured = await service.CaptureSnapshotAsync(new(session.SessionId), TestContext.Current.CancellationToken);
         Assert.True(captured.Status.IsSuccess);
         session.Machine.Clock.Step(29);
@@ -87,7 +88,7 @@ public sealed class SnapshotClockRestoreTests
             captured.Snapshot! with { Cycle = ulong.MaxValue }), TestContext.Current.CancellationToken);
 
         Assert.Equal(RpcStatusCode.InvalidArgument, restored.Status.Code);
-        Assert.Equal(18, session.Machine.Clock.TotalCycles);
+        Assert.Equal(24, session.Machine.Clock.TotalCycles);
         Assert.Equal(0x99, session.Machine.Bus.Peek(0x4000));
     }
 
@@ -101,7 +102,7 @@ public sealed class SnapshotClockRestoreTests
     public async Task Restore_LegacyV2_RebasesCycleWithBestEffortWarning()
     {
         var (session, service) = CreateSession();
-        session.Machine.Clock.Step(37);
+        session.Machine.Clock.Step(37 - session.Machine.Clock.TotalCycles);
         var snapshot = new SnapshotDto(MachineSnapshotStager.FormatV2, 37,
             new MachineSnapshotStager().Capture(session.Machine));
         session.Machine.Clock.Step(29);
@@ -118,6 +119,7 @@ public sealed class SnapshotClockRestoreTests
     /// FR-SNP-002.
     /// Use case: Restore input has malformed clock state or mismatched DTO metadata.
     /// Acceptance: RAM, CPU, and clock state are unchanged.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Explicitly retain v3 reader coverage.
     /// </summary>
     [Theory]
     [InlineData("truncated")]
@@ -130,8 +132,8 @@ public sealed class SnapshotClockRestoreTests
     {
         var (session, service) = CreateSession();
         session.Machine.Clock.Step(37);
-        var captured = (await service.CaptureSnapshotAsync(new(session.SessionId), TestContext.Current.CancellationToken)).Snapshot!;
-        Assert.Equal(MachineSnapshotStager.FormatV3, captured.Format);
+        var captured = new SnapshotDto(MachineSnapshotStager.FormatV3, (ulong)session.Machine.Clock.TotalCycles,
+            new MachineSnapshotStager().CaptureWithClock(session.Machine));
         var payload = captured.Payload.ToArray();
         var cycle = captured.Cycle;
         switch (corruption)
@@ -160,6 +162,7 @@ public sealed class SnapshotClockRestoreTests
     /// FR-SNP-001 / FR-SNP-002.
     /// Use case: Capture and restore a machine with a separately clocked peripheral.
     /// Acceptance: Both coordinated clocks rewind to their captured positions.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. The normal capture is v4.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -178,13 +181,13 @@ public sealed class SnapshotClockRestoreTests
         var session = new EmulatorRuntimeSession("coordinated", host.Architecture, machine);
         registry.Add(session);
         var service = new SnapshotServiceHost(registry);
-        coordinator.Step(37);
+        coordinator.Step(37 - host.Clock.TotalCycles);
         var captured = await service.CaptureSnapshotAsync(new(session.SessionId), TestContext.Current.CancellationToken);
         var peripheralCycle = peripheral.Clock.TotalCycles;
         var snapshot = legacy
             ? new SnapshotDto(MachineSnapshotStager.FormatV2, 37, new MachineSnapshotStager().Capture(machine))
             : captured.Snapshot!;
-        if (!legacy) Assert.Equal(MachineSnapshotStager.FormatV3, snapshot.Format);
+        if (!legacy) Assert.Equal(MachineSnapshotStager.FormatV4, snapshot.Format);
         coordinator.Step(29);
         var restored = await service.RestoreSnapshotAsync(new(session.SessionId, snapshot), TestContext.Current.CancellationToken);
 
@@ -202,33 +205,86 @@ public sealed class SnapshotClockRestoreTests
     /// FR-SNP-001 / FR-SNP-002.
     /// Use case: Capture a factory-wired C64 with a real 1541 on unit 8 or 9.
     /// Acceptance: The master, drive, and coordinator clock bytes round-trip.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Clock state remains included in v4.
+    /// 2026-12-16, FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Check an idle host tick and a CIA2 read against the uninterrupted clock schedule.
     /// </summary>
     [Theory]
-    [InlineData(8)]
-    [InlineData(9)]
-    public async Task TrueDrive_CaptureRestore_RoundTripsAllClockState(int unit)
+    [InlineData("c64", 8)]
+    [InlineData("c64", 9)]
+    [InlineData("c64c", 8)]
+    [InlineData("c64c", 9)]
+    public async Task TrueDrive_CaptureRestore_RoundTripsAllClockState(string profile, int unit)
     {
-        var factory = C64MediaTestHost.CreateRuntimeFactory();
-        var session = factory.Create(new CreateEmulatorSessionRequest("c64", TrueDrive: true, TrueDriveDevice: unit));
+        var factory = C64MediaTestHost.CreateRuntimeFactory(profile);
+        var session = factory.Create(new CreateEmulatorSessionRequest(profile, TrueDrive: true, TrueDriveDevice: unit));
         var rig = Assert.IsType<CoordinatorMachine>(session.Machine);
         var registry = new EmulatorRuntimeRegistry();
         registry.Add(session);
         var service = new SnapshotServiceHost(registry);
-        rig.Coordinator.Step(37);
+        rig.Coordinator.Step(37 - rig.Clock.TotalCycles);
         var clockState = rig.Coordinator.CaptureClockSnapshot();
         var captured = await service.CaptureSnapshotAsync(new(session.SessionId), TestContext.Current.CancellationToken);
-        Assert.Equal(MachineSnapshotStager.FormatV3, captured.Snapshot!.Format);
-        rig.Coordinator.Step(29);
+        Assert.Equal(MachineSnapshotStager.FormatV4, captured.Snapshot!.Format);
+        var uninterrupted = ObserveDriveClockContinuation(rig);
+        rig.Coordinator.Step(66 - rig.Clock.TotalCycles);
 
         var restored = await service.RestoreSnapshotAsync(new(session.SessionId, captured.Snapshot), TestContext.Current.CancellationToken);
 
         Assert.True(restored.Status.IsSuccess, restored.Status.Message);
         Assert.Equal(37, restored.EmulatorStatus!.Cycle);
         Assert.Equal(clockState, rig.Coordinator.CaptureClockSnapshot());
-        rig.Coordinator.Step();
-        Assert.Equal(38, rig.Coordinator.TotalHostCycles);
-        Assert.All(rig.Coordinator.Systems, system => Assert.True(system.Clock.TotalCycles > 37));
+        AssertDriveClockContinuation(uninterrupted, ObserveDriveClockContinuation(rig));
     }
+
+    /// <summary>2026-12-16, FR-SNP-002 and FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Reject an eager idle drive, a dropped CIA2 catch-up, and stale serialized timing.</summary>
+    /// <remarks>
+    /// 2026-12-16, FR-SNP-002; FR-DRVTRUE-001/ac-c64-cold-1541-iec-vsync.
+    /// Use case: Resume a scripted drive clock with pending host events.
+    /// Acceptance: Reject an eager clock, a missing CIA2 catch-up and stale serialized timing.
+    /// </remarks>
+    [Fact]
+    public void TrueDrive_continuation_mock_rejects_eager_or_lost_clock_events()
+    {
+        var expected = new DriveClockContinuation(38, 0, 33, [1, 2], [3, 4]);
+        var scripted = new DriveClockContinuation(38, 0, 33, [1, 2], [3, 4]);
+        AssertDriveClockContinuation(expected, scripted);
+        foreach (var wrong in new[]
+        {
+            scripted with { HostAfterTick = 37 },
+            scripted with { DriveAfterTick = 1 },
+            scripted with { DriveAfterIec = 0 },
+            scripted with { IdleSchedule = [1, 3] },
+            scripted with { IecSchedule = [3, 5] },
+        })
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDriveClockContinuation(expected, wrong));
+    }
+
+    /// <summary>2026-12-16, FR-SNP-002. Observe the coordinator schedule before and after the real CIA2 read callback.</summary>
+    private static DriveClockContinuation ObserveDriveClockContinuation(CoordinatorMachine rig)
+    {
+        var coordinator = rig.Coordinator;
+        var drive = Assert.Single(coordinator.Systems.Skip(1)).Clock;
+        var cia = Assert.IsType<Mos6526>(rig.Devices.GetByRole(DeviceRole.Cia2));
+        coordinator.Step();
+        long driveAfterTick = drive.TotalCycles;
+        byte[] idleSchedule = coordinator.CaptureClockSnapshot();
+        _ = cia.Read(0xdd00);
+        return new(coordinator.TotalHostCycles, driveAfterTick, drive.TotalCycles, idleSchedule, coordinator.CaptureClockSnapshot());
+    }
+
+    /// <summary>2026-12-16, FR-SNP-002. Require equivalent uninterrupted and restored clock schedules, with catch-up only at the bus access.</summary>
+    private static void AssertDriveClockContinuation(DriveClockContinuation expected, DriveClockContinuation actual)
+    {
+        Assert.Equal(38, actual.HostAfterTick);
+        Assert.Equal(0, actual.DriveAfterTick);
+        Assert.True(actual.DriveAfterIec > actual.DriveAfterTick);
+        Assert.Equal(expected.DriveAfterIec, actual.DriveAfterIec);
+        Assert.Equal(expected.IdleSchedule, actual.IdleSchedule);
+        Assert.Equal(expected.IecSchedule, actual.IecSchedule);
+    }
+
+    /// <summary>2026-12-16, FR-SNP-002. Clock observations and serialized scheduler fields at the idle and IEC boundaries.</summary>
+    private sealed record DriveClockContinuation(long HostAfterTick, long DriveAfterTick, long DriveAfterIec, byte[] IdleSchedule, byte[] IecSchedule);
 
     /// <summary>
     /// FR-SNP-002.
@@ -275,7 +331,8 @@ public sealed class SnapshotClockRestoreTests
         var registry = new EmulatorRuntimeRegistry();
         registry.Add(session);
         var service = new SnapshotServiceHost(registry);
-        var captured = (await service.CaptureSnapshotAsync(new(session.SessionId), TestContext.Current.CancellationToken)).Snapshot!;
+        var captured = new SnapshotDto(MachineSnapshotStager.FormatV3, (ulong)rig.Coordinator.TotalHostCycles,
+            new MachineSnapshotStager().CaptureWithClock(session.Machine));
         var payload = captured.Payload.ToArray();
         // v3 envelope + v2 chip section + clock kind, then coordinator version,
         // TotalHostCycles and system count precede the first length-prefixed identity.

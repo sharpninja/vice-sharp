@@ -13,6 +13,7 @@ namespace ViceSharp.NativeLoadProbe;
 /// failure occurred, 3 another exception, 64 unknown scenario. Bogus files are written under the probe's own output
 /// directory and deleted before exit.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public static class Program
 {
     public static int Main(string[] args)
@@ -86,8 +87,8 @@ public static class Program
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "native");
         Directory.CreateDirectory(directory);
-        var fileName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? $"{baseName}.dll"
-            : RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? $"lib{baseName}.dylib"
+        var fileName = OperatingSystem.IsWindows() ? $"{baseName}.dll"
+            : OperatingSystem.IsMacOS() ? $"lib{baseName}.dylib"
             : $"lib{baseName}.so";
         var path = Path.Combine(directory, fileName);
         File.WriteAllText(path, "not a native library: PLAN-NATIVERESTORE-001 D2 load detector control\n");

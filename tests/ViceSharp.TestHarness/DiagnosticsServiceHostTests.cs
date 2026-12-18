@@ -45,6 +45,7 @@ public sealed class DiagnosticsServiceHostTests
     /// Acceptance: ListSessions returns registry sessions and does not change
     /// the registry count.
     /// </summary>
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task ListSessions_ReturnsRegistrySessionsWithoutCreatingProbeSession()
     {
@@ -62,7 +63,7 @@ public sealed class DiagnosticsServiceHostTests
         var ids = Assert.IsAssignableFrom<System.Collections.IEnumerable>(sessions)
             .Cast<object>()
             .Select(session => DiagnosticsReflectionTestHelpers.RequiredProperty<string>(session, "SessionId"))
-            .Order()
+            .Order(Comparer<string>.Default)
             .ToArray();
 
         Assert.Equal(["diag-list-a", "diag-list-b"], ids);
@@ -206,12 +207,16 @@ public sealed class DiagnosticsServiceHostTests
         return new EmulatorRuntimeSession(sessionId, created.Architecture, created.Machine);
     }
 
+    /// <remarks>2026-12-12: FR-HOST-DIAG-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     private static async Task<object> ReadFirstAsync(object asyncEnumerable, CancellationToken cancellationToken)
     {
         var typed = Assert.IsAssignableFrom<IAsyncEnumerable<PerformanceSnapshotResponse>>(asyncEnumerable);
-        await using var enumerator = typed.GetAsyncEnumerator(cancellationToken);
-        var hasCurrent = await enumerator.MoveNextAsync();
-        Assert.True(hasCurrent);
-        return enumerator.Current;
+        var enumerator = typed.GetAsyncEnumerator(cancellationToken);
+        await using (enumerator.ConfigureAwait(true))
+        {
+            var hasCurrent = await enumerator.MoveNextAsync().ConfigureAwait(true);
+            Assert.True(hasCurrent);
+            return enumerator.Current;
+        }
     }
 }

@@ -3,6 +3,7 @@ using ViceSharp.Abstractions;
 using ViceSharp.Architectures.C64;
 using ViceSharp.Chips.Audio;
 using ViceSharp.Chips.Cia;
+using ViceSharp.Chips.Cpu;
 using ViceSharp.Chips.Tape;
 using ViceSharp.Chips.VicIi;
 using ViceSharp.Core;
@@ -15,6 +16,67 @@ namespace ViceSharp.TestHarness;
 [Collection("NativeVice")]
 public sealed class C64MachineProfileTests
 {
+    /// <summary>
+    /// TR-PERF-ALLOC-001 ac-c64-staged-instruction-steps.
+    /// Use case: Verify the staged instruction-step allocation comparison.
+    /// Acceptance: Reject a callback allocation, missed CPU clocks, or a missed return to the loop boundary.
+    /// </summary>
+    [Fact]
+    public void Mock_staged_instruction_step_rejects_allocations_and_wrong_clocks()
+    {
+        AssertInstructionStepResult(0, 50000, 0xC000);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertInstructionStepResult(64, 50000, 0xC000));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertInstructionStepResult(0, 49999, 0xC000));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertInstructionStepResult(0, 50000, 0xC001));
+    }
+
+    /// <summary>
+    /// TR-PERF-ALLOC-001 ac-c64-staged-instruction-steps.
+    /// Use case: Step a warmed NOP and JMP loop through the normal PAL host entry points.
+    /// Acceptance: 20,000 instruction steps on either board advance 50,000 clocks with zero thread allocations.
+    /// 2026-12-16, FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Warm the drive through its first board catch-up before measuring the steady-state step window.
+    /// </summary>
+    [Theory]
+    [InlineData("c64", false)]
+    [InlineData("c64c", false)]
+    [InlineData("c64", true)]
+    [InlineData("c64c", true)]
+    public void Staged_instruction_step_retains_clocks_without_allocating(string selector, bool trueDrive)
+    {
+        var machine = MachineTestFactory.CreateC64RuntimeSession(selector, trueDrive).Machine;
+        machine.Bus.Write(0xC000, 0xEA);
+        machine.Bus.Write(0xC001, 0x4C);
+        machine.Bus.Write(0xC002, 0x00);
+        machine.Bus.Write(0xC003, 0xC0);
+        var cpu = Assert.IsAssignableFrom<Mos6502>(machine.PrimaryCpu);
+        Assert.NotNull(cpu.ActiveCycleExecution);
+        cpu.SetNextInstructionAddress(0xC000);
+        int warmupSteps = trueDrive ? 8192 : 4096;
+        for (var i = 0; i < warmupSteps; i++)
+            machine.StepInstruction();
+        if (trueDrive)
+        {
+            var rig = Assert.IsType<CoordinatorMachine>(machine);
+            Assert.True(Assert.Single(rig.Coordinator.Systems.Skip(1)).Clock.TotalCycles > 0);
+        }
+
+        long clock = machine.Clock.TotalCycles;
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 20000; i++)
+            machine.StepInstruction();
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+        AssertInstructionStepResult(allocated, machine.Clock.TotalCycles - clock, cpu.PC);
+    }
+
+    /// <summary>TR-PERF-ALLOC-001 ac-c64-staged-instruction-steps. Measure allocations together with actual progress.</summary>
+    private static void AssertInstructionStepResult(long allocated, long clocks, ushort pc)
+    {
+        Assert.Equal(0, allocated);
+        Assert.Equal(50000, clocks);
+        Assert.Equal(0xC000, pc);
+    }
+
     public static TheoryData<string> RequiredProfileSelectors
     {
         get
@@ -247,6 +309,8 @@ public sealed class C64MachineProfileTests
             machine.Bus.Peek(0xE000).Should().Be(0x00, $"{selector} should model VICE's MAX/Ultimax no-KERNAL policy");
         }
 
+        // 2026-11-25, FR-MOS6510-PORT-001 ac-02. Drive CHAREN low to select character ROM.
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x33);
         machine.Bus.Read(0xD000).Should().Be(character[0], $"{selector} should map the profile-selected character ROM");
     }
@@ -275,6 +339,8 @@ public sealed class C64MachineProfileTests
 
         machine.Bus.Read(0x8000).Should().Be(0xA5, "ROML should be visible in the reset PLA configuration");
 
+        // 2026-11-25, FR-MOS6510-PORT-001 ac-02. Drive LORAM and HIRAM low for RAMTAS.
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x34);
 
         machine.Bus.Read(0x8000).Should().Be(0x5A, "ROML should disappear when LORAM/HIRAM are both deasserted during RAMTAS");
@@ -596,10 +662,13 @@ public sealed class C64MachineProfileTests
         Type expectedSidType)
     {
         var machine = MachineTestFactory.CreateC64Machine(selector);
+        long resetClock = machine.Clock.TotalCycles;
+        // Pinned x64sc cpu_reset starts at six before the vector reads.
+        resetClock.Should().Be(6);
 
         machine.RunFrame();
 
-        machine.Clock.TotalCycles.Should().Be(expectedFrameCycles);
+        (machine.Clock.TotalCycles - resetClock).Should().Be(expectedFrameCycles);
         machine.Devices.GetByRole(DeviceRole.VideoChip).Should().BeOfType(expectedVicType);
         machine.Devices.GetByRole(DeviceRole.AudioChip).Should().BeOfType(expectedSidType);
     }

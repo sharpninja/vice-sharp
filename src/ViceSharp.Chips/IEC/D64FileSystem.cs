@@ -199,32 +199,7 @@ public sealed class D64FileSystem
         {
             if (entry.StartTrack == 0)
                 continue;
-
-            output.Add(0x01); // link
-            output.Add(0x01);
-            output.Add((byte)(entry.Blocks & 0xFF));        // line number = blocks
-            output.Add((byte)((entry.Blocks >> 8) & 0xFF));
-
-            // Leading spaces so the opening quote right-justifies the block count.
-            var leading = 1;
-            if (entry.Blocks < 10) leading++;
-            if (entry.Blocks < 100) leading++;
-            for (var i = 0; i < leading; i++)
-                output.Add(0x20);
-
-            output.Add(0x22); // quote
-            var nameLength = 0;
-            while (nameLength < SlotNameLength && entry.NamePetscii[nameLength] != PetsciiPad)
-                nameLength++;
-            for (var i = 0; i < nameLength; i++)
-                output.Add(entry.NamePetscii[i]);
-            output.Add(0x22); // quote
-            output.Add(0x20); // space after name
-
-            foreach (var c in FileTypeMnemonic(entry.FileType))
-                output.Add((byte)c);
-
-            output.Add(0x00); // end of line
+            AppendDirectoryEntry(output, entry);
         }
 
         // "BLOCKS FREE." trailer line.
@@ -242,6 +217,34 @@ public sealed class D64FileSystem
         output.Add(0x00);
 
         return output.ToArray();
+    }
+
+    /// <summary>Append a directory BASIC line with its links, block count, padded name, and file type.</summary>
+    /// <remarks>2026-12-12, FR-IECVDRIVE-001/virtual-dos-read: factor the existing DOS directory stream without changing emitted bytes.</remarks>
+    /// <param name="output">Caller-owned directory stream receiving the next complete line.</param>
+    /// <param name="entry">Live directory entry already selected by the caller.</param>
+    private static void AppendDirectoryEntry(List<byte> output, D64DirectoryEntry entry)
+    {
+        output.Add(0x01); // link
+        output.Add(0x01);
+        output.Add((byte)(entry.Blocks & 0xFF));
+        output.Add((byte)((entry.Blocks >> 8) & 0xFF));
+        var leading = 1;
+        if (entry.Blocks < 10) leading++;
+        if (entry.Blocks < 100) leading++;
+        for (var i = 0; i < leading; i++)
+            output.Add(0x20);
+        output.Add(0x22); // quote
+        var nameLength = 0;
+        while (nameLength < SlotNameLength && entry.NamePetscii[nameLength] != PetsciiPad)
+            nameLength++;
+        for (var i = 0; i < nameLength; i++)
+            output.Add(entry.NamePetscii[i]);
+        output.Add(0x22);
+        output.Add(0x20);
+        foreach (var c in FileTypeMnemonic(entry.FileType))
+            output.Add((byte)c);
+        output.Add(0x00);
     }
 
     /// <summary>Disk name from the BAM header (PETSCII, $A0 padding trimmed).</summary>
@@ -351,11 +354,3 @@ public sealed class D64FileSystem
         _ => 0
     };
 }
-
-/// <summary>One live 1541 directory slot.</summary>
-public readonly record struct D64DirectoryEntry(
-    byte[] NamePetscii,
-    byte FileType,
-    int StartTrack,
-    int StartSector,
-    int Blocks);

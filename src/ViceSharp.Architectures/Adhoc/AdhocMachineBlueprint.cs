@@ -13,6 +13,7 @@ namespace ViceSharp.Architectures.Adhoc;
 /// resolved chip / memory / interrupt plan so the actual <see cref="IMachine"/>
 /// can be constructed lazily.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class AdhocMachineBlueprint
 {
     private readonly AdhocMachinePlan _plan;
@@ -138,83 +139,4 @@ public sealed class AdhocMachineBlueprint
             baseMachine.Bus.RegisterDevice(device);
         }
     }
-}
-
-/// <summary>
-/// <see cref="IMachine"/> implementation produced by an <see cref="AdhocMachineBlueprint"/>.
-/// Wraps the bus and clock allocated by the underlying <see cref="IArchitectureBuilder"/>
-/// and exposes the registered chip devices through an <see cref="IDeviceRegistry"/>.
-/// </summary>
-internal sealed class AdhocMachine : IMachine
-{
-    public AdhocMachine(IArchitectureDescriptor architecture, IBus bus, IClock clock, IReadOnlyList<IDevice> devices)
-    {
-        Architecture = architecture;
-        Bus = bus;
-        Clock = clock;
-        Devices = new AdhocDeviceRegistry(devices);
-    }
-
-    public IBus Bus { get; }
-    public IClock Clock { get; }
-    public IDeviceRegistry Devices { get; }
-    public IArchitectureDescriptor Architecture { get; }
-
-    public void RunFrame()
-    {
-        // Run a generic PAL frame so callers driving the adhoc machine from a
-        // host get useful default behaviour. Frame size is hard coded for now;
-        // a future schema revision can make this configurable.
-        Clock.Step(19656);
-    }
-
-    public void StepInstruction()
-    {
-        // Step a single cycle. The ad-hoc loader does not yet know how to ask
-        // a specific CPU to advance one instruction in a chip-agnostic way.
-        Clock.Step();
-    }
-
-    public void Reset()
-    {
-        Clock.Reset();
-        foreach (var device in Devices.All)
-        {
-            device.Reset();
-        }
-    }
-
-    public MachineState GetState()
-    {
-        // Ad-hoc machines are chip-agnostic. Surface a default snapshot until
-        // a future schema revision picks a designated CPU role to read from.
-        return default;
-    }
-}
-
-internal sealed class AdhocDeviceRegistry : IDeviceRegistry
-{
-    private readonly List<IDevice> _devices;
-    private readonly Dictionary<DeviceId, IDevice> _byId = new();
-
-    public AdhocDeviceRegistry(IReadOnlyList<IDevice> devices)
-    {
-        _devices = devices.ToList();
-        foreach (var device in _devices)
-        {
-            _byId[device.Id] = device;
-        }
-    }
-
-    public IDevice? GetById(DeviceId id) =>
-        _byId.TryGetValue(id, out var device) ? device : null;
-
-    public IReadOnlyList<T> GetAll<T>() where T : IDevice =>
-        _devices.OfType<T>().ToList().AsReadOnly();
-
-    public IReadOnlyList<IDevice> All => _devices.AsReadOnly();
-
-    public IDevice? GetByRole(DeviceRole role) => null;
-
-    public int Count => _devices.Count;
 }

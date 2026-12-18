@@ -22,6 +22,7 @@ using Xunit;
 /// missing-session NotFound status, and the input snapshot shape are
 /// preserved byte-for-byte through the mapping boundary.
 /// </summary>
+/// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class HostProtocolMapperTests
 {
     /// <summary>
@@ -236,6 +237,8 @@ public sealed class HostProtocolMapperTests
     /// regardless of insertion order), and surfaces every joystick port
     /// ordered by InputPort enum value.
     /// </summary>
+    /// <remarks>2026-12-12: Existing test/support contract; no new product or build-tool acceptance criterion is introduced. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 sections 1 and 12: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     [Fact]
     public void ToInputStateDto_SortsKeysCaseInsensitivelyAndJoysticksByPort()
     {
@@ -248,7 +251,7 @@ public sealed class HostProtocolMapperTests
 
         var dto = HostProtocolMapper.ToInputStateDto(session);
 
-        Assert.Equal(["a", "B", "Space"], dto.Keys.Select(k => k.Key));
+        Assert.Equal(["a", "B", "Space"], dto.Keys.Select(k => k.Key), global::System.StringComparer.Ordinal);
         Assert.Equal(
             [InputPort.Joystick1, InputPort.Joystick2],
             dto.Joysticks.Select(j => j.Port));

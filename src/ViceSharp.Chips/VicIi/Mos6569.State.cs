@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 
 namespace ViceSharp.Chips.VicIi;
@@ -11,6 +12,15 @@ namespace ViceSharp.Chips.VicIi;
 /// </summary>
 public partial class Mos6569 : IStatefulDevice
 {
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01. Restore the raster presenter after the scanline state is installed.</summary>
+    internal void InstallNativeRasterCanvas(VideoRenderer.RasterCanvas canvas) => _renderer.InstallNativeRasterCanvas(canvas);
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Observe the separately restored raster presenter without advancing the chip.</summary>
+    internal VideoRenderer.RasterCanvas? CaptureNativeRasterCanvas() => _renderer.CaptureNativeRasterCanvas();
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Capture the live raster presenter for native restore rollback.</summary>
+    internal Action CaptureNativeRasterCanvasRollback() => _renderer.CaptureNativeRasterCanvasRollback();
+
     private const int VicRegisterBytes = 64;
     private const int VicInternalBytes = 12; // raster(2)+irq(2)+vc(2)+rc(1)+vcbase(2)+refresh(1)+spriteDma(1)+flags(1)
 
@@ -44,6 +54,14 @@ public partial class Mos6569 : IStatefulDevice
         byte? refreshCounter = null,
         byte? spriteDmaActiveMask = null)
     {
+        InjectVicRasterSnapshotState(registers, rasterLine, inLineCycle, allowBadLines, idleState, videoCounter, videoCounterBase, rowCounter, videoMatrixLineIndex, refreshCounter, spriteDmaActiveMask);
+        InjectVicRegisterSnapshotState(registers, rasterLine, inLineCycle, allowBadLines, idleState, videoCounter, videoCounterBase, rowCounter, videoMatrixLineIndex, refreshCounter, spriteDmaActiveMask);
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered InjectSnapshotState operations without changing their observations.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Ordinary state injection clears any pending native reset draw.</summary>
+    private void InjectVicRasterSnapshotState(ReadOnlySpan<byte> registers, ushort rasterLine, byte inLineCycle, bool? allowBadLines, bool? idleState, ushort? videoCounter, ushort? videoCounterBase, byte? rowCounter, byte? videoMatrixLineIndex, byte? refreshCounter, byte? spriteDmaActiveMask)
+    {
         if (registers.Length < VicRegisterBytes)
             throw new ArgumentException($"Expected at least {VicRegisterBytes} register bytes.", nameof(registers));
 
@@ -55,6 +73,7 @@ public partial class Mos6569 : IStatefulDevice
         // flags (vicii-draw-cycle.c:687). audit L10 (Phase 6) will carry the
         // real piped value through the snapshot format.
         _rasterXPipe = inLineCycle > 0 ? inLineCycle - 1 : CyclesPerLine - 1;
+        _resetDrawCycleFlags = 0;
         // 9-bit raster compare = $D012 | ($D011 bit7 << 8).
         _rasterIrqLine = (ushort)(_registers[0x12] | ((_registers[0x11] & 0x80) << 1));
         // PLAN-VICEPARITY-001 FR-VIC-RASTER-IRQ AC-02/AC-11: seed the
@@ -78,11 +97,17 @@ public partial class Mos6569 : IStatefulDevice
         // the first post-injection g-access does not see a stale pre-injection mode.
         // A replay image puts the saved reg11_delay back after this call.
         _reg11Delay = _registers[0x11];
+        _ySmooth = (byte)(_registers[0x11] & 7);
         // PLAN-VICRENDER-001: seed the border + background colour-change logs from the injected registers.
         _borderEntryColour = _registers[0x20];
         _borderChangeCount = 0;
         _bgEntryColour = _registers[0x21];
         _bgChangeCount = 0;
+    }
+
+    /// <summary>2026-12-12, TR-LOCKSTEP-VSF-001: preserve the next ordered InjectSnapshotState operations without changing their observations.</summary>
+    private void InjectVicRegisterSnapshotState(ReadOnlySpan<byte> registers, ushort rasterLine, byte inLineCycle, bool? allowBadLines, bool? idleState, ushort? videoCounter, ushort? videoCounterBase, byte? rowCounter, byte? videoMatrixLineIndex, byte? refreshCounter, byte? spriteDmaActiveMask)
+    {
         // TR-LOCKSTEP-VSF-001: seed the .vsf badline/display latches so mid-frame
         // resume reproduces the remaining badline BA stalls (the per-cycle
         // check_badline latch gates on _allowBadLines exactly like VICE).
@@ -101,8 +126,10 @@ public partial class Mos6569 : IStatefulDevice
             _vcBase = (ushort)(vcBase & 0x03FF);
         if (rowCounter is { } rc)
             _rowCounter = (byte)(rc & 0x07);
+        // 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-vic-matrix-cursor-restore.
+        // Keep the exhausted cursor as saved by vicii-snapshot.c.
         if (videoMatrixLineIndex is { } vmli)
-            _videoMatrixLineIndex = vmli % _videoBuffer.Length;
+            _videoMatrixLineIndex = vmli == _videoBuffer.Length ? vmli : vmli % _videoBuffer.Length;
         if (refreshCounter is { } refresh)
             _refreshCounter = refresh;
         if (spriteDmaActiveMask is { } spriteDma)
@@ -142,15 +169,20 @@ public partial class Mos6569 : IStatefulDevice
     /// VICE vicii-snapshot.c saves reg11_delay separately. This state goes
     /// back afterwards.
     /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
     internal readonly struct Reg11DelayReplayState
     {
         public byte Delay { get; init; }
+
+        /// <summary>2026-11-28, ac-c64-native-vic-vertical-scroll. The independent bad-line comparator state.</summary>
+        public byte? VerticalScroll { get; init; }
     }
 
     /// <summary>Copies the delayed $D011 byte.</summary>
     internal Reg11DelayReplayState CaptureReg11Delay() => new()
     {
-        Delay = _reg11Delay
+        Delay = _reg11Delay,
+        VerticalScroll = _ySmooth
     };
 
     /// <summary>
@@ -159,6 +191,7 @@ public partial class Mos6569 : IStatefulDevice
     internal void InjectReg11Delay(Reg11DelayReplayState state)
     {
         _reg11Delay = state.Delay;
+        _ySmooth = state.VerticalScroll ?? _ySmooth;
     }
 
     /// <summary>Copies the programmed compare and its once-per-line edge guard.</summary>
@@ -175,6 +208,23 @@ public partial class Mos6569 : IStatefulDevice
     {
         _rasterIrqLine = (ushort)(state.Line & 0x01FF);
         _rasterIrqTriggered = state.Triggered;
+    }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-vic-raster-irq.
+    /// Install the native compare and raw IRQ latch without emitting a line transition.
+    /// </summary>
+    /// <param name="compareLine">The saved nine-bit raster comparison.</param>
+    /// <param name="triggered">Whether that comparison has already fired on the current line.</param>
+    /// <param name="status">The raw VIC-II interrupt status, including the saved source level.</param>
+    /// <returns>Whether the board must restore this VIC-II as an asserted IRQ source.</returns>
+    internal bool InjectNativeRasterIrq(ushort compareLine, bool triggered, byte status)
+    {
+        InjectRasterCompare(new() { Line = compareLine, Triggered = triggered });
+        _registers[0x19] = status;
+        _irqAssertPending = false;
+        _irqLineHeld = (status & 0x80) != 0;
+        return _irqLineHeld;
     }
 
     /// <summary>Copies the one-cycle rise and whether the line is already up.</summary>
@@ -237,6 +287,9 @@ public partial class Mos6569 : IStatefulDevice
     /// VICE vicii-snapshot.c saves the light-pen block and the collision
     /// latches. InjectSnapshotState clears the pen countdown and the pending
     /// collision clear, so this state goes back afterwards.
+    /// 2026-11-25, FR-SNP-003 ac-03. Preserve the PHI1 byte for the next
+    /// processor-port store and the PHI2 byte for a pending sprite fetch,
+    /// as in pinned VICE vicii-snapshot.c.
     /// </summary>
     internal readonly struct EventLatchReplay
     {
@@ -249,9 +302,11 @@ public partial class Mos6569 : IStatefulDevice
         public byte SpriteSprite { get; init; }
         public byte SpriteBackground { get; init; }
         public byte PendingCollisionClear { get; init; }
+        public byte LastReadPhi1 { get; init; }
+        public byte LastBusPhi2 { get; init; }
     }
 
-    /// <summary>Copies the light-pen and sprite-collision latches.</summary>
+    /// <summary>Copies the light-pen, sprite-collision and PHI1 data latches.</summary>
     internal EventLatchReplay CaptureEventLatches() => new()
     {
         LightPenX = _lightPenLatchedX,
@@ -262,11 +317,13 @@ public partial class Mos6569 : IStatefulDevice
         LightPenCountdown = _lightPenTriggerCountdown,
         SpriteSprite = _spriteSpriteCollisionLatch,
         SpriteBackground = _spriteBackgroundCollisionLatch,
-        PendingCollisionClear = _pendingCollisionClear
+        PendingCollisionClear = _pendingCollisionClear,
+        LastReadPhi1 = LastReadPhi1,
+        LastBusPhi2 = _lastBusPhi2
     };
 
     /// <summary>
-    /// Puts the light-pen and collision latches back after
+    /// Puts the light-pen, collision and PHI1 data latches back after
     /// <see cref="InjectSnapshotState"/>.
     /// </summary>
     internal void InjectEventLatches(EventLatchReplay state)
@@ -280,6 +337,8 @@ public partial class Mos6569 : IStatefulDevice
         _spriteSpriteCollisionLatch = state.SpriteSprite;
         _spriteBackgroundCollisionLatch = state.SpriteBackground;
         _pendingCollisionClear = state.PendingCollisionClear;
+        LastReadPhi1 = state.LastReadPhi1;
+        _lastBusPhi2 = state.LastBusPhi2;
     }
 
     /// <summary>
@@ -319,9 +378,11 @@ public partial class Mos6569 : IStatefulDevice
     /// <summary>
     /// Copies the matrix latches, the bad-line latch, and the draw pipeline.
     /// VICE stores vbuf, cbuf, bad_line, dbuf, and prefetch_cycles beside
-    /// the border flip-flops.
+    /// the border flip-flops. 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// Retain the native reset draw word until the first resumed draw consumes it.
     /// </summary>
-    internal (PixelSequencer.DrawReplay Draw, byte[] Video, byte[] Color, bool BadLine, int RasterXPipe, byte SpriteDisplay, int PrefetchCycles) CaptureRendering()
+    internal (PixelSequencer.DrawReplay Draw, byte[] Video, byte[] Color, bool BadLine, int RasterXPipe,
+        byte SpriteDisplay, int PrefetchCycles, uint ResetDrawCycleFlags) CaptureRendering()
     {
         return (
             _pixelSequencer.CaptureDraw(),
@@ -330,16 +391,30 @@ public partial class Mos6569 : IStatefulDevice
             _badLine,
             _rasterXPipe,
             _spriteDisplayBits,
-            _prefetchCycles);
+            _prefetchCycles,
+            _resetDrawCycleFlags);
     }
 
     /// <summary>
     /// Puts the draw pipeline back after <see cref="InjectSnapshotState"/>.
     /// That call seeds colours from the registers and does not restore dbuf.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Restore the pending native draw word with the rendering checkpoint.
     /// </summary>
-    internal void InjectRendering(PixelSequencer.DrawReplay draw, ReadOnlySpan<byte> video, ReadOnlySpan<byte> color, bool badLine, int rasterXPipe, byte spriteDisplay, int prefetchCycles)
+    internal void InjectRendering(PixelSequencer.DrawReplay draw, ReadOnlySpan<byte> video, ReadOnlySpan<byte> color,
+        bool badLine, int rasterXPipe, byte spriteDisplay, int prefetchCycles, uint resetDrawCycleFlags)
     {
         _pixelSequencer.InjectDraw(draw);
+        InjectFetchLatches(video, color, badLine, rasterXPipe, spriteDisplay, prefetchCycles);
+        _resetDrawCycleFlags = resetDrawCycleFlags;
+    }
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-02. Restore the physical matrix buffers
+    /// and fetch latches independently of the draw pipeline.
+    /// </summary>
+    internal void InjectFetchLatches(ReadOnlySpan<byte> video, ReadOnlySpan<byte> color, bool badLine,
+        int rasterXPipe, byte spriteDisplay, int prefetchCycles)
+    {
         video.CopyTo(_videoBuffer.AsSpan());
         color.CopyTo(_colorBuffer.AsSpan());
         _badLine = badLine;
@@ -430,6 +505,27 @@ public partial class Mos6569 : IStatefulDevice
             sprite.Data = state.Data;
             sprite.DataValid = state.DataValid;
         }
+    }
+
+    /// <summary>
+    /// 2026-11-27, ac-c64-native-vic-sprite-continuation. Restore the two native sprite pipelines
+    /// without replaying register writes or reevaluating sprite display at the saved clock.
+    /// 2026-11-27, ac-c64-native-vic-draw-continuation. Apply the saved graphics, border and frame state
+    /// after the register restore so the next VIC-II clock consumes the original latches.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. VIC-II reset leaves the draw word independent of the current cycle word.
+    /// </summary>
+    internal void InjectNativeDrawContinuation(ReadOnlySpan<SpriteReplay> sprites, PixelSequencer.DrawReplay draw,
+        int rasterPipe, uint resetDrawCycleFlags, BorderReplayState border, FrameStartReplayState frameStart, (byte Register, byte Value) pendingColor)
+    {
+        InjectSprites(sprites);
+        for (int i = 0; i < _sprites.Length; i++)
+            _sprites[i].IsExpandedY = (_registers[0x17] & (1 << i)) != 0;
+        _pixelSequencer.InjectDraw(draw);
+        _rasterXPipe = rasterPipe;
+        _resetDrawCycleFlags = resetDrawCycleFlags;
+        InjectBorder(border);
+        InjectFrameStart(frameStart);
+        (VicLastColorRegWrite, VicLastColorValueWrite) = pendingColor;
     }
 
     /// <summary>

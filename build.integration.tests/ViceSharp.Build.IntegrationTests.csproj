@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 2026-12-13: Build integration fixtures run outside ViceSharp.slnx through Nuke BuildTest, using only an explicit runtime checkout root. No new product AC. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Test assembly: AOT/trim analysis does not apply. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The real build assembly (internal types visible through InternalsVisibleTo in _build.csproj). -->
+    <ProjectReference Include="..\build\_build.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../build.tests/Placement/BuildTestFilterContract.cs" Link="Placement/BuildTestFilterContract.cs" />
+  </ItemGroup>
+</Project>

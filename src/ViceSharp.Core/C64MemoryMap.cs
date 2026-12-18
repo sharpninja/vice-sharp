@@ -1,9 +1,12 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Audio;
 using ViceSharp.Chips.Cia;
 using ViceSharp.Core.Input;
+using ViceSharp.Core.Snapshots;
 using ViceSharp.Chips.Pla;
+using ViceSharp.Chips.Serial;
 using ViceSharp.Chips.VicIi;
 
 namespace ViceSharp.Core;
@@ -11,7 +14,8 @@ namespace ViceSharp.Core;
 /// <summary>
 /// CPU-visible C64 memory map with PLA-controlled ROM and I/O banking.
 /// </summary>
-internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardInput, IKeyboardInputMapSelection, IMachineJoystickInput, ICartridgePort, IFixedRomImage
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
+internal sealed partial class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardInput, IKeyboardInputMapSelection, IMachineJoystickInput, ICartridgePort, IFixedRomImage
 {
     private const int CartridgeBankSize = 0x2000;
     private const int GameSystemCartridgeSize = CartridgeBankSize * 64;
@@ -45,6 +49,11 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         Io = 4,        // $D000-$DFFF when CHAREN && (LORAM||HIRAM)
         CharRom = 5,   // $D000-$DFFF when !CHAREN && (LORAM||HIRAM)
         CartOrRam = 6, // page may be overridden by attached cartridge: use slow path
+        SuperSnapshotRomLow = 7,
+        SuperSnapshotExportRam = 8,
+        // 2026-11-28, FR-MOS6510-TIMING-001 ac-c64-cartridge-packed-banks.
+        // Translated generic Ultimax ROM; mapped reads still use their own PLA rules.
+        UltimaxRom = 9,
     }
 
     private readonly PageKind[] _readPageTable = new PageKind[16];
@@ -53,15 +62,36 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     private readonly byte[] _colorRam = new byte[0x0400];
     private readonly byte[] _basicRom = new byte[0x2000];
     private readonly byte[] _kernalRom = new byte[0x2000];
+    private byte[]? _kernalFetchRom;
+    private Action<byte[]>? _patchKernalFetchRom;
     private readonly byte[] _charRom = new byte[0x1000];
 
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-iec-channel-rollback. The board's attached virtual IEC trap.</summary>
+    internal KernalSerialTrap? SerialTrap { get; set; }
+
+    /// <summary>2026-11-27, ac-c64-native-fsdrive-filename. The board owns FSDRIVE state even with traps disabled.</summary>
+    internal VirtualDriveServer? SerialDrive { get; set; }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-02. Restore the physical color RAM independently of PLA banking.</summary>
+    internal void InjectSnapshotColorRam(ReadOnlySpan<byte> bytes) => bytes.CopyTo(_colorRam);
+
     private readonly Mos6569 _vic;
+    // 2026-11-25, FR-VIC-010 ac-01/ac-02. On each supported board, the
+    // PHI1 pointer/S1 slot also identifies the matching PHI2 S0/S2 slot.
+    private static readonly sbyte[] PalSpriteFetchSlots =
+        CreateSpriteFetchSlots(Mos6569.PalCyclesPerLine, [57, 59, 61, 0, 2, 4, 6, 8]);
+    private static readonly sbyte[] OldNtscSpriteFetchSlots =
+        CreateSpriteFetchSlots(Mos6569.NtscOldCyclesPerLine, [58, 60, 62, 0, 2, 4, 6, 8]);
+    private static readonly sbyte[] NtscSpriteFetchSlots =
+        CreateSpriteFetchSlots(Mos6569.NtscCyclesPerLine, [58, 60, 62, 64, 1, 3, 5, 7]);
+    private readonly sbyte[]? _spriteFetchSlots;
     private Sid6581 _sid;
     private readonly Mos6526 _cia1;
     private readonly Mos6526? _cia2;
     private readonly Mos906114 _pla;
+    private readonly byte _processorPortInputMask;
     private readonly C64KeyboardMatrix _keyboard;
-    private readonly object _inputSync = new();
+    private readonly System.Threading.Lock _inputSync = new();
     private readonly Dictionary<byte, int> _keyboardKeyPressCounts = new();
     private readonly HashSet<string> _keyboardHostKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, byte[]> _keyboardHostKeyCodes = new(StringComparer.Ordinal);
@@ -74,7 +104,12 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     private Action<string, bool>? _keyRecorder;
     private Action<byte, bool>? _matrixRecorder;
     private Action<bool, byte[]?, int>? _cartridgeRecorder;
+    private IAddressSpace? _cartridgeIo2;
     private Datasette? _datasette;
+    /// <summary>2026-11-27, ac-c64-native-empty-datasette-motor-stop. The source clock for C64 motor input.</summary>
+    private Func<ulong>? _cassetteSourceClock;
+    /// <summary>2026-11-27, ac-c64-native-mounted-datasette-delayed-stop. The read alarm can deliver the motor cutoff.</summary>
+    private Func<bool>? _cassetteReadAlarmPending;
     private bool _potOverride;
     private byte _potX;
     private byte _potY;
@@ -120,11 +155,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     // Bank reg at $DE00 (bits 0-5 mod bank-count). Flash writes deferred.
     private int _easyFlashCartridgeBank;
 
-    // Super Snapshot V5 (CRT type 4) state. 64K image = 4 banks of 16K
-    // (ROML+ROMH). Bank reg at $DE00: bits 2-4 = bank, bit 1 = hide.
-    private int _ss5CartridgeBank;
-    private bool _ss5Hidden;
-
     // RR-Net (CRT type 25) state. 64K image = 4 banks of 16K (ROML+ROMH).
     // Bank reg at $DE00: bits 0-3 = bank mod 4, bit 7 = hide. The $DE00-
     // $DE0F Ethernet register window is stubbed.
@@ -144,9 +174,44 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     // boot-frame oracle test.
     private int _vicBank = 3;
     private int _vicPhi1Bank;
+    // 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-glue-bank-alarm.
+    // CIA2's requested bank and both phase banks can differ while an alarm is armed.
+    private byte _vicGlueKind;
+    private int _requestedVicBank;
+    private int _oldVicBank;
+    private bool _vicBankAlarmArmed;
+    private long? _vicBankAlarmClock;
+    private Func<ulong>? _vicBankSourceClock;
     private byte _lastCpuBusValue = 0xFF;
     private bool _loadingRoms;
     private IBusEndpoint? _cartPortPinSource;
+
+    /// <summary>
+    /// The stream attached by C64 machine composition before its first power-up.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream.
+    /// </summary>
+    internal C64StartupRandom? StartupRandom { get; private set; }
+
+    /// <summary>
+    /// The board's native floating-pin state, driven by the shared stream.
+    /// 2026-11-26, FR-MOS6510-PORT-001 ac-06.
+    /// </summary>
+    internal C64ProcessorPortCharge? ProcessorPortCharge { get; private set; }
+
+    /// <summary>
+    /// Bind the stream after map construction and before the machine's first reset.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Map construction prepares
+    /// the base pattern and mappings without advancing the live board stream.
+    /// </summary>
+    /// <param name="startupRandom">The initialized board stream.</param>
+    /// <param name="clock">The CPU source clock before the bus transfer closes.</param>
+    /// <param name="sx64">Whether pins 3 through 5 also float on this board.</param>
+    internal void ConnectStartupRandom(C64StartupRandom startupRandom, Func<ulong> clock, bool sx64)
+    {
+        StartupRandom = startupRandom;
+        ProcessorPortCharge = new C64ProcessorPortCharge(startupRandom, clock, sx64);
+        _pla.UsesBoardPortCharge = true;
+    }
 
     public C64MemoryMap(
         Mos6569 vic,
@@ -160,15 +225,24 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         bool cia2Connected = true,
         CartridgeMappingMode defaultCartridgeMappingMode = CartridgeMappingMode.Auto,
         Func<ushort>? cpuPcReader = null,
-        IInterruptLine? nmiLine = null)
+        IInterruptLine? nmiLine = null,
+        byte processorPortInputMask = 0xDF)
     {
         _vic = vic;
+        _spriteFetchSlots = vic.CyclesPerLine switch
+        {
+            Mos6569.PalCyclesPerLine => PalSpriteFetchSlots,
+            Mos6569.NtscOldCyclesPerLine => OldNtscSpriteFetchSlots,
+            Mos6569.NtscCyclesPerLine => NtscSpriteFetchSlots,
+            _ => null
+        };
         _sid = sid;
         _cia1 = cia1;
         _cia2 = cia2Connected
             ? cia2 ?? throw new ArgumentNullException(nameof(cia2))
             : null;
         _pla = pla;
+        _processorPortInputMask = processorPortInputMask;
         _keyboardEnabled = keyboardEnabled;
         _cia2PortAInputMask = cia2PortAInputMask;
         _cia2Connected = cia2Connected;
@@ -189,16 +263,12 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         {
             _cia2!.PortAInput = ReadCia2PortA;
             _cia2.PortAExternalInputMask = 0xC0;
-            _cia2.PortAOutputChanged = value =>
-            {
-                var bank = 3 - (value & 0x03);
-                _vicBank = bank;
-                _vicPhi1Bank = bank;
-            };
+            _cia2.PortAOutputPublished = PublishVicBankFromCia2;
         }
 
         _vic.VideoMemoryReader = ReadVideoMemory;
         _vic.Phi1MemoryReader = ReadVicPhi1OpenBus;
+        _vic.CompletePhi2Memory = _spriteFetchSlots is null ? null : CompleteVicPhi2;
         // PLAN-VICEPARITY-001 FR-VIC-FETCH AC-09: char-ROM address predicate for
         // the 6569 RAM-to-char-ROM g-fetch latch (VICE is_char_rom,
         // viciisc/vicii-fetch.c:184-188): the $1000-$1FFF window resolves to
@@ -228,24 +298,63 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
     public bool IsCartridgeAttached => _cartridgeImage is not null;
 
+    /// <summary>
+    /// 2026-11-25, FR-HOST-006 and FR-MOS6510-PORT-001 ac-06.
+    /// Initialize both RAM regions before resetting the board's mappings.
+    /// </summary>
     public void Reset()
     {
+        PowerUpMemory();
+        ResetBoard();
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-host-action.
+    /// Restore the power-on RAM patterns before the JAM clock resets the board.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Draw the VSP masks
+    /// on every power request. Refill main and color RAM at a new source clock.
+    /// </summary>
+    internal void PowerUpMemory(ulong sourceClock = 6)
+    {
+        var fill = StartupRandom?.BeginPowerUp(sourceClock) ?? true;
+        PowerUpSuperSnapshotRam();
+        if (!fill)
+            return;
+
         InitializeRam();
         Array.Fill(_colorRam, (byte)0x0E);
+    }
 
+    /// <summary>
+    /// 2026-11-25, FR-HOST-006 and FR-MOS6510-PORT-001 ac-06.
+    /// Reset the board's mutable controls while retaining both RAM regions.
+    /// </summary>
+    internal void WarmReset() => ResetBoard();
+
+    private void ResetBoard()
+    {
         _keyboard.Reset();
         _keyboardKeyPressCounts.Clear();
         _keyboardHostKeys.Clear();
         _keyboardHostKeyCodes.Clear();
         _joystickPort1.Reset();
         _joystickPort2.Reset();
-        _pla.WriteDataDirection(0x2F);
-        _pla.WriteDataPort(0x37);
-        ApplyCassetteMotor();
+        // 2026-11-25, FR-MOS6510-PORT-001 ac-01/ac-06. Both latches and active
+        // pin charge clear at reset. Board pull-ups select the ROM map.
+        _pla.Reset();
+        ProcessorPortCharge?.Reset();
         // audit M6 RESOLUTION: keep the 3/0 boot seed; see the field comment.
         // Changing it to 0/0 breaks CPU lockstep vs native x64sc.
         _vicBank = 3;
         _vicPhi1Bank = 0;
+        _requestedVicBank = _oldVicBank = 0;
+        _vicBankAlarmArmed = false;
+        _vicBankAlarmClock = null;
+        // 2026-11-27, ac-c64-native-memhacks-board-map. Reset selectors and
+        // decoded registers without replacing the installed expansion RAM.
+        _memoryExpansion?.ResetRegisters();
+        if (_memoryExpansion?.Kind == C64MemoryExpansionKind.C64_256K)
+            _vicBank = _vicPhi1Bank = 0;
         if (_attachedCartridgeMappingMode == CartridgeMappingMode.GameSystem)
             _gameSystemCartridgeBank = 0;
         if (_attachedCartridgeMappingMode == CartridgeMappingMode.MagicDesk)
@@ -267,11 +376,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         }
         if (_attachedCartridgeMappingMode == CartridgeMappingMode.EasyFlash)
             _easyFlashCartridgeBank = 0;
-        if (_attachedCartridgeMappingMode == CartridgeMappingMode.SuperSnapshotV5)
-        {
-            _ss5CartridgeBank = 0;
-            _ss5Hidden = false;
-        }
         if (_attachedCartridgeMappingMode == CartridgeMappingMode.RRNet)
         {
             _rrNetCartridgeBank = 0;
@@ -283,6 +387,10 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         RebuildReadPageTable();
     }
 
+    /// <summary>
+    /// Fill main RAM with the x64sc base pattern and the attached stream's bit flips.
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Only power-up invokes this fill.
+    /// </summary>
     private void InitializeRam()
     {
         for (var address = 0; address < _ram.Length; address++)
@@ -295,6 +403,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
             _ram[address] = (byte)value;
         }
+        StartupRandom?.ApplyRamBitFlips(_ram);
     }
 
     public void BeginRomLoad()
@@ -305,6 +414,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     public void EndRomLoad()
     {
         _loadingRoms = false;
+        RefreshKernalFetchRom();
     }
 
     public void LoadBasicRom(ReadOnlySpan<byte> data)
@@ -321,7 +431,41 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             throw new ArgumentException("Invalid KERNAL ROM size.", nameof(data));
 
         data.CopyTo(_kernalRom);
+        RefreshKernalFetchRom();
     }
+
+    /// <summary>
+    /// Install the machine's ROM patches in its separate KERNAL instruction view.
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// </summary>
+    internal void ConnectKernalFetchPatches(Action<byte[]> patch)
+    {
+        _patchKernalFetchRom = patch;
+        RefreshKernalFetchRom();
+    }
+
+    /// <summary>
+    /// Rebuild the shadow from the newly loaded original KERNAL before checking signatures.
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// </summary>
+    private void RefreshKernalFetchRom()
+    {
+        if (_patchKernalFetchRom is not { } patch)
+            return;
+        var fetchRom = _kernalFetchRom ??= new byte[_kernalRom.Length];
+        _kernalRom.CopyTo(fetchRom, 0);
+        patch(fetchRom);
+    }
+
+    /// <summary>
+    /// Read the mapped instruction bank. VICE selects the trap ROM by the
+    /// instruction start, while mapped data reads keep using the original KERNAL.
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// </summary>
+    internal byte ReadInstruction(ushort instructionAddress, ushort address) =>
+        _kernalFetchRom is { } rom && address >= KernalStart && AllowsRomTrap(instructionAddress)
+            ? LatchCpuBusValue(rom[address - KernalStart])
+            : Read(address);
 
     public void LoadCharacterRom(ReadOnlySpan<byte> data)
     {
@@ -331,16 +475,30 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         data.CopyTo(_charRom);
     }
 
+    /// <summary>2026-11-28, TR-LOCKSTEP-VSF-001 ac-c64-native-board-rom. Save the live ROM arrays for an in-process rollback.</summary>
+    internal NativeBoardRomImages CaptureNativeRomImages() =>
+        new(ImmutableArray.CreateRange(_kernalRom), ImmutableArray.CreateRange(_basicRom), ImmutableArray.CreateRange(_charRom));
+
+    /// <summary>2026-11-28, TR-LOCKSTEP-VSF-001 ac-c64-native-board-rom. Replace the visible ROMs and rebuild the board's trap view.</summary>
+    internal void RestoreNativeRomImages(NativeBoardRomImages? images)
+    {
+        if (images is null)
+            return;
+        LoadKernalRom(images.Kernal.AsSpan());
+        LoadBasicRom(images.Basic.AsSpan());
+        LoadCharacterRom(images.Character.AsSpan());
+    }
+
     public byte Read(ushort address)
     {
         // PERF-MEM-001: precomputed page table eliminates 5 if-branches + PLA property
         // reads from the hot path. Table is rebuilt on PLA state change or cart attach/eject.
         return _readPageTable[address >> 12] switch
         {
-            PageKind.Ram => LatchCpuBusValue(_ram[address]),
+            PageKind.Ram => LatchCpuBusValue(ReadCpuRam(address)),
             PageKind.Pla0 => address <= 0x0001
-                ? LatchCpuBusValue(address == 0x0001 ? ReadVisibleProcessorPort() : _pla.Read(address))
-                : LatchCpuBusValue(_ram[address]),
+                ? LatchCpuBusValue(address == 0x0001 ? ReadVisibleProcessorPort(discharge: true) : _pla.Read(address))
+                : LatchCpuBusValue(ReadCpuRam(address)),
             PageKind.BasicRom => LatchCpuBusValue(_basicRom[address - BasicStart]),
             PageKind.KernalRom => LatchCpuBusValue(_kernalRom[address - KernalStart]),
             PageKind.Io => LatchCpuBusValue(ReadIo(address, peek: false)),
@@ -356,6 +514,8 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     {
         if (TryReadCartridge(address, out var cartridgeValue))
             return LatchCpuBusValue(cartridgeValue);
+        if (IsSuperSnapshotUltimaxHole(address))
+            return LatchCpuBusValue(_vic.LastReadPhi1);
 
         if (address is >= BasicStart and < 0xC000 && _pla.BasicRomVisible)
             return LatchCpuBusValue(_basicRom[address - BasicStart]);
@@ -372,13 +532,17 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
                 return LatchCpuBusValue(_charRom[address - CharStart]);
         }
 
-        return LatchCpuBusValue(_ram[address]);
+        return LatchCpuBusValue(ReadCpuRam(address));
     }
 
     // PERF-MEM-001: Rebuild the 16-entry page table from current PLA + cart state.
     // Called on constructor, PLA writes ($0000/$0001), and cart attach/eject.
     // Cost is tiny (~20 array writes) and happens rarely (only when banking changes).
-    private void RebuildReadPageTable()
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Refresh the stock fetch
+    /// window on the same board changes that resynchronize the memory mapping.
+    /// </summary>
+    private void RebuildReadPageTable(bool refreshPackedFetch = true)
     {
         // Default all pages to RAM.
         for (int i = 0; i < 16; i++)
@@ -400,6 +564,11 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             _readPageTable[0xB] = PageKind.CartOrRam;
             _readPageTable[0xE] = PageKind.CartOrRam;
             _readPageTable[0xF] = PageKind.CartOrRam;
+            if (IsSuperSnapshotUltimax)
+            {
+                Array.Fill(_readPageTable, PageKind.CartOrRam, 1, 7);
+                _readPageTable[0xC] = PageKind.CartOrRam;
+            }
         }
         else
         {
@@ -423,6 +592,8 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         else if (IsCpuCharRomVisible)
             _readPageTable[0xD] = PageKind.CharRom;
         // else: already set to Ram
+        if (refreshPackedFetch && _packedFetchWindow is not null && _cpuPcReader is { } readPc)
+            _packedFetchWindow = TranslatePackedFetchWindow(readPc());
     }
 
     public byte Peek(ushort address)
@@ -431,10 +602,12 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             return _pla.Peek(address);
 
         if (address == 0x0001)
-            return ReadVisibleProcessorPort();
+            return ReadVisibleProcessorPort(discharge: false);
 
         if (TryReadCartridge(address, out var cartridgeValue))
             return cartridgeValue;
+        if (IsSuperSnapshotUltimaxHole(address))
+            return _vic.LastReadPhi1;
 
         if (address is >= BasicStart and < 0xC000 && _pla.BasicRomVisible)
             return _basicRom[address - BasicStart];
@@ -451,9 +624,19 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
                 return _charRom[address - CharStart];
         }
 
-        return _ram[address];
+        return ReadCpuRam(address);
     }
 
+    /// <summary>
+    /// Writes a CPU byte to the current memory map.
+    /// </summary>
+    /// <param name="address">CPU address.</param>
+    /// <param name="value">CPU data byte.</param>
+    /// <remarks>
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-01/ac-07. Pinned VICE c64memsc.c
+    /// zero_store puts the preceding VIC-II PHI1 byte in RAM under
+    /// $0000/$0001 and the CPU data byte in the addressed port latch.
+    /// </remarks>
     public void Write(ushort address, byte value)
     {
         _lastCpuBusValue = value;
@@ -481,12 +664,23 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
         if (address <= 0x0001)
         {
-            _ram[address] = value;
+            StoreCpuRam(address, _vic.LastReadPhi1);
+            var oldMotorPin = CassetteMotorPinDrivenHigh;
+            var portChanged = (address == 0 ? _pla.DataDirection : _pla.DataRegister) != value;
+            ProcessorPortCharge?.OnWrite(address, value, _pla.DataDirection, _pla.DataRegister);
             _pla.Write(address, value);
-            ApplyCassetteMotor();
-            RebuildReadPageTable(); // PERF-MEM-001: PLA banking bits may have changed
+            ApplyCassetteMotorEdge(oldMotorPin);
+            // 2026-11-28, ac-native-tape-record-write-pin. Pinned c64pla.c
+            // publishes only changes to the effective write pin, including DDR.
+            if (_datasette is { } tape && _cassetteSourceClock is { } sourceClock)
+                tape.PublishWritePin(((~_pla.DataDirection | _pla.DataRegister) & 8) != 0, sourceClock());
+            // VICE zero_store calls mem_pla_config_changed only when the written latch changes.
+            RebuildReadPageTable(refreshPackedFetch: portChanged);
             return;
         }
+
+        if (TryStoreSuperSnapshotMemory(address, value))
+            return;
 
         if (address is >= IoStart and <= IoEnd && IsIoVisible)
         {
@@ -499,8 +693,37 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         // Config 4 (CHAREN, !HIRAM, !LORAM; $01=$24/$34) leaves $D000-$DFFF
         // as ram_store (mem_ram[addr]=value). Do not divert $D800 to color RAM
         // when I/O is banked out.
-        _ram[address] = value;
+        StoreCpuRam(address, value);
     }
+
+    /// <summary>
+    /// 2026-11-26, FR-REU1764-ADDRESS-001 ac-host-map. Follow the active PLA
+    /// decode for DMA reads, except that the 6510's two port addresses read RAM.
+    /// </summary>
+    /// <param name="address">Host DMA address.</param>
+    /// <returns>The mapped DMA byte.</returns>
+    internal byte ReadDma(ushort address) => address <= 1 ? ReadCpuRam(address) : Read(address);
+
+    /// <summary>
+    /// 2026-11-26, FR-REU1764-ADDRESS-001 ac-host-map. Store through the board's
+    /// DMA view without driving the processor port or invoking CPU write modifiers.
+    /// </summary>
+    /// <param name="address">Host DMA address.</param>
+    /// <param name="value">Byte driven by the DMA master.</param>
+    internal void WriteDma(ushort address, byte value)
+    {
+        if (address <= 1)
+            StoreCpuRam(address, value);
+        else
+            Write(address, value);
+    }
+
+    /// <summary>2026-11-26, TR-REU1764-C64-001 ac-composition. Route visible IO2 through the expansion selected by the board.</summary>
+    /// <param name="device">The board's optional IO2 device.</param>
+    internal void ConnectCartridgeIo2(IAddressSpace device) => _cartridgeIo2 = device;
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-reu-rollback. Retrieve the REC slot and its board-owned checkpoint state.</summary>
+    internal C64Reu1764Port? Reu1764Port => _cartridgeIo2 as C64Reu1764Port;
 
     public bool HandlesAddress(ushort address) => true;
 
@@ -558,8 +781,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         _arCartridgeBank = 0;
         _arHidden = false;
         _easyFlashCartridgeBank = 0;
-        _ss5CartridgeBank = 0;
-        _ss5Hidden = false;
+        ConfigureSuperSnapshotOnAttach(resolvedMappingMode == CartridgeMappingMode.SuperSnapshotV5);
         _rrNetCartridgeBank = 0;
         _rrNetHidden = false;
         RebuildReadPageTable();
@@ -578,8 +800,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         _arCartridgeBank = 0;
         _arHidden = false;
         _easyFlashCartridgeBank = 0;
-        _ss5CartridgeBank = 0;
-        _ss5Hidden = false;
+        ConfigureSuperSnapshotOnAttach(attached: false);
         _rrNetCartridgeBank = 0;
         _rrNetHidden = false;
         RebuildReadPageTable();
@@ -601,6 +822,23 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     {
         _cartPortPinSource = endpoint;
         RebuildReadPageTable(); // PERF-MEM-001: GAME/EXROM pin state may affect cart mapping
+    }
+
+    /// <summary>
+    /// Tell the CPU whether its current address can contain a VICE ROM trap opcode.
+    /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-trap-admission.
+    /// c64memsc.c admits HIRAM configurations in the KERNAL window except Ultimax.
+    /// </summary>
+    /// <param name="address">Address of the fetched opcode.</param>
+    /// <returns>Whether to dispatch to the ROM trap handler.</returns>
+    internal bool AllowsRomTrap(ushort address)
+    {
+        if (address < KernalStart || !_pla.Hiram)
+            return false;
+
+        return _cartPortPinSource is { } pins
+            ? pins.ReadLine(CartPortInterSystemBus.Game) || !pins.ReadLine(CartPortInterSystemBus.ExRom)
+            : _attachedCartridgeMappingMode != CartridgeMappingMode.Ultimax && !IsSuperSnapshotUltimax;
     }
 
     private CartridgeMappingMode? ResolveActiveMappingMode()
@@ -749,11 +987,13 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     /// Bind the C2N datasette after construction. The memory map is built
     /// before the datasette exists. VICE c64pla.c reads the sense line and
     /// drives the motor from this port.
+    /// 2026-11-27, ac-c64-native-empty-datasette-motor-stop. Stamp motor writes with the CPU bus clock.
     /// </summary>
-    internal void ConnectDatasette(Datasette? datasette)
+    internal void ConnectDatasette(Datasette? datasette, Func<ulong> sourceClock, Func<bool> readAlarmPending)
     {
         _datasette = datasette;
-        ApplyCassetteMotor();
+        _cassetteSourceClock = sourceClock;
+        _cassetteReadAlarmPending = readAlarmPending;
     }
 
     /// <summary>The C2N bound to this map. Null when the tape port is disconnected.</summary>
@@ -864,7 +1104,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         // value, and the joystick latch records EVENT_JOYSTICK_VALUE.
         var latched = joystick.State;
         var direction = (byte)((byte)latched & 0x0F);
-        var fire = (latched & C64JoystickPort.JoystickButtons.Fire) != 0;
+        var fire = (latched & C64JoystickPort.JoystickButtons.Fire) != C64JoystickPort.JoystickButtons.None;
         _joystickRecorder?.Invoke(port, direction, fire);
     }
 
@@ -1114,8 +1354,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         int ActionReplayBank,
         bool ActionReplayHidden,
         int EasyFlashBank,
-        int SuperSnapshotBank,
-        bool SuperSnapshotHidden,
+        SuperSnapshotState SuperSnapshot,
         int RrNetBank,
         bool RrNetHidden);
 
@@ -1137,8 +1376,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
                 _arCartridgeBank,
                 _arHidden,
                 _easyFlashCartridgeBank,
-                _ss5CartridgeBank,
-                _ss5Hidden,
+                CaptureSuperSnapshot(),
                 _rrNetCartridgeBank,
                 _rrNetHidden);
         }
@@ -1158,8 +1396,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             _arCartridgeBank = state.ActionReplayBank;
             _arHidden = state.ActionReplayHidden;
             _easyFlashCartridgeBank = state.EasyFlashBank;
-            _ss5CartridgeBank = state.SuperSnapshotBank;
-            _ss5Hidden = state.SuperSnapshotHidden;
+            RestoreSuperSnapshot(state.SuperSnapshot);
             _rrNetCartridgeBank = state.RrNetBank;
             _rrNetHidden = state.RrNetHidden;
             RebuildReadPageTable();
@@ -1196,24 +1433,46 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     /// FR-SNP-003. Copies both control ports. A button held before the
     /// first recorded key is not in the event list. VICE snapshots
     /// joystick_value for each port.
+    /// 2026-11-27, ac-c64-native-joyport-selectors. Capture selections with the inputs under the same lock.
     /// </summary>
-    internal void CaptureJoysticks(out byte port1, out byte port2)
+    internal C64DigitalPortSelection CaptureJoysticks(out byte port1, out byte port2)
     {
         lock (_inputSync)
         {
             port1 = (byte)_joystickPort1.State;
             port2 = (byte)_joystickPort2.State;
+            return new(_joystickPort1.IsConnected, _joystickPort2.IsConnected);
         }
     }
 
-    /// <summary>Writes captured control-port buttons back onto this machine.</summary>
-    internal void RestoreJoysticks(byte port1, byte port2)
+    /// <summary>Writes captured control-port buttons back onto this machine.
+    /// 2026-11-27, ac-c64-native-joyport-selectors. Apply both connections independently, when supplied.
+    /// </summary>
+    internal void RestoreJoysticks(byte port1, byte port2, C64DigitalPortSelection? selection = null)
     {
         lock (_inputSync)
         {
-            _joystickPort1.State = (C64JoystickPort.JoystickButtons)port1;
-            _joystickPort2.State = (C64JoystickPort.JoystickButtons)port2;
+            RestoreJoystick(_joystickPort1, port1, selection?.Port1Connected);
+            RestoreJoystick(_joystickPort2, port2, selection?.Port2Connected);
         }
+    }
+
+    /// <summary>
+    /// 2026-11-28, TR-LOCKSTEP-VSF-001/ac-native-c64-managed-restore-order.
+    /// Apply the saved digital state and optional device selection for one native reader stage.
+    /// </summary>
+    internal void RestoreNativeJoystick(bool firstPort, byte buttons, bool? connected)
+    {
+        lock (_inputSync)
+            RestoreJoystick(firstPort ? _joystickPort1 : _joystickPort2, buttons, connected);
+    }
+
+    /// <summary>2026-11-28, ac-native-c64-managed-restore-order. Restore a digital port while holding the input lock.</summary>
+    private static void RestoreJoystick(C64JoystickPort port, byte buttons, bool? connected)
+    {
+        port.State = (C64JoystickPort.JoystickButtons)buttons;
+        if (connected.HasValue)
+            port.IsConnected = connected.Value;
     }
 
     /// <summary>
@@ -1269,84 +1528,102 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             _keyboardKeyPressCounts.Clear();
             _keyboardHostKeys.Clear();
             _keyboardHostKeyCodes.Clear();
+            RestoreKeyboardOwners(hostKeys, pressCounts, hostKeyCodes);
+            RestoreKeyboardMatrixOwnership(rows);
+            RestoreKeyboardPressCounts(pressCounts);
+        }
+    }
+    /// <summary>2026-12-12, FR-SNP-003: factor original keyboard ownership restoration under the caller's existing input lock.</summary>
+    private void RestoreKeyboardOwners(IReadOnlyList<string>? hostKeys, IReadOnlyList<(byte KeyCode, int Count)>? pressCounts, IReadOnlyList<(string Name, byte[] Codes)>? hostKeyCodes)
+    {
 
-            if (hostKeys is not null && pressCounts is null)
+        if (hostKeys is not null && pressCounts is null)
+        {
+            for (var i = 0; i < hostKeys.Count; i++)
             {
-                for (var i = 0; i < hostKeys.Count; i++)
-                {
-                    var key = hostKeys[i];
-                    if (string.IsNullOrEmpty(key) || !_keyboardMap.TryResolve(key, out var keyCodes))
-                        continue;
-
-                    if (!_keyboardHostKeys.Add(key))
-                        continue;
-
-                    foreach (var keyCode in keyCodes)
-                    {
-                        _keyboardKeyPressCounts.TryGetValue(keyCode, out var count);
-                        _keyboardKeyPressCounts[keyCode] = count + 1;
-                        _keyboard.SetKey(keyCode, true);
-                    }
-                }
-            }
-            else if (hostKeyCodes is not null)
-            {
-                // Codes were captured with the recording map. A later raw
-                // release must not look the name up on the playback map.
-                for (var i = 0; i < hostKeyCodes.Count; i++)
-                {
-                    var entry = hostKeyCodes[i];
-                    if (!string.IsNullOrEmpty(entry.Name))
-                        RememberHostKey(entry.Name, entry.Codes);
-                }
-            }
-            else if (hostKeys is not null)
-            {
-                // The captured matrix and owner counts are the physical state.
-                // VICE restores keyarr, not a name looked up in another map.
-                for (var i = 0; i < hostKeys.Count; i++)
-                {
-                    var key = hostKeys[i];
-                    if (!string.IsNullOrEmpty(key))
-                        _keyboardHostKeys.Add(key);
-                }
-            }
-
-            var rowCount = Math.Min(8, rows.Length);
-            for (var row = 0; row < rowCount; row++)
-            {
-                var value = rows[row];
-                for (var col = 0; col < 8; col++)
-                {
-                    if ((value & (1 << col)) == 0)
-                        continue;
-
-                    var keyCode = (byte)((row << 3) | col);
-                    if (_keyboardKeyPressCounts.ContainsKey(keyCode))
-                        continue;
-
-                    _keyboardKeyPressCounts[keyCode] = 1;
-                }
-            }
-
-            if (pressCounts is null)
-                return;
-
-            for (var i = 0; i < pressCounts.Count; i++)
-            {
-                var entry = pressCounts[i];
-                if (entry.Count <= 0)
+                var key = hostKeys[i];
+                if (string.IsNullOrEmpty(key) || !_keyboardMap.TryResolve(key, out var keyCodes))
                     continue;
 
-                _keyboardKeyPressCounts.TryGetValue(entry.KeyCode, out var count);
-                if (entry.Count <= count)
+                if (!_keyboardHostKeys.Add(key))
                     continue;
 
-                _keyboardKeyPressCounts[entry.KeyCode] = entry.Count;
-                _keyboard.SetKey(entry.KeyCode, true);
+                foreach (var keyCode in keyCodes)
+                {
+                    _keyboardKeyPressCounts.TryGetValue(keyCode, out var count);
+                    _keyboardKeyPressCounts[keyCode] = count + 1;
+                    _keyboard.SetKey(keyCode, true);
+                }
+            }
+        }
+        else if (hostKeyCodes is not null)
+        {
+            // Codes were captured with the recording map. A later raw
+            // release must not look the name up on the playback map.
+            for (var i = 0; i < hostKeyCodes.Count; i++)
+            {
+                var entry = hostKeyCodes[i];
+                if (!string.IsNullOrEmpty(entry.Name))
+                    RememberHostKey(entry.Name, entry.Codes);
+            }
+        }
+        else if (hostKeys is not null)
+        {
+            // The captured matrix and owner counts are the physical state.
+            // VICE restores keyarr, not a name looked up in another map.
+            for (var i = 0; i < hostKeys.Count; i++)
+            {
+                var key = hostKeys[i];
+                if (!string.IsNullOrEmpty(key))
+                    _keyboardHostKeys.Add(key);
             }
         }
     }
+
+    /// <summary>2026-12-12, FR-SNP-003: factor original keyboard ownership restoration under the caller's existing input lock.</summary>
+    private void RestoreKeyboardMatrixOwnership(ReadOnlySpan<byte> rows)
+    {
+
+        var rowCount = Math.Min(8, rows.Length);
+        for (var row = 0; row < rowCount; row++)
+        {
+            var value = rows[row];
+            for (var col = 0; col < 8; col++)
+            {
+                if ((value & (1 << col)) == 0)
+                    continue;
+
+                var keyCode = (byte)((row << 3) | col);
+                if (_keyboardKeyPressCounts.ContainsKey(keyCode))
+                    continue;
+
+                _keyboardKeyPressCounts[keyCode] = 1;
+            }
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003: factor original keyboard ownership restoration under the caller's existing input lock.</summary>
+    private void RestoreKeyboardPressCounts(IReadOnlyList<(byte KeyCode, int Count)>? pressCounts)
+    {
+
+        if (pressCounts is null)
+            return;
+
+        for (var i = 0; i < pressCounts.Count; i++)
+        {
+            var entry = pressCounts[i];
+            if (entry.Count <= 0)
+                continue;
+
+            _keyboardKeyPressCounts.TryGetValue(entry.KeyCode, out var count);
+            if (entry.Count <= count)
+                continue;
+
+            _keyboardKeyPressCounts[entry.KeyCode] = entry.Count;
+            _keyboard.SetKey(entry.KeyCode, true);
+        }
+    }
+
 
     public byte ReadVideoMemory(ushort address)
     {
@@ -1360,38 +1637,62 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         if (vicAddress is >= 0x1000 and < 0x2000 && (_vicBank is 0 or 2))
             return _charRom[vicAddress - 0x1000];
 
-        return _ram[TranslateVicAddress(vicAddress)];
+        return ReadVicRam(TranslateVicAddress(vicAddress), phi1: false);
     }
 
     /// <summary>
-    /// CPU-visible $0001. VICE c64pla.c forces bit 5 to 0 whenever it is an
-    /// input, and clears bit 4 when the datasette sense line is active and
-    /// that bit is an input. tape_sense active matches SenseLine low.
+    /// CPU-visible $0001. VICE c64pla.c forces board-specific inputs low
+    /// and clears bit 4 on an active datasette sense input.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-05/ac-06. Apply the external input mask
+    /// while preserving each actively driven output.
+    /// 2026-11-26, FR-MOS6510-PORT-001 ac-06. A bus data read discharges
+    /// overdue pins, while inspection peeks preserve the saved charge.
+    /// 2026-11-27, ac-c64-native-tape-port-selection. Only the selected cassette can drive SENSE.
     /// </summary>
-    private byte ReadVisibleProcessorPort()
+    private byte ReadVisibleProcessorPort(bool discharge)
     {
-        var value = _pla.Read(0x0001);
         var direction = _pla.DataDirection;
-        if ((direction & 0x20) == 0)
-            value = (byte)(value & 0xDF);
+        var value = (byte)(_pla.Read(0x0001) & (direction | _processorPortInputMask));
 
-        if (_datasette is not null && !_datasette.SenseLine && (direction & 0x10) == 0)
+        if (_datasette is { IsAttached: true, SenseLine: false } && (direction & 0x10) == 0)
             value = (byte)(value & 0xEF);
 
-        return value;
+        return ProcessorPortCharge?.ApplyRead(value, direction, discharge) ?? value;
+    }
+
+    private bool CassetteMotorPinDrivenHigh => (_pla.DataDirection & _pla.DataRegister & 0x20) != 0;
+
+    /// <summary>
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-03/ac-06. Before resetting devices, capture
+    /// the level the motor will have when reset releases the processor port.
+    /// A falling effective pin starts it. An already released pin leaves its
+    /// existing level in place. 2026-11-27, ac-c64-native-tape-port-selection. Respect the device selector.
+    /// </summary>
+    internal bool CaptureCassetteMotorAfterCpuReset()
+        => _datasette is { IsAttached: true } && (_datasette.MotorEnabled || CassetteMotorPinDrivenHigh);
+
+    /// <summary>
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-03/ac-06. Apply the captured motor level
+    /// at the board reset boundary before the CPU fetches its vector.
+    /// 2026-11-27, ac-c64-native-tape-port-selection. Only the connected cassette receives it.
+    /// </summary>
+    internal void ApplyCassetteMotorAfterCpuReset(bool enabled)
+    {
+        if (_datasette is { IsAttached: true })
+            _datasette.MotorEnabled = enabled;
     }
 
     /// <summary>
-    /// VICE c64pla.c: the motor is on when ((dir &amp; data) &amp; 0x20) is 0.
-    /// Reset DDR $2F and data $37 leave bit 5 driven high, so the motor stays off.
+    /// 2026-11-25, FR-MOS6510-PORT-001 ac-03. A guest write updates the motor only
+    /// when the DDR-masked bit 5 changes, as in VICE's c64pla_config_changed.
+    /// 2026-11-27, ac-c64-native-tape-port-selection. VICE sends the edge to the selected device only.
+    /// 2026-11-27, ac-c64-native-empty-datasette-motor-stop. Send the input edge independently of the running flag.
     /// </summary>
-    private void ApplyCassetteMotor()
+    private void ApplyCassetteMotorEdge(bool oldPin)
     {
-        if (_datasette is null)
-            return;
-
-        var masked = (_pla.DataDirection & _pla.DataRegister) & 0x20;
-        _datasette.MotorEnabled = masked == 0;
+        var newPin = CassetteMotorPinDrivenHigh;
+        if (_datasette is { IsAttached: true } && oldPin != newPin)
+            _datasette.ApplyMotorSignal(!newPin, _cassetteSourceClock!(), _cassetteReadAlarmPending!());
     }
 
     private static byte ClampPot(int value)
@@ -1462,20 +1763,28 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     private bool IsOcean8KConfig()
         => _cartridgeImage is not null && _cartridgeImage.Length == CartridgeBankSize * 64;
 
-    private bool IsIoVisible => _pla.Charen && (_pla.Loram || _pla.Hiram);
+    private bool IsIoVisible => IsSuperSnapshotUltimax || (_pla.Charen && (_pla.Loram || _pla.Hiram));
 
     private bool IsCpuCharRomVisible => !_pla.Charen && (_pla.Loram || _pla.Hiram);
 
+    /// <summary>
+    /// 2026-11-27, FR-CIA-004 ac-cia1-joystick-grounds-opposite-matrix-port.
+    /// Apply joystick 1 pins on the driven column side, and joystick 2 on the read row side.
+    /// </summary>
     private byte ReadCia1PortA()
     {
         lock (_inputSync)
-            return (byte)(_keyboard.ReadRowState() & _joystickPort2.ReadPortState());
+            return (byte)(_keyboard.ReadRowState(_joystickPort1.ReadPortState()) & _joystickPort2.ReadPortState());
     }
 
+    /// <summary>
+    /// 2026-11-27, FR-CIA-004 ac-cia1-joystick-grounds-opposite-matrix-port.
+    /// Apply joystick 2 pins on the driven row side, and joystick 1 on the read column side.
+    /// </summary>
     private byte ReadCia1PortB()
     {
         lock (_inputSync)
-            return (byte)(_keyboard.ReadColumnState() & _joystickPort1.ReadPortState());
+            return (byte)(_keyboard.ReadColumnState(_joystickPort2.ReadPortState()) & _joystickPort1.ReadPortState());
     }
 
     private byte ReadCia2PortA()
@@ -1485,6 +1794,16 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
     private byte ReadIo(ushort address, bool peek)
     {
+        // 2026-11-27, ac-c64-native-memhacks-board-map. The active memory
+        // expansion owns its real I/O range, and +60K/+256K remove VIC mirrors.
+        if (_memoryExpansion is { } expansion)
+        {
+            if (expansion.Decodes(address))
+                return expansion.ReadRegister(address, peek);
+            if (expansion.BlocksVicMirror(address))
+                return _vic.LastReadPhi1;
+        }
+
         if (_potOverride && address is 0xD419 or 0xD41A)
             return address == 0xD419 ? _potX : _potY;
 
@@ -1506,92 +1825,62 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         if (address < 0xDE00)
             return _cia2 is null ? _vic.LastReadPhi1 : peek ? _cia2.Peek(address) : _cia2.Read(address);
 
+        if (_cartridgeIo2 is { } io2 && io2.HandlesAddress(address))
+            return peek ? io2.Peek(address) : io2.Read(address);
+
+        if (HasBoardSuperSnapshot && address <= CartridgeIo1End)
+            return ReadSuperSnapshotIo(address, peek);
+
         return _ram[address];
     }
 
     private byte ReadVicPhi1OpenBus(byte cycle)
     {
-        return _vic.CyclesPerLine switch
+        if (_spriteFetchSlots is null)
+            return ReadVicGfxDataOrIdle(cycle);
+
+        var slot = _spriteFetchSlots[cycle];
+        return slot switch
         {
-            Mos6569.PalCyclesPerLine => ReadVicPhi1Pal(cycle),
-            Mos6569.NtscOldCyclesPerLine => ReadVicPhi1NtscOld(cycle),
-            Mos6569.NtscCyclesPerLine => ReadVicPhi1Ntsc(cycle),
-            _ => ReadVicGfxDataOrIdle(cycle)
+            > 0 => ReadVicSpritePointer((byte)(slot - 1)),
+            < 0 => ReadVicSpriteData1((byte)(-slot - 1)),
+            _ when cycle is >= 10 and <= 13 => ReadVicRefreshCounter(),
+            _ when cycle == 14 => ReadVicRefreshAndFirstMatrix(),
+            _ when cycle >= 55 || cycle == 9 => ReadVicIdleGap(),
+            _ => ReadVicGfxDataOrIdle((byte)(cycle - 15))
         };
     }
 
-    private byte ReadVicPhi1Pal(byte cycle) => cycle switch
+    /// <summary>
+    /// 2026-11-25, FR-VIC-010 ac-01/ac-02. Builds the paired fetch slots.
+    /// Positive entries encode pointer slots and negative entries encode
+    /// S1 slots, both with a one-based sprite index. Zero is a non-sprite
+    /// slot. Sprite 3's second slot wraps on the 65-cycle model.
+    /// </summary>
+    private static sbyte[] CreateSpriteFetchSlots(int cyclesPerLine, ReadOnlySpan<byte> pointerCycles)
     {
-        0 => ReadVicSpritePointer(3),
-        1 => ReadVicSpriteData1(3),
-        2 => ReadVicSpritePointer(4),
-        3 => ReadVicSpriteData1(4),
-        4 => ReadVicSpritePointer(5),
-        5 => ReadVicSpriteData1(5),
-        6 => ReadVicSpritePointer(6),
-        7 => ReadVicSpriteData1(6),
-        8 => ReadVicSpritePointer(7),
-        9 => ReadVicSpriteData1(7),
-        >= 10 and <= 13 => ReadVicRefreshCounter(),
-        14 => ReadVicRefreshAndFirstMatrix(),
-        55 or 56 => ReadVicIdleGap(),
-        57 => ReadVicSpritePointer(0),
-        58 => ReadVicSpriteData1(0),
-        59 => ReadVicSpritePointer(1),
-        60 => ReadVicSpriteData1(1),
-        61 => ReadVicSpritePointer(2),
-        62 => ReadVicSpriteData1(2),
-        _ => ReadVicGfxDataOrIdle((byte)(cycle - 15))
-    };
+        var slots = new sbyte[cyclesPerLine];
+        for (var sprite = 0; sprite < pointerCycles.Length; sprite++)
+        {
+            var pointerCycle = pointerCycles[sprite];
+            slots[pointerCycle] = (sbyte)(sprite + 1);
+            slots[(pointerCycle + 1) % cyclesPerLine] = (sbyte)(-sprite - 1);
+        }
+        return slots;
+    }
 
-    private byte ReadVicPhi1NtscOld(byte cycle) => cycle switch
+    /// <summary>
+    /// 2026-11-25, FR-VIC-010 ac-02/ac-07. Finish the departing sprite
+    /// cycle while its DMA state, prefetch counter and PHI2 data are live.
+    /// </summary>
+    private void CompleteVicPhi2(byte cycle)
     {
-        0 => ReadVicSpritePointer(3),
-        1 => ReadVicSpriteData1(3),
-        2 => ReadVicSpritePointer(4),
-        3 => ReadVicSpriteData1(4),
-        4 => ReadVicSpritePointer(5),
-        5 => ReadVicSpriteData1(5),
-        6 => ReadVicSpritePointer(6),
-        7 => ReadVicSpriteData1(6),
-        8 => ReadVicSpritePointer(7),
-        9 => ReadVicSpriteData1(7),
-        >= 10 and <= 13 => ReadVicRefreshCounter(),
-        14 => ReadVicRefreshAndFirstMatrix(),
-        55 or 56 or 57 => ReadVicIdleGap(),
-        58 => ReadVicSpritePointer(0),
-        59 => ReadVicSpriteData1(0),
-        60 => ReadVicSpritePointer(1),
-        61 => ReadVicSpriteData1(1),
-        62 => ReadVicSpritePointer(2),
-        63 => ReadVicSpriteData1(2),
-        _ => ReadVicGfxDataOrIdle((byte)(cycle - 15))
-    };
-
-    private byte ReadVicPhi1Ntsc(byte cycle) => cycle switch
-    {
-        0 => ReadVicSpriteData1(3),
-        1 => ReadVicSpritePointer(4),
-        2 => ReadVicSpriteData1(4),
-        3 => ReadVicSpritePointer(5),
-        4 => ReadVicSpriteData1(5),
-        5 => ReadVicSpritePointer(6),
-        6 => ReadVicSpriteData1(6),
-        7 => ReadVicSpritePointer(7),
-        8 => ReadVicSpriteData1(7),
-        9 => ReadVicIdleGap(),
-        >= 10 and <= 13 => ReadVicRefreshCounter(),
-        14 => ReadVicRefreshAndFirstMatrix(),
-        55 or 56 or 57 => ReadVicIdleGap(),
-        58 => ReadVicSpritePointer(0),
-        59 => ReadVicSpriteData1(0),
-        60 => ReadVicSpritePointer(1),
-        61 => ReadVicSpriteData1(1),
-        62 => ReadVicSpritePointer(2),
-        63 => ReadVicSpriteData1(2),
-        64 => ReadVicSpritePointer(3),
-        _ => ReadVicGfxDataOrIdle((byte)(cycle - 15))
-    };
+        var slot = _spriteFetchSlots![cycle];
+        if (slot > 0)
+            FetchSpriteDataPhi2((byte)(slot - 1), sAccessIndex: 0);
+        else if (slot < 0)
+            FetchSpriteDataPhi2((byte)(-slot - 1), sAccessIndex: 2);
+    }
 
     private byte ReadVicSpritePointer(byte sprite)
     {
@@ -1602,7 +1891,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         // Phi2 of the same cycle performs the first s-access (SprDma0,
         // vicii-chip-model.c cycle table; vicii-fetch.c:110-131).
         _vic.LatchSpritePointer(sprite, pointer);
-        FetchSpriteDataPhi2(sprite, sAccessIndex: 0);
         return pointer;
     }
 
@@ -1629,7 +1917,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             _vic.MergeSpriteData(sprite, sAccessIndex: 1, data);
         }
 
-        FetchSpriteDataPhi2(sprite, sAccessIndex: 2);
         return data;
     }
 
@@ -1640,9 +1927,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     // DMA active the real fetch replaces it only when the BA prefetch counter
     // has settled (!prefetch_cycles, :115/:138) while mc always advances; the
     // merge into the 24-bit data latch happens UNCONDITIONALLY (:129-130,
-    // :152-153). The CPU is halted by the sprite BA window during real
-    // fetches, so performing them within the same dispatch preserves bus
-    // ordering.
+    // :152-153). Complete it after the CPU phase and before advancing VIC-II.
     private void FetchSpriteDataPhi2(byte sprite, int sAccessIndex)
     {
         byte value = _vic.LastBusPhi2;
@@ -1731,7 +2016,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         if (_cpuPcReader is null)
             return _lastCpuBusValue;
 
-        return _ram[_cpuPcReader()];
+        return ReadVicRam(_cpuPcReader(), phi1: false);
     }
 
     private byte LatchCpuBusValue(byte value)
@@ -1751,7 +2036,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         if (normalizedAddress is >= 0x1000 and < 0x2000 && (_vicPhi1Bank is 0 or 2))
             return _charRom[effectiveAddress & 0x0FFF];
 
-        return _ram[effectiveAddress];
+        return ReadVicRam(effectiveAddress, phi1: true);
     }
 
     private ushort TranslateVicPhi1Address(ushort vicAddress)
@@ -1763,6 +2048,83 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
     public int VicBankForDiagnostics => _vicBank;
 
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. Both bank phases and the clocked GLUE state.</summary>
+    internal readonly record struct VicBankState(byte Kind, int RequestedBank, int OldBank, int Phi1Bank, int Phi2Bank,
+        bool Armed, long? AlarmClock);
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. Read the source clock of the CIA2 bus write.</summary>
+    internal void ConnectVicBankClock(Func<ulong> readClock) => _vicBankSourceClock = readClock;
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. Native timing uses the attached board clock.</summary>
+    internal bool HasVicBankClock => _vicBankSourceClock is not null;
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. Capture banks and the exact pending alarm.</summary>
+    internal VicBankState CaptureVicBanks() => new(_vicGlueKind, _requestedVicBank, _oldVicBank, _vicPhi1Bank,
+        _vicBank, _vicBankAlarmArmed, _vicBankAlarmClock);
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. Restore the pre-mutation in-process bank state.</summary>
+    internal void RestoreVicBanks(VicBankState saved)
+    {
+        _vicGlueKind = saved.Kind;
+        _requestedVicBank = saved.RequestedBank;
+        _oldVicBank = saved.OldBank;
+        _vicPhi1Bank = saved.Phi1Bank;
+        _vicBank = saved.Phi2Bank;
+        _vicBankAlarmArmed = saved.Armed;
+        _vicBankAlarmClock = saved.AlarmClock;
+    }
+
+    /// <summary>
+    /// 2026-11-27, ac-c64-native-glue-bank-alarm. CIA2 undump installs the live bank first.
+    /// The stock GLUE reader then replaces its logical bank and re-arms a custom alarm.
+    /// </summary>
+    internal void RestoreNativeVicGlue(byte kind, byte oldBank, bool armed, long savedClock)
+    {
+        _vicGlueKind = kind;
+        _oldVicBank = oldBank;
+        _vicBankAlarmArmed = armed;
+        _vicBankAlarmClock = armed && kind == 1 ? checked(savedClock + 1) : null;
+    }
+
+    /// <summary>2026-11-27, ac-c64-native-glue-bank-alarm. Apply the current logical bank on expiry, then clear the alarm.</summary>
+    internal void DispatchVicBankAlarm(long sourceClock)
+    {
+        if (_vicBankAlarmClock is not long due || sourceClock < due)
+            return;
+        ApplyEffectiveVicBank(_oldVicBank);
+        _vicBankAlarmArmed = false;
+        _vicBankAlarmClock = null;
+    }
+
+    /// <summary>
+    /// 2026-11-27, ac-c64-native-glue-bank-alarm. Follow c64cia2.c and c64gluelogic.c for
+    /// the requested bank, custom PRA glitches, and the DDR decrease delay.
+    /// </summary>
+    private void PublishVicBankFromCia2(byte pins, bool liveChange, Mos6526.PortAUpdate update)
+    {
+        int bank = 3 - (pins & 3);
+        if (update == Mos6526.PortAUpdate.Undump || _vicGlueKind == 0)
+        {
+            _oldVicBank = _requestedVicBank = bank;
+            ApplyEffectiveVicBank(bank);
+            return;
+        }
+        if (!liveChange || bank == _requestedVicBank)
+            return;
+
+        int changed = _oldVicBank ^ bank;
+        bool crossBetweenSingleBits = changed == 3 && bank is 1 or 2;
+        bool delayDdrDecrease = update == Mos6526.PortAUpdate.DirectionChange && bank < _oldVicBank && changed != 3;
+        if (crossBetweenSingleBits || delayDdrDecrease)
+        {
+            _vicBankAlarmArmed = true;
+            _vicBankAlarmClock = checked((long)_vicBankSourceClock!() + 1);
+        }
+        if (!delayDdrDecrease)
+            ApplyEffectiveVicBank(crossBetweenSingleBits ? 3 : bank);
+        _oldVicBank = _requestedVicBank = bank;
+    }
+
     private ushort TranslateVicAddress(ushort vicAddress)
     {
         return (ushort)((_vicBank << 14) | (vicAddress & 0x3FFF));
@@ -1770,28 +2132,18 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
     private void WriteIo(ushort address, byte value)
     {
-        if (TryStoreGameSystemBankRegister(address))
-            return;
+        if (_memoryExpansion is { } expansion)
+        {
+            if (expansion.Decodes(address))
+            {
+                expansion.WriteRegister(address, value);
+                return;
+            }
+            if (expansion.BlocksVicMirror(address))
+                return;
+        }
 
-        if (TryStoreMagicDeskBankRegister(address, value))
-            return;
-
-        if (TryStoreOceanBankRegister(address, value))
-            return;
-
-        if (TryStoreFc3BankRegister(address, value))
-            return;
-
-        if (TryStoreActionReplayBankRegister(address, value))
-            return;
-
-        if (TryStoreEasyFlashBankRegister(address, value))
-            return;
-
-        if (TryStoreSuperSnapshotBankRegister(address, value))
-            return;
-
-        if (TryStoreRRNetBankRegister(address, value))
+        if (TryStoreCartridgeBankRegister(address, value))
             return;
 
         if (address < 0xD400)
@@ -1814,19 +2166,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
 
         if (address < 0xDD00)
         {
-            _cia1.Write(address, value);
-            // PLAN-VICEPARITY-001 audit L5: the VIC light-pen input follows
-            // CIA1 port B bit 4 (c64cia1.c cia1_internal_lightpen_check,
-            // called from the PA and PB store paths :163/:176): after any
-            // port or DDR store, the merged port-B line level (output
-            // register, direction and the keyboard/joystick pulls, which the
-            // CIA port read already combines) drives vicii_set_light_pen;
-            // a low PB4 asserts the pen.
-            if ((address & 0x0F) <= 0x03)
-            {
-                _vic.SetLightPenFromPort((_cia1.Peek(0xDC01) & 0x10) == 0);
-            }
-
+            WriteCia1WithLightPen(address, value);
             return;
         }
 
@@ -1838,7 +2178,37 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             return;
         }
 
+        if (_cartridgeIo2 is { } io2 && io2.HandlesAddress(address))
+        {
+            io2.Write(address, value);
+            return;
+        }
+
         _ram[address] = value;
+    }
+
+    /// <summary>2026-12-12, TR-CYCLE-001: retain the first-decoded cartridge store and its original evaluation order.</summary>
+    private bool TryStoreCartridgeBankRegister(ushort address, byte value) =>
+        TryStoreGameSystemBankRegister(address) || TryStoreMagicDeskBankRegister(address, value) ||
+        TryStoreOceanBankRegister(address, value) || TryStoreFc3BankRegister(address, value) ||
+        TryStoreActionReplayBankRegister(address, value) || TryStoreEasyFlashBankRegister(address, value) ||
+        TryStoreSuperSnapshotBankRegister(address, value) || TryStoreRRNetBankRegister(address, value);
+
+    /// <summary>2026-12-12, TR-CYCLE-001: publish the light-pen input only after the original CIA1 store.</summary>
+    private void WriteCia1WithLightPen(ushort address, byte value)
+    {
+        _cia1.Write(address, value);
+        // PLAN-VICEPARITY-001 audit L5: the VIC light-pen input follows
+        // CIA1 port B bit 4 (c64cia1.c cia1_internal_lightpen_check,
+        // called from the PA and PB store paths :163/:176): after any
+        // port or DDR store, the merged port-B line level (output
+        // register, direction and the keyboard/joystick pulls, which the
+        // CIA port read already combines) drives vicii_set_light_pen;
+        // a low PB4 asserts the pen.
+        if ((address & 0x0F) <= 0x03)
+        {
+            _vic.SetLightPenFromPort((_cia1.Peek(0xDC01) & 0x10) == 0);
+        }
     }
 
     private bool TryAccessGameSystemBankRegister(ushort address, out byte value)
@@ -1989,28 +2359,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     }
 
     /// <summary>
-    /// Super Snapshot V5 (CRT type 4) $DE00 store. Bits 2-4 select bank
-    /// (mod 4); bit 1 hides the cartridge. Source: VICE src/c64/cart/
-    /// supersnapshot.c. Freeze button deferred.
-    /// </summary>
-    private bool TryStoreSuperSnapshotBankRegister(ushort address, byte value)
-    {
-        if (_attachedCartridgeMappingMode != CartridgeMappingMode.SuperSnapshotV5 ||
-            address is < CartridgeIo1Start or > CartridgeIo1End)
-        {
-            return false;
-        }
-
-        var prevHidden = _ss5Hidden;
-        var prevBank = _ss5CartridgeBank;
-        _ss5Hidden = (value & 0x02) != 0;
-        _ss5CartridgeBank = (value >> 2) & 0x03;
-        if (prevHidden != _ss5Hidden || prevBank != _ss5CartridgeBank)
-            RebuildReadPageTable();
-        return true;
-    }
-
-    /// <summary>
     /// RR-Net (CRT type 25) $DE00 store. Bits 0-3 select 16K bank (mod 4),
     /// bit 7 hides. The Ethernet I/O register window at $DE00-$DE0F is
     /// stubbed (writes here still update the bank register but Ethernet
@@ -2116,6 +2464,9 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
     private bool TryReadCartridge(ushort address, out byte value)
     {
         value = 0;
+
+        if (HasBoardSuperSnapshot)
+            return TryReadSuperSnapshot(address, out value);
 
         if (_cartridgeImage is null || ResolveActiveMappingMode() is not { } mappingMode)
             return false;
@@ -2235,7 +2586,7 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         };
 
         if (!valid)
-            throw new ArgumentException("Raw C64 cartridge images must be 8K or 16K and match the selected mapping mode.");
+            throw new ArgumentException("Raw C64 cartridge images must be 8K or 16K and match the selected mapping mode.", paramName: null);
     }
 
     private bool TryGetCartridgeOffset(
@@ -2254,89 +2605,15 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             if (mappingMode == CartridgeMappingMode.Ultimax && imageLength == CartridgeBankSize)
                 return false;
 
-            offset = mappingMode switch
-            {
-                CartridgeMappingMode.GameSystem
-                    => (_gameSystemCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
-                CartridgeMappingMode.MagicDesk
-                    => (_magicDeskCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
-                CartridgeMappingMode.Ocean
-                    => (_oceanCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
-                // FC-III: 16K banks (ROML+ROMH); ROML lives at offset (bank * 16K).
-                CartridgeMappingMode.FinalCartridgeIII
-                    => (_fc3CartridgeBank * CartridgeBankSize * 2) + address - CartridgeRomLowStart,
-                // Action Replay: 8K ROML banks.
-                CartridgeMappingMode.ActionReplay
-                    => (_arCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
-                // EasyFlash: 8K ROML banks.
-                CartridgeMappingMode.EasyFlash
-                    => (_easyFlashCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
-                // Super Snapshot V5: 16K banks (ROML+ROMH); ROML at (bank * 16K).
-                CartridgeMappingMode.SuperSnapshotV5
-                    => (_ss5CartridgeBank * CartridgeBankSize * 2) + address - CartridgeRomLowStart,
-                // RR-Net: 16K banks (ROML+ROMH); ROML at (bank * 16K).
-                CartridgeMappingMode.RRNet
-                    => (_rrNetCartridgeBank * CartridgeBankSize * 2) + address - CartridgeRomLowStart,
-                _ => address - CartridgeRomLowStart,
-            };
+            offset = GetRomLowCartridgeOffset(address, mappingMode);
             return true;
         }
 
-        if (mappingMode == CartridgeMappingMode.Standard16K &&
-            address is >= CartridgeStandardRomHighStart and <= CartridgeStandardRomHighEnd)
+        if (address is >= CartridgeStandardRomHighStart and <= CartridgeStandardRomHighEnd &&
+            mappingMode is CartridgeMappingMode.Standard16K or CartridgeMappingMode.Ocean or
+                CartridgeMappingMode.FinalCartridgeIII or CartridgeMappingMode.RRNet)
         {
-            if (!IsRomHighVisible(mappingMode))
-                return false;
-
-            offset = CartridgeBankSize + address - CartridgeStandardRomHighStart;
-            return true;
-        }
-
-        if (mappingMode == CartridgeMappingMode.Ocean &&
-            address is >= CartridgeStandardRomHighStart and <= CartridgeStandardRomHighEnd)
-        {
-            if (!IsRomHighVisible(mappingMode))
-                return false;
-
-            offset = (_oceanCartridgeBank * CartridgeBankSize) + address - CartridgeStandardRomHighStart;
-            return offset >= 0 && offset < imageLength;
-        }
-
-        if (mappingMode == CartridgeMappingMode.FinalCartridgeIII &&
-            address is >= CartridgeStandardRomHighStart and <= CartridgeStandardRomHighEnd)
-        {
-            if (!IsRomHighVisible(mappingMode))
-                return false;
-
-            // FC-III ROMH offset = (bank * 16K) + 8K + (address - $A000).
-            offset = (_fc3CartridgeBank * CartridgeBankSize * 2)
-                   + CartridgeBankSize
-                   + address - CartridgeStandardRomHighStart;
-            return true;
-        }
-
-        if (mappingMode == CartridgeMappingMode.SuperSnapshotV5 &&
-            address is >= CartridgeStandardRomHighStart and <= CartridgeStandardRomHighEnd)
-        {
-            if (!IsRomHighVisible(mappingMode))
-                return false;
-
-            offset = (_ss5CartridgeBank * CartridgeBankSize * 2)
-                   + CartridgeBankSize
-                   + address - CartridgeStandardRomHighStart;
-            return true;
-        }
-
-        if (mappingMode == CartridgeMappingMode.RRNet &&
-            address is >= CartridgeStandardRomHighStart and <= CartridgeStandardRomHighEnd)
-        {
-            if (!IsRomHighVisible(mappingMode))
-                return false;
-
-            offset = (_rrNetCartridgeBank * CartridgeBankSize * 2)
-                   + CartridgeBankSize
-                   + address - CartridgeStandardRomHighStart;
-            return true;
+            return TryGetStandardRomHighCartridgeOffset(address, mappingMode, imageLength, out offset);
         }
 
         if (mappingMode == CartridgeMappingMode.Ultimax && address is >= CartridgeUltimaxRomHighStart)
@@ -2348,6 +2625,51 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
         }
 
         return false;
+    }
+
+    /// <summary>2026-12-12, TR-CYCLE-001: preserve ROML bank arithmetic without allocating a lookup table.</summary>
+    private int GetRomLowCartridgeOffset(ushort address, CartridgeMappingMode mappingMode) => mappingMode switch
+    {
+        CartridgeMappingMode.GameSystem
+            => (_gameSystemCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
+        CartridgeMappingMode.MagicDesk
+            => (_magicDeskCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
+        CartridgeMappingMode.Ocean
+            => (_oceanCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
+        // FC-III: 16K banks (ROML+ROMH); ROML lives at offset (bank * 16K).
+        CartridgeMappingMode.FinalCartridgeIII
+            => (_fc3CartridgeBank * CartridgeBankSize * 2) + address - CartridgeRomLowStart,
+        // Action Replay: 8K ROML banks.
+        CartridgeMappingMode.ActionReplay
+            => (_arCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
+        // EasyFlash: 8K ROML banks.
+        CartridgeMappingMode.EasyFlash
+            => (_easyFlashCartridgeBank * CartridgeBankSize) + address - CartridgeRomLowStart,
+        // RR-Net: 16K banks (ROML+ROMH); ROML at (bank * 16K).
+        CartridgeMappingMode.RRNet
+            => (_rrNetCartridgeBank * CartridgeBankSize * 2) + address - CartridgeRomLowStart,
+        _ => address - CartridgeRomLowStart,
+    };
+
+    /// <summary>2026-12-12, TR-CYCLE-001: retain ROMH visibility and the Ocean-only image bound check.</summary>
+    private bool TryGetStandardRomHighCartridgeOffset(ushort address, CartridgeMappingMode mappingMode,
+        int imageLength, out int offset)
+    {
+        offset = 0;
+        if (!IsRomHighVisible(mappingMode))
+            return false;
+        offset = mappingMode switch
+        {
+            CartridgeMappingMode.Standard16K => CartridgeBankSize + address - CartridgeStandardRomHighStart,
+            CartridgeMappingMode.Ocean => (_oceanCartridgeBank * CartridgeBankSize) + address - CartridgeStandardRomHighStart,
+            // FC-III ROMH offset = (bank * 16K) + 8K + (address - $A000).
+            CartridgeMappingMode.FinalCartridgeIII => (_fc3CartridgeBank * CartridgeBankSize * 2)
+                + CartridgeBankSize + address - CartridgeStandardRomHighStart,
+            CartridgeMappingMode.RRNet => (_rrNetCartridgeBank * CartridgeBankSize * 2)
+                + CartridgeBankSize + address - CartridgeStandardRomHighStart,
+            _ => offset,
+        };
+        return mappingMode != CartridgeMappingMode.Ocean || (offset >= 0 && offset < imageLength);
     }
 
     private bool IsRomLowVisible(CartridgeMappingMode mappingMode)
@@ -2367,8 +2689,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
                 => _pla.Loram && _pla.Hiram && !_arHidden,
             CartridgeMappingMode.EasyFlash
                 => _pla.Loram && _pla.Hiram,
-            CartridgeMappingMode.SuperSnapshotV5
-                => _pla.Loram && _pla.Hiram && !_ss5Hidden,
             CartridgeMappingMode.RRNet
                 => _pla.Loram && _pla.Hiram && !_rrNetHidden,
             _ => false
@@ -2386,7 +2706,6 @@ internal sealed class C64MemoryMap : IMemory, IKeyboardMatrix, IMachineKeyboardI
             // 512KB (type B) is 8k config, so ROMH stays BASIC.
             CartridgeMappingMode.Ocean => _pla.Hiram && !IsOcean8KConfig(),
             CartridgeMappingMode.FinalCartridgeIII => _pla.Hiram && !_fc3Hidden,
-            CartridgeMappingMode.SuperSnapshotV5 => _pla.Hiram && !_ss5Hidden,
             CartridgeMappingMode.RRNet => _pla.Hiram && !_rrNetHidden,
             _ => false
         };

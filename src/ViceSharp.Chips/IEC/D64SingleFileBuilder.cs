@@ -70,23 +70,7 @@ public static class D64SingleFileBuilder
         }
 
         var dir = image.GetSector(DirectoryTrack, 1);
-        dir[0] = 0;
-        dir[1] = 0xFF;
-        // VICE slot layout: type/track/sector/name/blocks at +2/+3/+4/+5/+30
-        dir[2] = 0x82; // closed PRG
-        dir[3] = (byte)startTrack;
-        dir[4] = (byte)startSector;
-        WritePetsciiName(dir.Slice(5, 16), fileName);
-        dir[30] = (byte)(blocks & 0xFF);
-        dir[31] = (byte)((blocks >> 8) & 0xFF);
-
-        // Account for used sectors on BAM free counts (best-effort).
-        DeductBamFree(bam, startTrack, startSector, blocks);
-        // Directory sectors 0 and 1 used.
-        if (bam[0x04 + ((DirectoryTrack - 1) * 4)] >= 2)
-        {
-            bam[0x04 + ((DirectoryTrack - 1) * 4)] -= 2;
-        }
+        ApplyFromPrgPhase24(ref @bam, ref @blocks, ref @dir, ref @fileName, ref @startSector, ref @startTrack);
 
         return image.ToArray();
     }
@@ -148,4 +132,27 @@ public static class D64SingleFileBuilder
         >= 31 and <= 35 => 17,
         _ => 0,
     };
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered FromPrg operations and their original early-return boundary.</summary>
+    private static void ApplyFromPrgPhase24(ref global::System.Span<byte> @bam, ref int @blocks, ref global::System.Span<byte> @dir, ref string @fileName, ref int @startSector, ref int @startTrack)
+    {
+        dir[0] = 0;
+        dir[1] = 0xFF;
+        // VICE slot layout: type/track/sector/name/blocks at +2/+3/+4/+5/+30
+        dir[2] = 0x82; // closed PRG
+        dir[3] = (byte)startTrack;
+        dir[4] = (byte)startSector;
+        WritePetsciiName(dir.Slice(5, 16), fileName);
+        dir[30] = (byte)(blocks & 0xFF);
+        dir[31] = (byte)((blocks >> 8) & 0xFF);
+
+        // Account for used sectors on BAM free counts (best-effort).
+        DeductBamFree(bam, startTrack, startSector, blocks);
+        // Directory sectors 0 and 1 used.
+        if (bam[0x04 + ((DirectoryTrack - 1) * 4)] >= 2)
+        {
+            bam[0x04 + ((DirectoryTrack - 1) * 4)] -= 2;
+        }
+    }
 }

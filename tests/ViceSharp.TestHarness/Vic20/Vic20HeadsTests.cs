@@ -15,6 +15,7 @@ using Xunit;
 /// <summary>
 /// Heads / session create / picker surfaces for VIC-20.
 /// </summary>
+/// <remarks>2026-12-12: FR-PRF-005. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class Vic20HeadsTests
 {
     [Fact]
@@ -42,12 +43,14 @@ public sealed class Vic20HeadsTests
         Assert.NotNull(session.Machine.Devices.GetByRole(Abstractions.DeviceRole.VideoChip));
     }
 
+    /// <summary>Runs the existing XboxComputerPicker_ListsVic20_Enabled contract operation while retaining its inputs and assertions.</summary>
+    /// <remarks>2026-12-12: FR-PRF-005. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void XboxComputerPicker_ListsVic20_Enabled()
     {
         // Structural: ComputerOption catalog includes xvic enabled after Iteration 2.
         var options = XboxSettingsViewModel.CreateDefaultComputerOptions();
-        var vic = Assert.Single(options, o => o.FamilyId == "xvic");
+        var vic = Assert.Single(options, o => string.Equals(o.FamilyId, "xvic", global::System.StringComparison.Ordinal));
         Assert.True(vic.IsAvailable, "VIC-20 must be selectable when ROMs path is available");
     }
 
@@ -55,6 +58,8 @@ public sealed class Vic20HeadsTests
     /// FR-PRF-005. Avalonia and UWP both consume SettingsServiceHost.ListProfiles.
     /// Acceptance: catalog includes vic20 + vic20ntsc with Machine xvic; resolve accepts aliases.
     /// </summary>
+    /// <returns>The task representing the existing asynchronous operation and its original result.</returns>
+    /// <remarks>2026-12-12: FR-PRF-005. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public async Task SettingsService_ListProfiles_IncludesVic20Variants()
     {
@@ -76,9 +81,9 @@ public sealed class Vic20HeadsTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(RpcStatusCode.Ok, list.Status.Code);
-        Assert.Contains(list.Profiles, p => p.Id == "vic20" && p.Machine == "xvic" && p.IsAvailable);
-        Assert.Contains(list.Profiles, p => p.Id == "vic20ntsc" && p.Machine == "xvic");
-        Assert.Contains(list.Profiles, p => p.Id == "c64" && p.Machine == "x64sc");
+        Assert.Contains(list.Profiles, p => string.Equals(p.Id, "vic20", global::System.StringComparison.Ordinal) && string.Equals(p.Machine, "xvic", global::System.StringComparison.Ordinal) && p.IsAvailable);
+        Assert.Contains(list.Profiles, p => string.Equals(p.Id, "vic20ntsc", global::System.StringComparison.Ordinal) && string.Equals(p.Machine, "xvic", global::System.StringComparison.Ordinal));
+        Assert.Contains(list.Profiles, p => string.Equals(p.Id, "c64", global::System.StringComparison.Ordinal) && string.Equals(p.Machine, "x64sc", global::System.StringComparison.Ordinal));
     }
 
     [Fact]

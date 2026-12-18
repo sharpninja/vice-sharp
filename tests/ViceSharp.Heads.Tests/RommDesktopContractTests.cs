@@ -16,23 +16,16 @@ using Xunit;
 
 namespace ViceSharp.Heads.Tests;
 
-public sealed class DesktopContractApp : Application
-{
-    public override void Initialize() => Styles.Add(new global::Avalonia.Themes.Fluent.FluentTheme());
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<DesktopContractApp>()
-        .UseSkia()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
-}
-
 /// <summary>
 /// FR-ROMM-AVUI-001 AC-AUI-01 (control presence), FR-ROMM-COVER-001 AC-COVER-03/04,
 /// TEST-ROMM-AVUI-001. Mock gate runs the same assertions before
 /// real controls exist. Negative controls deliberately corrupt the observed contract.
 /// These tests do not claim a live RomM/emulator E2E or the entirety of PLAN-ROMM-001.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed partial class RommDesktopContractTests
 {
-    private static bool MockGate => Environment.GetEnvironmentVariable("VICESHARP_ROMM_CONTRACT_MOCKS") == "1";
+    private static bool MockGate => string.Equals(Environment.GetEnvironmentVariable("VICESHARP_ROMM_CONTRACT_MOCKS"), "1", global::System.StringComparison.Ordinal);
     private static readonly string[] RequiredControls =
     ["RomMLibraryRail", "RomMGameGrid", "RomMStatus", "RomMSearch", "RomMServers", "RomMDetailCover", "RomMNewList"];
     private static readonly string[] RequiredActions =
@@ -52,16 +45,17 @@ public sealed partial class RommDesktopContractTests
     {
         foreach (string missing in RequiredControls)
         {
-            Action check = () => AssertLayout(RequiredControls.Where(x => x != missing).ToArray(), RequiredActions);
+            Action check = () => AssertLayout(RequiredControls.Where(x => !string.Equals(x, missing, StringComparison.Ordinal)).ToArray(), RequiredActions);
             check.Should().Throw<Exception>();
         }
         foreach (string missing in RequiredActions)
         {
-            Action check = () => AssertLayout(RequiredControls, RequiredActions.Where(x => x != missing).ToArray());
+            Action check = () => AssertLayout(RequiredControls, RequiredActions.Where(x => !string.Equals(x, missing, StringComparison.Ordinal)).ToArray());
             check.Should().Throw<Exception>();
         }
     }
 
+    /// <remarks>2026-12-12: FR-ROMM-AVUI-001 (existing criteria: ac-01, ac-02, ac-03, ac-04). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [AvaloniaFact]
     public async Task Cover_LastSelectionWins_EvenIfOldLoadIgnoresCancellation()
     {
@@ -69,7 +63,7 @@ public sealed partial class RommDesktopContractTests
         var old = new TaskCompletionSource<Bitmap?>();
         var newest = new TaskCompletionSource<Bitmap?>();
         CancellationToken oldToken = default;
-        Task first = slot.Set(async ct => { oldToken = ct; return await old.Task; });
+        Task first = slot.Set(async ct => { oldToken = ct; return await old.Task.ConfigureAwait(true); });
         Task second = slot.Set(_ => newest.Task);
         Bitmap winner = MakeBitmap(3);
         newest.SetResult(winner);
@@ -79,19 +73,21 @@ public sealed partial class RommDesktopContractTests
         AssertCover(slot.Image.Source, winner, oldToken.IsCancellationRequested);
     }
 
+    /// <remarks>2026-12-12: FR-ROMM-AVUI-001 (existing criteria: ac-01, ac-02, ac-03, ac-04). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [AvaloniaFact]
     public async Task Cover_ClearCancelsPending_AndStaleResultCannotReappear()
     {
         using var slot = CreateSlot();
         var pending = new TaskCompletionSource<Bitmap?>();
         CancellationToken token = default;
-        Task load = slot.Set(async ct => { token = ct; return await pending.Task; });
+        Task load = slot.Set(async ct => { token = ct; return await pending.Task.ConfigureAwait(true); });
         slot.Clear();
         pending.SetResult(MakeBitmap(2));
         await load;
         AssertCover(slot.Image.Source, null, token.IsCancellationRequested);
     }
 
+    /// <remarks>2026-12-12: FR-ROMM-AVUI-001 (existing criteria: ac-01, ac-02, ac-03, ac-04). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [AvaloniaFact]
     public async Task Cover_DetachingVisualCancelsPendingLoad()
     {
@@ -100,7 +96,7 @@ public sealed partial class RommDesktopContractTests
         window.Show();
         var pending = new TaskCompletionSource<Bitmap?>();
         CancellationToken token = default;
-        Task load = slot.Set(async ct => { token = ct; return await pending.Task; });
+        Task load = slot.Set(async ct => { token = ct; return await pending.Task.ConfigureAwait(true); });
         window.Content = null;
         if (MockGate) slot.Clear(); // Script the platform detach event at the mock boundary.
         pending.SetResult(MakeBitmap(2));
@@ -135,6 +131,7 @@ public sealed partial class RommDesktopContractTests
         noClear.Should().Throw<Exception>();
     }
 
+    /// <remarks>2026-12-12: FR-ROMM-AVUI-001 (existing criteria: ac-01, ac-02, ac-03, ac-04). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task Detail_LastSelectionWins_WhenRequestsCompleteOutOfOrder()
     {
@@ -152,9 +149,9 @@ public sealed partial class RommDesktopContractTests
             int generation = 0;
             async Task Show(int id)
             {
-                if (!MockGate) { await vm.ShowDetailAsync(id); return; }
+                if (!MockGate) { await vm.ShowDetailAsync(id).ConfigureAwait(true); return; }
                 int request = ++generation;
-                var detail = await gateway.GetRomAsync(id);
+                var detail = await gateway.GetRomAsync(id).ConfigureAwait(true);
                 if (generation == request) mockSelection = detail.Id;
             }
             Task a = Show(1);
@@ -228,12 +225,13 @@ public sealed partial class RommDesktopContractTests
     {
         public Image Image { get; } = new();
         private CancellationTokenSource? _current;
+        /// <remarks>2026-12-12: FR-ROMM-AVUI-001 (existing criteria: ac-01, ac-02, ac-03, ac-04). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
         public async Task Set(Func<CancellationToken, Task<Bitmap?>> loader)
         {
             Clear();
             var request = _current = new CancellationTokenSource();
             Bitmap? result;
-            try { result = await loader(request.Token); }
+            try { result = await loader(request.Token).ConfigureAwait(true); }
             catch (IOException) { return; }
             if (request != _current) { result?.Dispose(); return; }
             Image.Source = result;

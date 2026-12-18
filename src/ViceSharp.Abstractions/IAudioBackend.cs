@@ -21,6 +21,13 @@ public interface IAudioBackend
     /// </summary>
     bool IsTimingSource => IsAvailable;
 
+    /// <summary>
+    /// Whether playback or a recorder can consume newly generated PCM.
+    /// 2026-12-15, TR-AUDIO-WARP-001/ac-c64-warp-discards-unconsumed-pcm.
+    /// Sinks default to consuming PCM. A tap can decline it while both destinations are inactive.
+    /// </summary>
+    bool ConsumesPcmSamples => true;
+
     /// <summary>Submits a buffer of PCM samples for playback.</summary>
     void SubmitSamples(ReadOnlySpan<float> samples);
 

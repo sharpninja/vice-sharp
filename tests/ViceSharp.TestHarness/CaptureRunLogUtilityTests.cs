@@ -12,6 +12,8 @@ using Xunit;
 /// VICESHARP_CAPTURE_OUT (output .cpulog path). Skips cleanly when unset, so
 /// the suite carries no hidden work.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: TR-LOCKSTEP-VSF-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Environment-driven operator utility that creates a native CPU baseline log at a requested cycle count; idle configuration skips rather than silently generating work. Operator-directed build/test infrastructure. Workspace MEMORY-DECISION-002 (2026-11-24) and the explicit 2026-12-12 follow-up require no product AC for this infrastructure; ordinary verification remains required. Scope: Build/test evidence-generation infrastructure. The no-product-AC policy applies; TR-LOCKSTEP-VSF-001 is consumer context only. This utility is not an acceptance gate and was not executed. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [Collection("NativeVice")]
 public sealed class CaptureRunLogUtilityTests
 {
@@ -27,6 +29,8 @@ public sealed class CaptureRunLogUtilityTests
     /// number of per-cycle entries, saves a v1 cpulog to the requested path
     /// and reports its size; without them it skips.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: TR-LOCKSTEP-VSF-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Environment-driven operator utility that creates a native CPU baseline log at a requested cycle count; idle configuration skips rather than silently generating work. Operator-directed build/test infrastructure. Workspace MEMORY-DECISION-002 (2026-11-24) and the explicit 2026-12-12 follow-up require no product AC for this infrastructure; ordinary verification remains required. Scope: Build/test evidence-generation infrastructure. The no-product-AC policy applies; TR-LOCKSTEP-VSF-001 is consumer context only. This utility is not an acceptance gate and was not executed. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [ViceFact]
     [Trait("Category", "ShimLegacy")]
     public void CaptureBaselineRunLog_FromEnvironment()
@@ -45,8 +49,8 @@ public sealed class CaptureRunLogUtilityTests
         Assert.True(File.Exists(vsf), $"snapshot not found: {vsf}");
 
         var cycles = !string.IsNullOrWhiteSpace(cyclesRaw)
-            ? int.Parse(cyclesRaw)
-            : checked((int)Math.Round(double.Parse(seconds!) * PalClockHz));
+            ? int.Parse(cyclesRaw, global::System.Globalization.CultureInfo.CurrentCulture)
+            : checked((int)Math.Round(double.Parse(seconds!, global::System.Globalization.CultureInfo.CurrentCulture) * PalClockHz));
 
         LockstepValidator.SaveNativeRunLog(vsf!, cycles, outPath!);
 

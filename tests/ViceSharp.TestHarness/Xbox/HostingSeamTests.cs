@@ -14,6 +14,8 @@ using Xunit;
 /// off-console fakes, proving the 10-foot ViewModels are unit-testable without the
 /// real head, the console, or any engine/host/XAML dependency (TR-MVVM-001).
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical requirement context: FR-XBOXUI-001, FR-XSET-001, FR-XVIDEO-002, TEST-XBOXUI-004, TR-MVVM-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the console facade lifecycle sequence, shared normalized input devices, committed-frame pull geometry and Settings get/update gateway using controlled fakes. Current effective canonical context: FR-HOST-001/ac-02, FR-HOST-004/ac-01, FR-HOST-004/ac-02, FR-INPROC-002/ac-01, FR-XVIDEO-002/ac-01, FR-XSET-001/ac-01, TEST-XBOXUI-004. Scope: Fake seam and geometry assertions support the thin host boundary; they do not establish full console navigation, on-console rendering, allocation/replay or transactional Settings acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [Trait("Category", "Xbox")]
 public sealed class HostingSeamTests
 {
@@ -26,6 +28,9 @@ public sealed class HostingSeamTests
     /// non-empty id, and Start/Pause/Resume/ColdReset/WarmReset are each recorded
     /// once, in call order, bound to that session id.
     /// </summary>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical requirement context: FR-XBOXUI-001, FR-XSET-001, FR-XVIDEO-002, TEST-XBOXUI-004, TR-MVVM-001. A criterion-specific association is not explicit in the retained source. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the console facade lifecycle sequence, shared normalized input devices, committed-frame pull geometry and Settings get/update gateway using controlled fakes. Current effective canonical context: FR-HOST-001/ac-02, FR-INPROC-002/ac-01. Scope: Fake seam and geometry assertions support the thin host boundary; they do not establish full console navigation, on-console rendering, allocation/replay or transactional Settings acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task Facade_SessionLifecycle_MintsIdAndRecordsCallsInOrder()
     {
@@ -53,7 +58,7 @@ public sealed class HostingSeamTests
                 $"ColdReset:{sessionId}",
                 $"WarmReset:{sessionId}",
             },
-            fake.Calls);
+            fake.Calls, global::System.StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -65,6 +70,8 @@ public sealed class HostingSeamTests
     /// (non-null, and the same instances the fake head owns), and injection through
     /// them is observed.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the console facade lifecycle sequence, shared normalized input devices, committed-frame pull geometry and Settings get/update gateway using controlled fakes. Current effective canonical context: FR-HOST-004/ac-01, FR-HOST-004/ac-02. Scope: Fake seam and geometry assertions support the thin host boundary; they do not establish full console navigation, on-console rendering, allocation/replay or transactional Settings acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task Facade_ExposesJoystickAndKeyboardInputDevices()
     {
@@ -101,6 +108,7 @@ public sealed class HostingSeamTests
     /// <c>LocalVideoFrameSource.TryCopyFrameInto</c>; a too-small destination
     /// returns <c>false</c>.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the console facade lifecycle sequence, shared normalized input devices, committed-frame pull geometry and Settings get/update gateway using controlled fakes. Current effective canonical context: FR-XVIDEO-002/ac-01. Scope: Fake seam and geometry assertions support the thin host boundary; they do not establish full console navigation, on-console rendering, allocation/replay or transactional Settings acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void VideoFramePull_ReturnsFalseBeforeFrameThenTrueWithConfiguredGeometry()
     {
@@ -142,6 +150,8 @@ public sealed class HostingSeamTests
     /// <see cref="IXboxSettingsGateway"/> succeeds, and the fake gateway records the
     /// exact <see cref="UpdateSettingsRequest"/> that was submitted.
     /// </summary>
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the console facade lifecycle sequence, shared normalized input devices, committed-frame pull geometry and Settings get/update gateway using controlled fakes. Current effective canonical context: FR-XSET-001/ac-01. Scope: Fake seam and geometry assertions support the thin host boundary; they do not establish full console navigation, on-console rendering, allocation/replay or transactional Settings acceptance. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task SettingsGateway_RoundTripsGetThenUpdateAndRecordsRequest()
     {

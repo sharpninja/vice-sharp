@@ -6,12 +6,47 @@ namespace ViceSharp.Core;
 /// <summary>
 /// High performance system bus implementation.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-SYSTEM-CORE-001 ac-01. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public sealed class BasicBus : IBus
 {
     private List<IAddressSpace> _devices = new();
-    private readonly object _lock = new();
+    private readonly System.Threading.Lock _lock = new();
     private C64MemoryMap? _singleC64MemoryMap;
     private IPubSub? _pubSub;
+    private readonly IReadOnlyDictionary<ushort, Func<CpuWriteEffect>>? _cpuWriteModifiers;
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-vector.
+    /// Machine policy for whether mapped ROM reads drive the shared data latch.
+    /// </summary>
+    private readonly bool _romReadsDriveDataLatch;
+    private IAddressSpace? _instructionReaderDevice;
+    private Func<ushort, ushort, byte>? _readInstruction;
+    private (IAddressSpace Device, Func<ushort, bool> CanCapture, Func<ushort, uint> Capture,
+        Action<ushort, bool>? OnJump)? _packedInstructionReader;
+
+    /// <summary>Initialize the shared bus with its default device mapping.</summary>
+    public BasicBus() { }
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-vector.
+    /// Initialize the bus with the machine's mapped ROM data-latch policy.
+    /// </summary>
+    /// <param name="romReadsDriveDataLatch">Whether mapped ROM reads refresh the data latch.</param>
+    internal BasicBus(bool romReadsDriveDataLatch)
+    {
+        _romReadsDriveDataLatch = romReadsDriveDataLatch;
+    }
+
+    /// <summary>
+    /// Configure address-specific modifiers applied after a physical CPU write.
+    /// 2026-11-26, FR-MOS6510-OP-ASL-ABS-001 ac-reu-write-effect and its RMW siblings.
+    /// </summary>
+    /// <param name="cpuWriteModifiers">Machine-supplied modifier for each address, when present.</param>
+    internal BasicBus(IReadOnlyDictionary<ushort, Func<CpuWriteEffect>> cpuWriteModifiers)
+    {
+        _cpuWriteModifiers = cpuWriteModifiers.ToImmutableDictionary();
+    }
+
     /// <summary>
     /// Last data byte driven on the multi-device bus (VIC-20 open-bus / VICE
     /// <c>vic20_cpu_last_data</c>). C64 uses <see cref="C64MemoryMap"/>'s own latch.
@@ -26,12 +61,49 @@ public sealed class BasicBus : IBus
     /// and color RAM r/w. Color RAM high nibble is open-bus from this latch.
     /// </summary>
     private byte _vBusLastData = 0xFF;
+    /// <summary>2026-11-28, TR-LOCKSTEP-VSF-001 ac-02. VIC-20 keeps a separate four-bit video bus latch.</summary>
+    private byte _vBusLastHigh;
 
     /// <summary>Last data byte on the multi-device C-bus (open-bus).</summary>
     public byte LastBusValue => _lastBusValue;
 
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-cpu-install.
+    /// Restore the last driven byte without a mapped access.
+    /// </summary>
+    internal void AdoptCpuDataLatch(byte value) => _lastBusValue = value;
+
     /// <summary>Last data byte on the VIC-20 V-bus (color RAM open-bus high nibble).</summary>
     public byte VBusLastData => _vBusLastData;
+
+    /// <summary>2026-11-28, TR-LOCKSTEP-VSF-001 ac-02. Restore the saved VIC-20 open-bus latches directly.</summary>
+    internal void AdoptVic20BusLatches(byte cpuData, byte vicData, byte vicHigh)
+    {
+        _lastBusValue = cpuData;
+        _vBusLastData = vicData;
+        _vBusLastHigh = vicHigh;
+    }
+
+    /// <summary>2026-11-28, ac-02. Observe the high latch independently of CPU color RAM reads.</summary>
+    internal byte Vic20VideoBusHigh => _vBusLastHigh;
+
+    /// <summary>2026-11-28, ac-02. Locate the board's physical mapped device without reading its address space.</summary>
+    internal T? FindAddressSpace<T>() where T : class, IAddressSpace => _devices.OfType<T>().SingleOrDefault();
+
+    /// <summary>
+    /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-processor-bus-rollback.
+    /// Preserve last-driven data without synthesizing a memory access or changing the address map.
+    /// </summary>
+    internal Action CaptureDataRollback()
+    {
+        byte lastData = _lastBusValue;
+        byte vBusData = _vBusLastData;
+        byte vBusHigh = _vBusLastHigh;
+        return () =>
+        {
+            AdoptVic20BusLatches(lastData, vBusData, vBusHigh);
+        };
+    }
 
     /// <summary>
     /// Record a V-bus sample after a CPU access to V-bus space ($0000-$1FFF,
@@ -51,6 +123,7 @@ public sealed class BasicBus : IBus
         // colorram_read uses (v_bus_last_data & 0xf0) for the open-bus high
         // nibble. Keep screen as the data latch.
         _vBusLastData = screenData;
+        _vBusLastHigh = colorNibble;
     }
 
     /// <summary>V-bus region for VIC-20 CPU map (low RAM + $8000-$9FFF I/O/ROM).</summary>
@@ -99,6 +172,86 @@ public sealed class BasicBus : IBus
         // (vic20 read_unconnected_c_bus / store_dummy_c_bus pair).
         return _lastBusValue;
     }
+
+    /// <summary>
+    /// Set a machine-supplied instruction read function, such as a patched ROM view.
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// </summary>
+    /// <param name="device">Address space whose fetch view this function can select.</param>
+    /// <param name="readInstruction">Receives the instruction start and the current bus address.</param>
+    internal void ConnectInstructionReader(IAddressSpace device, Func<ushort, ushort, byte> readInstruction)
+    {
+        _instructionReaderDevice = device;
+        _readInstruction = readInstruction;
+    }
+
+    /// <summary>
+    /// Read the selected fetch view or use the ordinary mapped read for this bus.
+    /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
+    /// </summary>
+    public byte ReadInstruction(ushort instructionAddress, ushort address)
+    {
+        if (_readInstruction is { } read && FindInstructionOwner(address) is { } owner &&
+            ReferenceEquals(owner, _instructionReaderDevice))
+            return read(instructionAddress, address);
+        return Read(address);
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Connect a board-supplied direct
+    /// instruction view with the native address and current-bank rules.
+    /// </summary>
+    internal void ConnectPackedInstructionReader(
+        IAddressSpace device, Func<ushort, bool> canCapture, Func<ushort, uint> capture,
+        Action<ushort, bool>? onJump = null)
+    {
+        _packedInstructionReader = (device, canCapture, capture, onJump);
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. A packed view can be selected
+    /// when its device owns the full native four-byte window.
+    /// </summary>
+    public bool CanCapturePackedInstruction(ushort instructionAddress)
+    {
+        if (_packedInstructionReader is not { } reader || instructionAddress > ushort.MaxValue - 3)
+            return false;
+        if (!ReferenceEquals(_singleC64MemoryMap, reader.Device))
+        {
+            for (var address = (int)instructionAddress; address < instructionAddress + 4; address++)
+            {
+                if (!ReferenceEquals(FindInstructionOwner((ushort)address), reader.Device))
+                    return false;
+            }
+        }
+        return reader.CanCapture(instructionAddress);
+    }
+
+    /// <summary>FR-MOS6510-TIMING-001/ac-05. Resolve the first mapped device without performing a bus transfer.</summary>
+    private IAddressSpace? FindInstructionOwner(ushort address)
+    {
+        foreach (var device in _devices)
+        {
+            if (device.HandlesAddress(address))
+                return device;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Read the live direct bank of
+    /// the already selected view. Leave ordinary device callbacks and bus latches alone.
+    /// </summary>
+    public uint CapturePackedInstruction(ushort instructionAddress) =>
+        (_packedInstructionReader ?? throw new InvalidOperationException("The bus has no packed instruction view."))
+            .Capture(instructionAddress);
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Notify the configured board
+    /// when an instruction transfer needs its native translation policy.
+    /// </summary>
+    public void NotifyInstructionJump(ushort instructionAddress, bool forceRefresh) =>
+        _packedInstructionReader?.OnJump?.Invoke(instructionAddress, forceRefresh);
 
     public void Write(ushort address, byte value)
     {
@@ -150,6 +303,21 @@ public sealed class BasicBus : IBus
         return _lastBusValue;
     }
 
+    /// <summary>
+    /// Write through the selected address space, then apply the machine's modifier for the address.
+    /// 2026-11-26, FR-MOS6510-OP-ASL-ABS-001 ac-reu-write-effect and its RMW siblings.
+    /// </summary>
+    /// <param name="address">Destination of the physical transfer.</param>
+    /// <param name="value">Byte driven by the CPU.</param>
+    /// <returns>The effect of the modifier, or <see cref="CpuWriteEffect.None"/>.</returns>
+    public CpuWriteEffect WriteCpu(ushort address, byte value)
+    {
+        Write(address, value);
+        return _cpuWriteModifiers?.TryGetValue(address, out var modify) == true
+            ? modify()
+            : CpuWriteEffect.None;
+    }
+
     public void RegisterDevice(IAddressSpace device)
     {
         lock (_lock)
@@ -178,10 +346,12 @@ public sealed class BasicBus : IBus
     /// <summary>
     /// VICE <c>vic20memrom_kernal_read</c> / <c>basic_read</c> do not assign
     /// <c>vic20_cpu_last_data</c>; chargen_read does. Non-ROM devices always do.
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-vector.
+    /// The configured board can drive the latch on all of its mapped ROM reads.
     /// </summary>
-    private static bool DeviceReadUpdatesOpenBusLastData(IAddressSpace device, ushort address)
+    private bool DeviceReadUpdatesOpenBusLastData(IAddressSpace device, ushort address)
     {
-        if (device is not RomDevice)
+        if (_romReadsDriveDataLatch || device is not RomDevice)
             return true;
 
         // Chargen window $8000-$8FFF (VIC-20) updates last-data; BASIC/KERNAL do not.

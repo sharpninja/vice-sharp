@@ -22,25 +22,3 @@ public interface IArchitectureDescriptor
     /// <summary>Required ROM set for this architecture.</summary>
     IRomSet? RequiredRoms { get; }
 }
-
-/// <summary>
-/// Describes a device required by an architecture.
-/// </summary>
-public readonly record struct DeviceDescriptor(
-    string Name,
-    DeviceId Id,
-    DeviceRole Role,
-    ushort BaseAddress,
-    int Size);
-
-/// <summary>
-/// Video output standard.
-/// </summary>
-public enum VideoStandard
-{
-    /// <summary>PAL (50Hz)</summary>
-    Pal,
-    
-    /// <summary>NTSC (60Hz)</summary>
-    Ntsc
-}

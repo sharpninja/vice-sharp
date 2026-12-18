@@ -58,13 +58,14 @@ public sealed class GamepadDataShapeTests
     /// Acceptance: <see cref="GamepadButtonFlags"/> declares no member named
     /// "Nexus" or "Guide"; it is backed by <see cref="uint"/>.
     /// </summary>
+    /// <remarks>2026-12-12: FR-GAMEPAD-009 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     [Trait("Category", "Xbox")]
     public void GamepadButtonFlags_HasNoShellReservedMember()
     {
         var names = Enum.GetNames<GamepadButtonFlags>();
-        Assert.DoesNotContain("Nexus", names);
-        Assert.DoesNotContain("Guide", names);
+        Assert.DoesNotContain("Nexus", names, StringComparer.Ordinal);
+        Assert.DoesNotContain("Guide", names, StringComparer.Ordinal);
         Assert.Equal(typeof(uint), Enum.GetUnderlyingType(typeof(GamepadButtonFlags)));
     }
 

@@ -56,7 +56,7 @@ Each SID voice shall generate four selectable waveforms: Triangle, Sawtooth, Pul
 
 1. Triangle waveform: 12-bit output derived from the upper bits of the phase accumulator, folded at the midpoint.
 2. Sawtooth waveform: 12-bit output is the upper 12 bits of the phase accumulator directly.
-3. Pulse waveform: 12-bit output is all-1s when the upper 12 bits of the accumulator are less than the pulse width, else all-0s.
+3. The 12-bit pulse level is `$FFF` when the upper 12 bits of the committed phase accumulator are greater than or equal to the pulse width and `$000` otherwise. During a single-cycle waveform evaluation, the current output uses the incoming pulse latch and the newly compared level is latched for the next evaluation.
 4. Noise waveform: output from a 23-bit LFSR (see FR-SID-009), clocked when bit 19 of the oscillator transitions.
 5. When no waveform bit is set, the output is 0.
 6. Waveform selection takes effect immediately upon register write.
@@ -90,10 +90,12 @@ When multiple waveform bits are set simultaneously, the SID outputs a combined w
 3. Triangle + Sawtooth, Triangle + Pulse, Sawtooth + Pulse, and Triangle + Sawtooth + Pulse combinations all produce distinct outputs.
 4. Noise combined with any other waveform produces the AND of noise LFSR output bits and the other waveform(s), and additionally corrupts the noise LFSR state.
 5. Combined waveform lookup tables are configurable (replaceable) via `IWaveformGenerator.SetCombinedWaveformTable()`.
+6. `ac-combined-saw-pulse-writeback`. When a MOS6581 combined sawtooth waveform clears accumulator bit 23, compare the next pulse level after that writeback. With incoming pulse low, advanced phase `$800000` and pulse width `$800`, pulse+saw and pulse+saw+triangle clear the phase and latch `$000`. The 8580 pulse+saw and 6581 pure saw controls retain phase `$800000` and latch `$FFF`.
 
 ### Source References
 
 - `native/vice/vice/doc/vice.texi`: sound settings, SID model/filter behavior, audio resources, and SID file environment sections.
+- Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vice/src/resid/wave.h:459-518`.
 
 ### Traceability
 

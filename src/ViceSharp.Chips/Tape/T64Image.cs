@@ -106,6 +106,13 @@ public sealed class T64Image
         entries.Sort((a, b) => a.Offset.CompareTo(b.Offset));
         var first = entries[0];
         int nextOffset = entries.Count > 1 ? entries[1].Offset : _data.Length;
+        return CompleteExtractFirstProgramPhase20(ref @first, ref @nextOffset, ref @prgWithLoadAddress);
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered ExtractFirstProgram operations and their original early-return boundary.</summary>
+    private bool CompleteExtractFirstProgramPhase20(ref (int Start, int End, int Offset, int Index) @first, ref int @nextOffset, ref byte[] @prgWithLoadAddress)
+    {
         if (nextOffset <= first.Offset)
         {
             return false;

@@ -8,6 +8,7 @@ using ViceSharp.Protocol;
 using GrpcContracts = ViceSharp.Protocol.Grpc;
 using Xunit;
 
+/// <remarks>2026-12-13: FR-UI-003, FR-HOST-002, TR-MVVM-001. Relative fake media names preserve the host-delegation, slot-state and recent-file assertions without embedding a Windows root.</remarks>
 public sealed class AvaloniaBoundaryTests
 {
     /// <summary>
@@ -47,13 +48,14 @@ public sealed class AvaloniaBoundaryTests
     /// "ViceSharp.RomFetch", "IMachine", "IVideoChip", or
     /// "ArchitectureBuilder".
     /// </summary>
+    /// <remarks>2026-12-12: FR-UI-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-08, ac-09). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void AvaloniaSources_DoNotReferenceRuntimeInternals()
     {
         var sourceRoot = Path.Combine(RepoRoot, "src", "ViceSharp.Avalonia");
         var sourceFiles = Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories)
             .Where(path => Path.GetExtension(path) is ".cs" or ".axaml")
-            .OrderBy(path => path);
+            .OrderBy(path => path, Comparer<string>.Default);
         foreach (var path in sourceFiles)
         {
             var dependency = FindRuntimeDependency(File.ReadAllText(path));
@@ -102,6 +104,7 @@ public sealed class AvaloniaBoundaryTests
     /// client records the slot/path/read-only flag and the slot model
     /// updates RecentFiles and IsAttached accordingly.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UI-003 (existing criteria: ac-1, ac-2, ac-3, ac-4, ac-5). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task AttachPanelViewModel_AttachesAndEjectsThroughHostClient()
     {
@@ -110,14 +113,14 @@ public sealed class AvaloniaBoundaryTests
         var slot = viewModel.Slots.Single(candidate => candidate.Slot == MediaSlot.Drive8);
 
         slot.IsReadOnly = true;
-        await viewModel.AttachAsync(slot, @"C:\media\demo.d64", TestContext.Current.CancellationToken);
+        await viewModel.AttachAsync(slot, "media/demo.d64", TestContext.Current.CancellationToken);
         await viewModel.EjectAsync(slot, TestContext.Current.CancellationToken);
 
         Assert.Equal(MediaSlot.Drive8, client.AttachedSlot);
-        Assert.Equal(@"C:\media\demo.d64", client.AttachedPath);
+        Assert.Equal("media/demo.d64", client.AttachedPath);
         Assert.True(client.AttachedReadOnly);
         Assert.Equal(MediaSlot.Drive8, client.DetachedSlot);
-        Assert.Contains(@"C:\media\demo.d64", slot.RecentFiles);
+        Assert.Contains("media/demo.d64", slot.RecentFiles, StringComparer.Ordinal);
         Assert.False(slot.IsAttached);
     }
 
@@ -131,6 +134,7 @@ public sealed class AvaloniaBoundaryTests
     /// original file name; the host-returned path is not added to
     /// RecentFiles.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UI-003 (existing criteria: ac-1, ac-2, ac-3, ac-4, ac-5). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task AttachPanelViewModel_SendsLocalMediaPayloadThroughHostClient()
     {
@@ -150,8 +154,8 @@ public sealed class AvaloniaBoundaryTests
             Assert.Equal(filePath, client.AttachedPath);
             Assert.Equal(Path.GetFileName(filePath), client.AttachedDisplayName);
             Assert.Equal(payload, client.AttachedPayload);
-            Assert.Contains(filePath, slot.RecentFiles);
-            Assert.DoesNotContain(client.ReturnedAttachmentPath, slot.RecentFiles);
+            Assert.Contains(filePath, slot.RecentFiles, StringComparer.Ordinal);
+            Assert.DoesNotContain(client.ReturnedAttachmentPath, slot.RecentFiles, StringComparer.Ordinal);
             Assert.Equal(Path.GetFileName(filePath), slot.StatusText);
         }
         finally
@@ -229,6 +233,7 @@ public sealed class AvaloniaBoundaryTests
     /// text "a" and modifiers=1 returns Ok, the client records all four
     /// fields, and the resulting InputState entry mirrors the metadata.
     /// </summary>
+    /// <remarks>2026-12-12: FR-INP-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-08). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task HostProtocolClientBoundary_PreservesKeyboardPayloadMetadata()
     {
@@ -249,10 +254,10 @@ public sealed class AvaloniaBoundaryTests
         Assert.Equal("a", client.LastText);
         Assert.Equal(1, client.LastModifiers);
         Assert.Contains(response.InputState!.Keys, key =>
-            key.Key == "A" &&
+            string.Equals(key.Key, "A", StringComparison.Ordinal) &&
             key.IsPressed &&
-            key.PhysicalKey == "KeyA" &&
-            key.Text == "a" &&
+            string.Equals(key.PhysicalKey, "KeyA", StringComparison.Ordinal) &&
+            string.Equals(key.Text, "a", StringComparison.Ordinal) &&
             key.Modifiers == 1);
     }
 
@@ -294,25 +299,7 @@ public sealed class AvaloniaBoundaryTests
         Assert.True(viewModel.RequiresRestart);
 
         await viewModel.ApplySettingsAsync(restartRequired: false, TestContext.Current.CancellationToken);
-
-        Assert.Equal(0, client.LimiterRatePercent);
-        Assert.True(client.LimiterEnabled.HasValue);
-        Assert.False(client.LimiterEnabled.Value);
-        Assert.NotNull(client.LastDisplaySettings);
-        Assert.Equal("software", client.LastDisplaySettings!.Renderer);
-        Assert.Equal("fit-window", client.LastDisplaySettings.Scale);
-        Assert.Equal("borderless", client.LastDisplaySettings.CropMode);
-        Assert.Equal("force-4-3", client.LastDisplaySettings.AspectMode);
-        Assert.NotNull(client.LastAudioSettings);
-        Assert.Equal("muted", client.LastAudioSettings!.Mode);
-        Assert.NotNull(client.LastInputSettings);
-        Assert.Equal("keyboard-only", client.LastInputSettings!.Mode);
-        Assert.NotNull(client.LastResourceSettings);
-        Assert.Equal("configured-paths", client.LastResourceSettings!.Mode);
-        Assert.False(client.LastRestartSession);
-        Assert.False(viewModel.HasPendingSettingsChanges);
-        Assert.False(viewModel.RequiresRestart);
-        Assert.Contains("applied", viewModel.SettingsStatusText, StringComparison.OrdinalIgnoreCase);
+        AssertAppliedBoundarySettings(client, viewModel);
 
         viewModel.LimiterEnabled = true;
         viewModel.LimiterRatePercent = 25;
@@ -429,6 +416,7 @@ public sealed class AvaloniaBoundaryTests
     /// apply happened), and the view-model surfaces two validation
     /// results with the documented invalid-resource report.
     /// </summary>
+    /// <remarks>2026-12-12: FR-UI-003 (existing criteria: ac-1, ac-2, ac-3, ac-4, ac-5). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task AttachPanelViewModel_ValidateSettingsUsesHostBoundaryWithoutApplying()
     {
@@ -466,7 +454,7 @@ public sealed class AvaloniaBoundaryTests
         Assert.True(viewModel.HasPendingSettingsChanges);
         Assert.True(viewModel.HasSettingsValidationResults);
         Assert.Equal(2, viewModel.SettingsValidationResults.Count);
-        Assert.Contains(viewModel.SettingsValidationResults, resource => !resource.IsValid && resource.ResourceKey == "resources.mode");
+        Assert.Contains(viewModel.SettingsValidationResults, resource => !resource.IsValid && string.Equals(resource.ResourceKey, "resources.mode", StringComparison.Ordinal));
         Assert.Equal("Settings validation found 1 issue(s).", viewModel.SettingsStatusText);
 
         viewModel.SelectedRenderer = "Host direct";
@@ -527,6 +515,7 @@ public sealed class AvaloniaBoundaryTests
     /// path (different from the original client path) and exists on
     /// disk.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRV-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05, ac-06, ac-07, ac-08, ac-09). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task GrpcHostProtocolClient_AttachesLocalMediaAsPayloadAcrossHostBoundary()
     {
@@ -552,7 +541,7 @@ public sealed class AvaloniaBoundaryTests
             Assert.Equal(Path.GetFileName(filePath), response.Attachment.DisplayName);
             Assert.True(response.Attachment.IsReadOnly);
             Assert.True(response.Attachment.IsAttached);
-            Assert.NotEqual(filePath, response.Attachment.FilePath);
+            Assert.NotEqual(filePath, response.Attachment.FilePath, StringComparer.Ordinal);
             Assert.True(File.Exists(response.Attachment.FilePath));
         }
         finally
@@ -965,5 +954,32 @@ public sealed class AvaloniaBoundaryTests
                 0,
                 new MachineStateDto(0, 0, 0, 0, 0, 0, 0));
         }
+    }
+
+    /// <summary>Checks the unchanged host settings projection after the original Apply request.</summary>
+    /// <remarks>2026-12-12: FR-UI-001/ac-08. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <param name="client">Original client value, reference or alias supplied at the unchanged execution point.</param>
+    /// <param name="viewModel">Original viewModel value, reference or alias supplied at the unchanged execution point.</param>
+    private static void AssertAppliedBoundarySettings(FakeHostProtocolClient client, AttachPanelViewModel viewModel)
+    {
+
+        Assert.Equal(0, client.LimiterRatePercent);
+        Assert.True(client.LimiterEnabled.HasValue);
+        Assert.False(client.LimiterEnabled.Value);
+        Assert.NotNull(client.LastDisplaySettings);
+        Assert.Equal("software", client.LastDisplaySettings!.Renderer);
+        Assert.Equal("fit-window", client.LastDisplaySettings.Scale);
+        Assert.Equal("borderless", client.LastDisplaySettings.CropMode);
+        Assert.Equal("force-4-3", client.LastDisplaySettings.AspectMode);
+        Assert.NotNull(client.LastAudioSettings);
+        Assert.Equal("muted", client.LastAudioSettings!.Mode);
+        Assert.NotNull(client.LastInputSettings);
+        Assert.Equal("keyboard-only", client.LastInputSettings!.Mode);
+        Assert.NotNull(client.LastResourceSettings);
+        Assert.Equal("configured-paths", client.LastResourceSettings!.Mode);
+        Assert.False(client.LastRestartSession);
+        Assert.False(viewModel.HasPendingSettingsChanges);
+        Assert.False(viewModel.RequiresRestart);
+        Assert.Contains("applied", viewModel.SettingsStatusText, StringComparison.OrdinalIgnoreCase);
     }
 }

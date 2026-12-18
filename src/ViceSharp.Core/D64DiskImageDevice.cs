@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.IEC;
 
@@ -40,6 +41,20 @@ public sealed class D64DiskImageDevice : IDevice
     /// they need to flush. Reset by <see cref="ClearDirty"/>.
     /// </summary>
     public bool IsDirty { get; private set; }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Capture writable disk surface state.</summary>
+    internal sealed record Checkpoint(ImmutableArray<byte> Bytes, bool IsEjected, bool IsDirty);
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Copy the surface without flushing it.</summary>
+    internal Checkpoint CaptureCheckpoint() => new([.. Image.RawData], IsEjected, IsDirty);
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-media-rotation-rollback. Restore disk bytes and flags in place.</summary>
+    internal void RestoreCheckpoint(Checkpoint state)
+    {
+        Image.RestoreCheckpointBytes(state.Bytes.AsSpan());
+        IsEjected = state.IsEjected;
+        IsDirty = state.IsDirty;
+    }
 
     public void Reset() { /* the disk surface persists across reset */ }
 

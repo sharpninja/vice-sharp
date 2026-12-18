@@ -20,10 +20,10 @@ This map groups Functional Requirements by planned implementation iteration.
 
 | FR ID | Title | Subsystem |
 |-------|-------|-----------|
-| FR-CPU-001 | Full 6502/6510 Instruction Set Including Undocumented Opcodes | CPU |
-| FR-CPU-002 | Cycle-Accurate Execution Timing | CPU |
-| FR-CPU-003 | Interrupt Handling with Correct Timing | CPU |
-| FR-CPU-004 | 6510 I/O Port at Addresses $0000/$0001 | CPU |
+| FR-MOS6510-ISA-001 | Full 6502/6510 Instruction Set Including Undocumented Opcodes | CPU |
+| FR-MOS6510-TIMING-001 | Cycle-Accurate Execution Timing | CPU |
+| FR-MOS6510-INTERRUPT-001 | Interrupt Handling with Correct Timing | CPU |
+| FR-MOS6510-PORT-001 | 6510 I/O Port at Addresses $0000/$0001 | CPU |
 | FR-MEM-001 | Address Decoding and PLA Banking Configuration | Memory |
 | FR-MEM-002 | RAM Under ROM Access | Memory |
 | FR-MEM-006 | Zero Page and Stack Page Behavior | Memory |

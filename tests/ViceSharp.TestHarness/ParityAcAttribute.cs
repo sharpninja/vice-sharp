@@ -3,20 +3,7 @@ namespace ViceSharp.TestHarness;
 using Xunit.v3;
 
 /// <summary>
-/// Requirement tag for a VICE-parity acceptance criterion
-/// (artifacts/vice-parity-requirements/requirements.yaml).
-/// </summary>
-public enum ParityTag
-{
-    /// <summary>Managed already matches VICE; the test is a green-now regression lock.</summary>
-    Faithful,
-
-    /// <summary>Managed diverges from VICE; the test starts red and is a remediation target.</summary>
-    Divergent,
-}
-
-/// <summary>
-/// PLAN-VICEPARITY-001 P0-8. Binds a test method to
+/// PLAN-VICEPARITY-001 P0-8 / TR-PARITY-GATE-001. Binds a test method to
 /// exactly one acceptance criterion in requirements.yaml and drives the CI
 /// quarantine. Emits traits:
 /// Category=Parity always; Ac=&lt;TestId&gt; always (the coverage manifest key);
@@ -26,9 +13,16 @@ public enum ParityTag
 /// permanent gate. FAITHFUL criteria are regression locks and may never be
 /// quarantined; the constructor enforces that invariant.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Bind an existing parity-test ID/tag to xUnit traits and enforce the faithful/pending quarantine invariant. Operator-directed build/test infrastructure. Workspace MEMORY-DECISION-002 (2026-11-24) and the explicit 2026-12-12 follow-up require no product AC for this infrastructure; ordinary verification remains required. Scope: Test-discovery/gate metadata infrastructure under the explicit no-build/test-product-AC policy. Historical PLAN-VICEPARITY-001/TR-PARITY-GATE-001 comments are retained as history, not invented current product criteria. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public sealed class ParityAcAttribute : Attribute, ITraitAttribute
 {
+    /// <summary>Bind an existing parity-test ID/tag to xUnit traits and enforce the faithful/pending quarantine invariant.</summary>
+    /// <param name="testId">The existing testId input to ParityAcAttribute; values, defaults and evaluation order are preserved.</param>
+    /// <param name="tag">The existing tag input to ParityAcAttribute; values, defaults and evaluation order are preserved.</param>
+    /// <param name="pending">The existing pending input to ParityAcAttribute; values, defaults and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12 traceability follow-up: Bind an existing parity-test ID/tag to xUnit traits and enforce the faithful/pending quarantine invariant. Operator-directed build/test infrastructure. Workspace MEMORY-DECISION-002 (2026-11-24) and the explicit 2026-12-12 follow-up require no product AC for this infrastructure; ordinary verification remains required. Scope: Test-discovery/gate metadata infrastructure under the explicit no-build/test-product-AC policy. Historical PLAN-VICEPARITY-001/TR-PARITY-GATE-001 comments are retained as history, not invented current product criteria. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     public ParityAcAttribute(string testId, ParityTag tag, bool pending = false)
     {
         if (string.IsNullOrWhiteSpace(testId))
@@ -52,6 +46,9 @@ public sealed class ParityAcAttribute : Attribute, ITraitAttribute
     /// <summary>True while the DIVERGENT test is still red and quarantined from the blocking gate.</summary>
     public bool Pending { get; }
 
+    /// <summary>Bind an existing parity-test ID/tag to xUnit traits and enforce the faithful/pending quarantine invariant.</summary>
+    /// <returns>The original query, fixture, trait or diagnostic result without a new acceptance claim.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Bind an existing parity-test ID/tag to xUnit traits and enforce the faithful/pending quarantine invariant. Operator-directed build/test infrastructure. Workspace MEMORY-DECISION-002 (2026-11-24) and the explicit 2026-12-12 follow-up require no product AC for this infrastructure; ordinary verification remains required. Scope: Test-discovery/gate metadata infrastructure under the explicit no-build/test-product-AC policy. Historical PLAN-VICEPARITY-001/TR-PARITY-GATE-001 comments are retained as history, not invented current product criteria. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     public IReadOnlyCollection<KeyValuePair<string, string>> GetTraits()
     {
         var traits = new List<KeyValuePair<string, string>>

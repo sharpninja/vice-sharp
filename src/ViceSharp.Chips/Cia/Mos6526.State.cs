@@ -16,6 +16,7 @@ public sealed partial class Mos6526 : IStatefulDevice
 
     public int StateSize => CiaStateBytes;
 
+    /// <summary>2026-11-24, FR-CIA-007 ac-04. Retains the existing source flag byte in tick history.</summary>
     public void CaptureState(Span<byte> destination)
     {
         var offset = 0;
@@ -33,7 +34,7 @@ public sealed partial class Mos6526 : IStatefulDevice
         destination[offset++] = _todTenths;
 
         destination[offset++] = _interruptMask;
-        destination[offset] = _interruptFlags;
+        destination[offset] = DebugInterruptFlags;
     }
 
     private static int WriteTimer(Span<byte> destination, int offset, TimerState timer)

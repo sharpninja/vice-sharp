@@ -1,0 +1,1900 @@
+{
+  "Revision": "cc67418cba58e71d8e70fd353e9de47199ad2075",
+  "SourceSHA256": "136C808FF26BFB693B80C78560C6C3E4B99AD582CDA238C3E528E1D19F07E6EA",
+  "Cases": [
+    {
+      "Model": "c64",
+      "Driven": 255,
+      "Writes": [
+        {
+          "Clock": 12,
+          "Address": 0,
+          "Value": 255,
+          "After": "2858380056802894601",
+          "Draws": []
+        },
+        {
+          "Clock": 17,
+          "Address": 1,
+          "Value": 255,
+          "After": "6536984147852097375",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 376085,
+              "Value": 128
+            },
+            {
+              "Pin": 6,
+              "Deadline": 367169,
+              "Value": 64
+            }
+          ]
+        },
+        {
+          "Clock": 20,
+          "Address": 1,
+          "Value": 255,
+          "After": "7566953555607377829",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 381409,
+              "Value": 128
+            },
+            {
+              "Pin": 6,
+              "Deadline": 351442,
+              "Value": 64
+            }
+          ]
+        },
+        {
+          "Clock": 25,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 379027,
+              "Value": 64
+            },
+            {
+              "Pin": 7,
+              "Deadline": 369382,
+              "Value": 128
+            }
+          ]
+        },
+        {
+          "Clock": 28,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 39,
+          "Address": 0,
+          "Value": 231,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 44,
+          "Address": 0,
+          "Value": 7,
+          "After": "11451444147557342721",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 394530,
+              "Value": 64
+            },
+            {
+              "Pin": 7,
+              "Deadline": 411931,
+              "Value": 128
+            }
+          ]
+        }
+      ],
+      "Reads": [
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394529,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 223,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394530,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 223,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394531,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 159,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367168,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367169,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367170,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411930,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 159,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411931,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 159,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411932,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 31,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376084,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376085,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376086,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        }
+      ]
+    },
+    {
+      "Model": "c64",
+      "Driven": 0,
+      "Writes": [
+        {
+          "Clock": 12,
+          "Address": 0,
+          "Value": 255,
+          "After": "2858380056802894601",
+          "Draws": []
+        },
+        {
+          "Clock": 17,
+          "Address": 1,
+          "Value": 0,
+          "After": "6536984147852097375",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 376085,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 367169,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 20,
+          "Address": 1,
+          "Value": 0,
+          "After": "7566953555607377829",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 381409,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 351442,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 25,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 379027,
+              "Value": 0
+            },
+            {
+              "Pin": 7,
+              "Deadline": 369382,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 28,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 39,
+          "Address": 0,
+          "Value": 231,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 44,
+          "Address": 0,
+          "Value": 7,
+          "After": "11451444147557342721",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 394530,
+              "Value": 0
+            },
+            {
+              "Pin": 7,
+              "Deadline": 411931,
+              "Value": 0
+            }
+          ]
+        }
+      ],
+      "Reads": [
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394529,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394530,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394531,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367168,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367169,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367170,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411930,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411931,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411932,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376084,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376085,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376086,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        }
+      ]
+    },
+    {
+      "Model": "c64c",
+      "Driven": 255,
+      "Writes": [
+        {
+          "Clock": 12,
+          "Address": 0,
+          "Value": 255,
+          "After": "2858380056802894601",
+          "Draws": []
+        },
+        {
+          "Clock": 17,
+          "Address": 1,
+          "Value": 255,
+          "After": "6536984147852097375",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 376085,
+              "Value": 128
+            },
+            {
+              "Pin": 6,
+              "Deadline": 367169,
+              "Value": 64
+            }
+          ]
+        },
+        {
+          "Clock": 20,
+          "Address": 1,
+          "Value": 255,
+          "After": "7566953555607377829",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 381409,
+              "Value": 128
+            },
+            {
+              "Pin": 6,
+              "Deadline": 351442,
+              "Value": 64
+            }
+          ]
+        },
+        {
+          "Clock": 25,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 379027,
+              "Value": 64
+            },
+            {
+              "Pin": 7,
+              "Deadline": 369382,
+              "Value": 128
+            }
+          ]
+        },
+        {
+          "Clock": 28,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 39,
+          "Address": 0,
+          "Value": 231,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 44,
+          "Address": 0,
+          "Value": 7,
+          "After": "11451444147557342721",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 394530,
+              "Value": 64
+            },
+            {
+              "Pin": 7,
+              "Deadline": 411931,
+              "Value": 128
+            }
+          ]
+        }
+      ],
+      "Reads": [
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394529,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 223,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394530,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 223,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394531,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 159,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367168,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367169,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367170,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411930,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 159,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411931,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 159,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411932,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 31,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376084,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376085,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376086,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        }
+      ]
+    },
+    {
+      "Model": "c64c",
+      "Driven": 0,
+      "Writes": [
+        {
+          "Clock": 12,
+          "Address": 0,
+          "Value": 255,
+          "After": "2858380056802894601",
+          "Draws": []
+        },
+        {
+          "Clock": 17,
+          "Address": 1,
+          "Value": 0,
+          "After": "6536984147852097375",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 376085,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 367169,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 20,
+          "Address": 1,
+          "Value": 0,
+          "After": "7566953555607377829",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 381409,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 351442,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 25,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 379027,
+              "Value": 0
+            },
+            {
+              "Pin": 7,
+              "Deadline": 369382,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 28,
+          "Address": 0,
+          "Value": 7,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 39,
+          "Address": 0,
+          "Value": 231,
+          "After": "5409108675079816539",
+          "Draws": []
+        },
+        {
+          "Clock": 44,
+          "Address": 0,
+          "Value": 7,
+          "After": "11451444147557342721",
+          "Draws": [
+            {
+              "Pin": 6,
+              "Deadline": 394530,
+              "Value": 0
+            },
+            {
+              "Pin": 7,
+              "Deadline": 411931,
+              "Value": 0
+            }
+          ]
+        }
+      ],
+      "Reads": [
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394529,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394530,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 394531,
+          "Deadline": 394530,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367168,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367169,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367170,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411930,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411931,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 411932,
+          "Deadline": 411931,
+          "Ddr": 7,
+          "Read": 16,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376084,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376085,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376086,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        }
+      ]
+    },
+    {
+      "Model": "sx64pal",
+      "Driven": 255,
+      "Writes": [
+        {
+          "Clock": 12,
+          "Address": 0,
+          "Value": 255,
+          "After": "2858380056802894601",
+          "Draws": []
+        },
+        {
+          "Clock": 17,
+          "Address": 1,
+          "Value": 255,
+          "After": "5069004017616700162",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 376085,
+              "Value": 128
+            },
+            {
+              "Pin": 6,
+              "Deadline": 367169,
+              "Value": 64
+            },
+            {
+              "Pin": 5,
+              "Deadline": 1634539,
+              "Value": 32
+            },
+            {
+              "Pin": 4,
+              "Deadline": 1506111,
+              "Value": 16
+            },
+            {
+              "Pin": 3,
+              "Deadline": 1624314,
+              "Value": 8
+            }
+          ]
+        },
+        {
+          "Clock": 20,
+          "Address": 1,
+          "Value": 255,
+          "After": "9184325901373143831",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 369377,
+              "Value": 128
+            },
+            {
+              "Pin": 6,
+              "Deadline": 394506,
+              "Value": 64
+            },
+            {
+              "Pin": 5,
+              "Deadline": 1765250,
+              "Value": 32
+            },
+            {
+              "Pin": 4,
+              "Deadline": 1596064,
+              "Value": 16
+            },
+            {
+              "Pin": 3,
+              "Deadline": 1569235,
+              "Value": 8
+            }
+          ]
+        },
+        {
+          "Clock": 25,
+          "Address": 0,
+          "Value": 7,
+          "After": "13159206707800476376",
+          "Draws": [
+            {
+              "Pin": 3,
+              "Deadline": 1528872,
+              "Value": 8
+            },
+            {
+              "Pin": 4,
+              "Deadline": 1537320,
+              "Value": 16
+            },
+            {
+              "Pin": 5,
+              "Deadline": 1521342,
+              "Value": 32
+            },
+            {
+              "Pin": 6,
+              "Deadline": 358861,
+              "Value": 64
+            },
+            {
+              "Pin": 7,
+              "Deadline": 363076,
+              "Value": 128
+            }
+          ]
+        },
+        {
+          "Clock": 28,
+          "Address": 0,
+          "Value": 7,
+          "After": "13159206707800476376",
+          "Draws": []
+        },
+        {
+          "Clock": 39,
+          "Address": 0,
+          "Value": 231,
+          "After": "13159206707800476376",
+          "Draws": []
+        },
+        {
+          "Clock": 44,
+          "Address": 0,
+          "Value": 7,
+          "After": "14626639460475719119",
+          "Draws": [
+            {
+              "Pin": 5,
+              "Deadline": 1618038,
+              "Value": 32
+            },
+            {
+              "Pin": 6,
+              "Deadline": 401840,
+              "Value": 64
+            },
+            {
+              "Pin": 7,
+              "Deadline": 393045,
+              "Value": 128
+            }
+          ]
+        }
+      ],
+      "Reads": [
+        {
+          "Pin": 3,
+          "Output": false,
+          "Clock": 1528871,
+          "Deadline": 1528872,
+          "Ddr": 7,
+          "Read": 63,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": false,
+          "Clock": 1528872,
+          "Deadline": 1528872,
+          "Ddr": 7,
+          "Read": 63,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": false,
+          "Clock": 1528873,
+          "Deadline": 1528872,
+          "Ddr": 7,
+          "Read": 55,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 3,
+          "Output": true,
+          "Clock": 1624313,
+          "Deadline": 1624314,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": true,
+          "Clock": 1624314,
+          "Deadline": 1624314,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": true,
+          "Clock": 1624315,
+          "Deadline": 1624314,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 4,
+          "Output": false,
+          "Clock": 1537319,
+          "Deadline": 1537320,
+          "Ddr": 7,
+          "Read": 55,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": false,
+          "Clock": 1537320,
+          "Deadline": 1537320,
+          "Ddr": 7,
+          "Read": 55,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": false,
+          "Clock": 1537321,
+          "Deadline": 1537320,
+          "Ddr": 7,
+          "Read": 39,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 4,
+          "Output": true,
+          "Clock": 1506110,
+          "Deadline": 1506111,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": true,
+          "Clock": 1506111,
+          "Deadline": 1506111,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": true,
+          "Clock": 1506112,
+          "Deadline": 1506111,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 5,
+          "Output": false,
+          "Clock": 1618037,
+          "Deadline": 1618038,
+          "Ddr": 7,
+          "Read": 39,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": false,
+          "Clock": 1618038,
+          "Deadline": 1618038,
+          "Ddr": 7,
+          "Read": 39,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": false,
+          "Clock": 1618039,
+          "Deadline": 1618038,
+          "Ddr": 7,
+          "Read": 7,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 5,
+          "Output": true,
+          "Clock": 1634538,
+          "Deadline": 1634539,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": true,
+          "Clock": 1634539,
+          "Deadline": 1634539,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": true,
+          "Clock": 1634540,
+          "Deadline": 1634539,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 401839,
+          "Deadline": 401840,
+          "Ddr": 7,
+          "Read": 127,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 401840,
+          "Deadline": 401840,
+          "Ddr": 7,
+          "Read": 127,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 401841,
+          "Deadline": 401840,
+          "Ddr": 7,
+          "Read": 63,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367168,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367169,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367170,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 393044,
+          "Deadline": 393045,
+          "Ddr": 7,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 393045,
+          "Deadline": 393045,
+          "Ddr": 7,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 393046,
+          "Deadline": 393045,
+          "Ddr": 7,
+          "Read": 127,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376084,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376085,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376086,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 255,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        }
+      ]
+    },
+    {
+      "Model": "sx64pal",
+      "Driven": 0,
+      "Writes": [
+        {
+          "Clock": 12,
+          "Address": 0,
+          "Value": 255,
+          "After": "2858380056802894601",
+          "Draws": []
+        },
+        {
+          "Clock": 17,
+          "Address": 1,
+          "Value": 0,
+          "After": "5069004017616700162",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 376085,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 367169,
+              "Value": 0
+            },
+            {
+              "Pin": 5,
+              "Deadline": 1634539,
+              "Value": 0
+            },
+            {
+              "Pin": 4,
+              "Deadline": 1506111,
+              "Value": 0
+            },
+            {
+              "Pin": 3,
+              "Deadline": 1624314,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 20,
+          "Address": 1,
+          "Value": 0,
+          "After": "9184325901373143831",
+          "Draws": [
+            {
+              "Pin": 7,
+              "Deadline": 369377,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 394506,
+              "Value": 0
+            },
+            {
+              "Pin": 5,
+              "Deadline": 1765250,
+              "Value": 0
+            },
+            {
+              "Pin": 4,
+              "Deadline": 1596064,
+              "Value": 0
+            },
+            {
+              "Pin": 3,
+              "Deadline": 1569235,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 25,
+          "Address": 0,
+          "Value": 7,
+          "After": "13159206707800476376",
+          "Draws": [
+            {
+              "Pin": 3,
+              "Deadline": 1528872,
+              "Value": 0
+            },
+            {
+              "Pin": 4,
+              "Deadline": 1537320,
+              "Value": 0
+            },
+            {
+              "Pin": 5,
+              "Deadline": 1521342,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 358861,
+              "Value": 0
+            },
+            {
+              "Pin": 7,
+              "Deadline": 363076,
+              "Value": 0
+            }
+          ]
+        },
+        {
+          "Clock": 28,
+          "Address": 0,
+          "Value": 7,
+          "After": "13159206707800476376",
+          "Draws": []
+        },
+        {
+          "Clock": 39,
+          "Address": 0,
+          "Value": 231,
+          "After": "13159206707800476376",
+          "Draws": []
+        },
+        {
+          "Clock": 44,
+          "Address": 0,
+          "Value": 7,
+          "After": "14626639460475719119",
+          "Draws": [
+            {
+              "Pin": 5,
+              "Deadline": 1618038,
+              "Value": 0
+            },
+            {
+              "Pin": 6,
+              "Deadline": 401840,
+              "Value": 0
+            },
+            {
+              "Pin": 7,
+              "Deadline": 393045,
+              "Value": 0
+            }
+          ]
+        }
+      ],
+      "Reads": [
+        {
+          "Pin": 3,
+          "Output": false,
+          "Clock": 1528871,
+          "Deadline": 1528872,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": false,
+          "Clock": 1528872,
+          "Deadline": 1528872,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": false,
+          "Clock": 1528873,
+          "Deadline": 1528872,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 3,
+          "Output": true,
+          "Clock": 1624313,
+          "Deadline": 1624314,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": true,
+          "Clock": 1624314,
+          "Deadline": 1624314,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 3,
+          "Output": true,
+          "Clock": 1624315,
+          "Deadline": 1624314,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 4,
+          "Output": false,
+          "Clock": 1537319,
+          "Deadline": 1537320,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": false,
+          "Clock": 1537320,
+          "Deadline": 1537320,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": false,
+          "Clock": 1537321,
+          "Deadline": 1537320,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 4,
+          "Output": true,
+          "Clock": 1506110,
+          "Deadline": 1506111,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": true,
+          "Clock": 1506111,
+          "Deadline": 1506111,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 4,
+          "Output": true,
+          "Clock": 1506112,
+          "Deadline": 1506111,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 5,
+          "Output": false,
+          "Clock": 1618037,
+          "Deadline": 1618038,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": false,
+          "Clock": 1618038,
+          "Deadline": 1618038,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": false,
+          "Clock": 1618039,
+          "Deadline": 1618038,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 5,
+          "Output": true,
+          "Clock": 1634538,
+          "Deadline": 1634539,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": true,
+          "Clock": 1634539,
+          "Deadline": 1634539,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 5,
+          "Output": true,
+          "Clock": 1634540,
+          "Deadline": 1634539,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 401839,
+          "Deadline": 401840,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 401840,
+          "Deadline": 401840,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": false,
+          "Clock": 401841,
+          "Deadline": 401840,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367168,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367169,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 6,
+          "Output": true,
+          "Clock": 367170,
+          "Deadline": 367169,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 393044,
+          "Deadline": 393045,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 393045,
+          "Deadline": 393045,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": false,
+          "Clock": 393046,
+          "Deadline": 393045,
+          "Ddr": 7,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376084,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": -1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376085,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 0,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 1
+        },
+        {
+          "Pin": 7,
+          "Output": true,
+          "Clock": 376086,
+          "Deadline": 376085,
+          "Ddr": 255,
+          "Read": 0,
+          "Offset": 1,
+          "ActiveAfterDdr": 1,
+          "ActiveAfterData": 0
+        }
+      ]
+    }
+  ]
+}

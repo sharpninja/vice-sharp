@@ -7,9 +7,10 @@ namespace ViceSharp.Core.Media;
 /// found. This is a concrete type, not <c>IMediaCapture</c>, so callers can
 /// share the static default-format state.
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): FR-MED-005 ac-05. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class MediaCapture
 {
-    private static readonly object DefaultFormatGate = new();
+    private static readonly System.Threading.Lock DefaultFormatGate = new();
     private static readonly Dictionary<string, string> DefaultFormats = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

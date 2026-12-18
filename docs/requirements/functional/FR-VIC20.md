@@ -29,11 +29,13 @@ The VIC-20 display is driven by the MOS 6560 (NTSC) or MOS 6561 (PAL) VIC-I chip
 3. NTSC profile uses 6560 timing: 1_022_727 Hz, 65 cycles/line, 261 lines (VICE `vic20.h`).
 4. Framebuffer contract matches existing host path (BGRA, FrameCompleted).
 5. Full character/bitmap/color rendering and on-chip audio are delivered after the stub gate.
+6. `ac-vici-light-pen-latches`. On both pinned VIC-20 models, reading $9006 and $9007 returns the independent light-pen X and Y latches. Before a trigger the stock initialized values read $57 and $EA. Guest writes to $9006 and $9007 update the backing register slots while subsequent reads continue to return the latches. An imported VIC-I 0.4 snapshot restores its saved X and Y independently of the backing slots, and rollback restores the preceding latch values. Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vic20/vic.c:226-232`, `vic20/vic-mem.c:51-76,315-345`, and `vic20/vic-snapshot.c:152-157`.
+7. `ac-vici-via1-pa5-pen-schedule`. On the standard VIC-20 joystick or an empty control port, VIA1 effective PA5 drives the VIC-I light pen because the device's unshifted digital bit 5 reads high. Joystick Fire grounds the mapped VIA input when PA5 is an input but does not itself schedule the pen. A write driving PA5 low through VIA1 PRA, PRA without handshake, or DDRA schedules the VIC-I pen at current CPU clock plus one. A release changes the held level without canceling that scheduled pulse. Keep VICE's once-per-frame latch and late-last-line X extra rule. Native undump restores the pen independently and must not synthesize a new pulse. Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075 vic20/vic20via1.c:119-145,224-251, joyport/joystick.c:704-707, core/viacore.c:676-695, vic20/vic.c:358-407.
 
 ### Traceability
 
 - **Interfaces:** `IVideoChip`, `IMachineProfile`
-- **Test Suite:** `Vic20SkeletonTests`, later `VicChipTests`
+- **Test Suite:** `Vic20SkeletonTests`, later `VicChipTests`. `Vic20VideoTests.Light_pen_reads_use_latches_separate_from_register_writes` and the PAL/NTSC `Vic20NativeSnapshotStagingTests` cases cover criterion 6.
 
 ---
 
@@ -55,11 +57,12 @@ Unexpanded VIC-20 has 5KB base RAM (1KB system at $0000-$03FF, 4KB user at $1000
 3. Base RAM regions accept read/write at $0000-$03FF and $1000-$1FFF.
 4. Expansion configurations are selectable via profile/resources (later slice).
 5. Open-bus and I/O window rules match VICE for validated address ranges.
+6. `ac-vici-fetch-physical-open-bus`. For VIC-I matrix and glyph fetches with VFLI disabled, the bus reads the byte from character ROM at $8000-$8FFF or physical base RAM at $0000-$03FF and $1000-$1FFF. At $9400-$97FF the byte equals the physical color-RAM cell at that address. In every other region, including BLK0 when installed for the CPU, the byte is the old video data latch AND ($F0 OR the old video color latch). Each fetch reads the color cell at $9400 plus the low ten bits of the actual fetch address, then replaces both video latches and leaves the CPU data latch unchanged. Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vic20/vic-cycle.c:224-255,293-311`.
 
 ### Traceability
 
 - **Interfaces:** `IBus`, `IArchitectureDescriptor`
-- **Test Suite:** `Vic20SkeletonTests`, later `Vic20MemoryExpansionTests`
+- **Test Suite:** `Vic20SkeletonTests`, later `Vic20MemoryExpansionTests`. `Vic20VideoTests.Video_fetch_uses_physical_regions_and_its_own_open_bus` maps criterion 6 to both video standards.
 
 ---
 
@@ -104,10 +107,11 @@ Keyboard scanning uses VIA port lines (not CIA). Host key events map through a V
 1. Key press/release is visible to software scanning the matrix through VIA ports.
 2. Matrix layout matches VICE VIC-20 VKM / hardware mapping for the default layout.
 3. Disabled until wiring slice; skeleton builds without requiring host keyboard.
+4. `ac-via2-joy-right-selects-column-seven`. On the VIC-20, with VIA2 Port A configured as inputs, joystick Right clears bit 7 in the effective VIA2 Port B column select before scanning the reverse keyboard matrix. With no keys pressed, Right alone leaves VIA2 Port A inputs at FF and reads PB7 low. A pressed row-2 column-7 key with unselected Port B reads Port A FB only while Right selects that column. Releasing Right or disconnecting the joystick restores the ordinary column scan. The stock VIA2 Port B read still pulls bit 7 low directly for Right and respects the VIA direction/output merge. Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vic20/vic20via2.c:173-218`.
 
 ### Traceability
 
-- **Test Suite:** later `Vic20KeyboardTests`
+- **Test Suite:** `Vic20KeyboardTests`. `Joystick_right_selects_keyboard_column_seven` covers criterion 4, including release, disconnect and checkpoint restoration.
 
 ---
 

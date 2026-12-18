@@ -3,15 +3,6 @@ using ViceSharp.Abstractions;
 
 namespace ViceSharp.Host.Runtime;
 
-/// <summary>One memory write captured for time-travel: the address and the byte that was
-/// there BEFORE the write (so it can be reverse-applied to undo the write).</summary>
-public readonly record struct TickMemoryWrite(ushort Address, byte OldValue);
-
-/// <summary>One captured tick: a completed CPU instruction, the memory write-deltas that
-/// occurred during it, and a snapshot of each stateful chip's full state (empty when no
-/// stateful chips are wired).</summary>
-public sealed record TickRecord(CpuInstructionCompletedEvent Registers, TickMemoryWrite[] Writes, byte[] ChipState);
-
 /// <summary>
 /// BUG/FEAT TICKHIST: bounded ring of the last <see cref="Capacity"/> completed CPU
 /// instructions, each bundled with the memory write-deltas observed during it. The
@@ -21,6 +12,7 @@ public sealed record TickRecord(CpuInstructionCompletedEvent Registers, TickMemo
 /// the UI/RPC thread reads via <see cref="Snapshot"/> under a lock that the worker also
 /// takes only when finalizing a tick (not per write).
 /// </summary>
+/// <remarks>2026-12-12, FR-HOST-005 ac-06. Mechanical analyzer repair preserves the existing declarations, operation order, defaults and public contracts; no acceptance claim.</remarks>
 public sealed class TickHistoryRecorder
 {
     /// <summary>Number of most-recent instructions retained.</summary>
@@ -31,7 +23,8 @@ public sealed class TickHistoryRecorder
     private readonly TickRecord[] _ring = new TickRecord[Capacity];
     private readonly byte[][] _chipStateRing = new byte[Capacity][];
     private readonly List<TickMemoryWrite> _pending = new(16);
-    private readonly object _gate = new();
+    /// <remarks>2026-12-12: FR-HOST-005/ac-06. Use a private typed lock while retaining all existing critical-section boundaries and operation order.</remarks>
+    private readonly System.Threading.Lock _gate = new();
     private IReadOnlyList<IStatefulDevice> _statefulDevices = [];
     private int _chipStateSize;
     private int _head;   // next slot to write
@@ -125,32 +118,5 @@ public sealed class TickHistoryRecorder
         }
 
         _pending.Clear();
-    }
-}
-
-/// <summary>
-/// Reconstructs RAM as it was at a past captured tick by reverse-applying the write-deltas
-/// of every later tick onto a copy of the current (paused) memory image.
-/// </summary>
-public static class TickHistoryReconstruction
-{
-    /// <summary>
-    /// Mutates <paramref name="image"/> (the current memory, 64 KiB) in place so it reflects
-    /// memory as it was immediately after <c>ticks[targetIndex]</c> completed: for every tick
-    /// newer than the target, undo its writes (newest first, and in reverse order within a
-    /// tick) by restoring each address's old byte.
-    /// </summary>
-    public static void ReconstructInto(Span<byte> image, IReadOnlyList<TickRecord> ticks, int targetIndex)
-    {
-        ArgumentNullException.ThrowIfNull(ticks);
-        if (targetIndex < 0 || targetIndex >= ticks.Count)
-            throw new ArgumentOutOfRangeException(nameof(targetIndex));
-
-        for (var i = ticks.Count - 1; i > targetIndex; i--)
-        {
-            var writes = ticks[i].Writes;
-            for (var w = writes.Length - 1; w >= 0; w--)
-                image[writes[w].Address] = writes[w].OldValue;
-        }
     }
 }

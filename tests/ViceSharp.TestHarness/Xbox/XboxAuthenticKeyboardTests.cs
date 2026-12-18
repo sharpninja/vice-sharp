@@ -101,11 +101,12 @@ public sealed class XboxAuthenticKeyboardTests
         Assert.Empty(unresolved);
     }
 
+    /// <remarks>2026-12-12: FR-XBOXUI-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void AuthenticLayout_HasTrueWidths()
     {
         var layout = VirtualKeyboardLayout.Default;
-        var byName = layout.AllKeys.ToDictionary(k => k.KeyName + ":" + k.Kind, k => k);
+        var byName = layout.AllKeys.ToDictionary(k => k.KeyName + ":" + k.Kind, k => k, StringComparer.Ordinal);
 
         // TEST-XKBD-K1c: RETURN and SPACE are wider than a unit key; SPACE is the widest.
         var returnKey = layout.Rows[2][^1];
@@ -225,6 +226,7 @@ public sealed class XboxAuthenticKeyboardTests
         }
     }
 
+    /// <remarks>2026-12-12: FR-XBOXUI-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void AuthenticLayout_CarriesTheShiftedKeycapLegends()
     {
@@ -236,7 +238,7 @@ public sealed class XboxAuthenticKeyboardTests
         var layout = VirtualKeyboardLayout.Default;
         var byName = layout.AllKeys
             .Where(k => k.Kind == AppKeyKind.Key)
-            .ToDictionary(k => k.KeyName, k => k.ShiftedLabel);
+            .ToDictionary(k => k.KeyName, k => k.ShiftedLabel, StringComparer.Ordinal);
 
         Assert.Equal("!", byName["1"]);
         Assert.Equal("\"", byName["2"]);
@@ -260,6 +262,7 @@ public sealed class XboxAuthenticKeyboardTests
         Assert.Null(byName["Space"]);
     }
 
+    /// <remarks>2026-12-12: FR-XBOXUI-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public void RunStopAndShiftLock_CarryTheTwoLineKeycapLegends()
     {
@@ -268,7 +271,7 @@ public sealed class XboxAuthenticKeyboardTests
         // authentic two-line legends; under SHIFT (or C=, which sends the same $83)
         // the live keycap says RUN, the exact thing the chord inserts.
         var layout = VirtualKeyboardLayout.Default;
-        var runStop = layout.AllKeys.Single(k => k.KeyName == "RunStop");
+        var runStop = layout.AllKeys.Single(k => string.Equals(k.KeyName, "RunStop", StringComparison.Ordinal));
         var shiftLock = layout.AllKeys.Single(k => k.Kind == AppKeyKind.ShiftLatch);
 
         Assert.Equal("RUN\nSTOP", runStop.DisplayLabel);
@@ -279,8 +282,9 @@ public sealed class XboxAuthenticKeyboardTests
         Assert.Equal("RUN", VirtualKeycapGlyphs.For(runStop, shifted: false, commodore: true, lowercaseMode: false));
     }
 
+    /// <remarks>2026-12-12: FR-XBOXUI-006 (existing criteria: ac-01). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     private static VirtualKeyEntry Single(VirtualKeyboardLayout layout, string keyName)
-        => layout.AllKeys.Single(k => k.KeyName == keyName && k.Kind == AppKeyKind.Key);
+        => layout.AllKeys.Single(k => string.Equals(k.KeyName, keyName, StringComparison.Ordinal) && k.Kind == AppKeyKind.Key);
 
     private sealed class AuthenticSpyKeyboard : IMachineKeyboardInput
     {

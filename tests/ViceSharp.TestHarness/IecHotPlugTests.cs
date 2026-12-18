@@ -12,6 +12,7 @@ using Xunit;
 /// contributions and recomputes the lines, and a drive's device number is the VIA1 PortB jumper
 /// bits the DOS reads - settable at runtime.
 /// </summary>
+/// <remarks>2026-12-12: FR-IECHOTPLUG-001; TEST-IECHOTPLUG-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 public sealed class IecHotPlugTests
 {
     /// <summary>
@@ -78,6 +79,7 @@ public sealed class IecHotPlugTests
     /// Acceptance: detaching an endpoint that is pulling a line low recomputes that line high and
     ///   raises a LineChanged edge; a line still held by another endpoint stays low.
     /// </summary>
+    /// <remarks>2026-12-12: FR-IECHOTPLUG-001; TEST-IECHOTPLUG-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     public void DetachEndpoint_RemovesPullsAndRecomputes()
     {
@@ -92,7 +94,7 @@ public sealed class IecHotPlugTests
         var releasedHigh = false;
         iec.LineChanged += (_, e) =>
         {
-            if (e.Signal == IecInterSystemBus.Data && e.NewState)
+            if (string.Equals(e.Signal, IecInterSystemBus.Data, global::System.StringComparison.Ordinal) && e.NewState)
                 releasedHigh = true;
         };
 

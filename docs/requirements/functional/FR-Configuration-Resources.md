@@ -155,6 +155,7 @@ The emulator shall support autostarting programs from disk, tape, cartridge, or 
 3. Autostart injects launch commands through host input/control services at deterministic boundaries.
 4. Autostart failures leave existing media and machine state unchanged unless explicitly committed.
 5. Reset-plus-drive-8 autorun succeeds for a readable drive 8 D64 containing a runnable PRG and reports an explicit failed-precondition status when required host, media, runtime, or keyboard automation prerequisites are missing.
+6. `ac-testbench-refreshes-instruction-view`. An explicit console testbench PRG dispatch replaces the reset instruction view before the first opcode fetch. A PRG at $C000 containing `LDA #$2A; STA $D7FF` exits with $2A when debugcart is enabled, as required by the pinned debugcart store. VICE imports an explicit PC through `6510core.c:279–290`, which invalidates the translated bank before `JUMP`. Covered by `ViceArgsParserTests.ProcessSmoke_ViceTestbenchStyle_DebugCart_Prg_ExitCode`.
 
 ### Source References
 

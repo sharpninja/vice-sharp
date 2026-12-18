@@ -17,6 +17,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ViceSharp.Avalonia;
 
+/// <summary>Initializes application lifetimes and the existing opt-in development tooling.</summary>
+/// <remarks>2026-12-12, MEMORY-BESTPRACTICE-100 section 12: explicitly retain the existing Integer/current-culture parsing in the conditional development inspector; runtime defaults and gates are unchanged.</remarks>
 public partial class App : Application
 {
     private readonly Func<Window> _createMainWindow;
@@ -171,7 +173,8 @@ public partial class App : Application
             if (TryParseHost(Environment.GetEnvironmentVariable("VICESHARP_REMOTECONTROL_HOST"), out var host))
                 options.Host = host;
 
-            if (int.TryParse(Environment.GetEnvironmentVariable("VICESHARP_REMOTECONTROL_PORT"), out var port) && port > 0)
+            // 2026-12-12: retain the existing Integer/current-culture port parsing explicitly.
+            if (int.TryParse(Environment.GetEnvironmentVariable("VICESHARP_REMOTECONTROL_PORT"), global::System.Globalization.NumberStyles.Integer, global::System.Globalization.CultureInfo.CurrentCulture, out var port) && port > 0)
                 options.Port = port;
 
             // Interaction + live frames stay deny-by-default; opt in explicitly.

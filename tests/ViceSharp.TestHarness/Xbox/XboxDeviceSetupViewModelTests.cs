@@ -21,6 +21,7 @@ using Xunit;
 /// console, or XAML dependency (TR-MVVM-001) and uses plain <see cref="FactAttribute"/>
 /// (no console gate).
 /// </summary>
+/// <remarks>2026-12-13: FR-XDEV-001/ac-01. Use relative synthetic fixture paths without machine roots; preserve assertions, case identities, path aliases and mock controls. No new criterion or acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class XboxDeviceSetupViewModelTests
 {
@@ -106,14 +107,14 @@ public sealed class XboxDeviceSetupViewModelTests
         var vm = new XboxDeviceSetupViewModel(gateway);
         var drive8 = vm.Slots.Single(slot => slot.Slot == MediaSlot.Drive8);
 
-        await vm.AttachAsync(drive8, @"C:\games\zork.d64", isReadOnly: true, cancellationToken: ct);
+        await vm.AttachAsync(drive8, @"games/zork.d64", isReadOnly: true, cancellationToken: ct);
 
         Assert.Equal(MediaSlot.Drive8, gateway.AttachedSlot);
-        Assert.Equal(@"C:\games\zork.d64", gateway.AttachedPath);
+        Assert.Equal(@"games/zork.d64", gateway.AttachedPath);
         Assert.True(gateway.AttachedReadOnly);
         Assert.True(drive8.IsAttached);
         Assert.True(drive8.IsReadOnly);
-        Assert.Equal(@"C:\games\zork.d64", drive8.FilePath);
+        Assert.Equal(@"games/zork.d64", drive8.FilePath);
     }
 
     /// <summary>
@@ -134,7 +135,7 @@ public sealed class XboxDeviceSetupViewModelTests
         var drive8 = vm.Slots.Single(slot => slot.Slot == MediaSlot.Drive8);
         var payload = new byte[] { 1, 2, 3, 4 };
 
-        await vm.AttachAsync(drive8, @"C:\games\zork.d64", isReadOnly: false, payload, "zork.d64", ct);
+        await vm.AttachAsync(drive8, @"games/zork.d64", isReadOnly: false, payload, "zork.d64", ct);
 
         Assert.Equal(MediaSlot.Drive8, gateway.AttachedSlot);
         Assert.Same(payload, gateway.AttachedPayload);
@@ -158,7 +159,7 @@ public sealed class XboxDeviceSetupViewModelTests
         var vm = new XboxDeviceSetupViewModel(gateway);
         var tape = vm.Slots.Single(slot => slot.Slot == MediaSlot.Tape);
 
-        await vm.AttachAsync(tape, @"C:\tapes\game.tap", isReadOnly: false, cancellationToken: ct);
+        await vm.AttachAsync(tape, @"tapes/game.tap", isReadOnly: false, cancellationToken: ct);
         Assert.True(tape.IsAttached);
 
         await vm.EjectAsync(tape, ct);
@@ -181,7 +182,7 @@ public sealed class XboxDeviceSetupViewModelTests
     {
         var ct = TestContext.Current.CancellationToken;
         var gateway = new FakeXboxSettingsGateway();
-        await gateway.AttachMediaAsync(MediaSlot.Drive8, @"C:\a.d64", isReadOnly: false, ct);
+        await gateway.AttachMediaAsync(MediaSlot.Drive8, @"a.d64", isReadOnly: false, ct);
         var vm = new XboxDeviceSetupViewModel(gateway);
 
         await vm.RefreshAsync(ct);
@@ -189,7 +190,7 @@ public sealed class XboxDeviceSetupViewModelTests
         var drive8 = vm.Slots.Single(slot => slot.Slot == MediaSlot.Drive8);
         var drive9 = vm.Slots.Single(slot => slot.Slot == MediaSlot.Drive9);
         Assert.True(drive8.IsAttached);
-        Assert.Equal(@"C:\a.d64", drive8.FilePath);
+        Assert.Equal(@"a.d64", drive8.FilePath);
         Assert.False(drive9.IsAttached);
     }
 
@@ -211,7 +212,7 @@ public sealed class XboxDeviceSetupViewModelTests
         var vm = new XboxDeviceSetupViewModel(gateway);
         var drive8 = vm.Slots.Single(slot => slot.Slot == MediaSlot.Drive8);
 
-        await vm.AttachAsync(drive8, @"C:\disk.d64", isReadOnly: false, cancellationToken: ct);
+        await vm.AttachAsync(drive8, @"disk.d64", isReadOnly: false, cancellationToken: ct);
         await vm.SetTrueDriveAsync(drive8, enabled: true, cancellationToken: ct);
         var callsBefore = gateway.SetTrueDriveCallCount;
 
@@ -221,7 +222,7 @@ public sealed class XboxDeviceSetupViewModelTests
         Assert.True(gateway.SetTrueDriveCallCount > callsBefore);
         Assert.True(gateway.TrueDrive);
         Assert.Equal(8, gateway.TrueDriveDevice);
-        Assert.Equal(@"C:\disk.d64", gateway.TrueDriveDiskImagePath);
+        Assert.Equal(@"disk.d64", gateway.TrueDriveDiskImagePath);
         Assert.Equal(1542, gateway.TrueDriveModel);
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.IEC;
 
@@ -14,6 +15,12 @@ public sealed class IecDrive : IClockedDevice, IAddressSpace, IFloppyDrive
 
     public DeviceId Id => new DeviceId((uint)(0x000A + DriveNumber));
     public string Name => $"IEC Drive {DriveNumber}";
+    /// <summary>2026-11-26, TR-REU1764-C64-001 ac-metadata. Describe the shared drive type without a unit number or disk image.</summary>
+    public PeripheralMetadata Metadata => DeviceMetadata;
+
+    private static readonly PeripheralMetadata DeviceMetadata = new("commodore-iec-drive", "IEC Disk Drive",
+        "Commodore IEC serial disk drive.", ["c64", "c64c", "sx64", "c128", "vic20"], ["disk", "iec"]);
+
     public uint ClockDivisor => 1;
     public ClockPhase Phase => ClockPhase.Phi2;
     public ushort BaseAddress => (ushort)(0xC00 + DriveNumber * 0x10);
@@ -80,6 +87,36 @@ public sealed class IecDrive : IClockedDevice, IAddressSpace, IFloppyDrive
         CurrentTrack = 18;
         _motorRampCycles = 0;
         _motorRotationCycles = 0;
+    }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-virtual-drive-rollback. Saved drive state and original image identity.</summary>
+    internal sealed record RollbackState(bool Online, bool Motor, byte Track, long Ramp, long Rotation,
+        bool Atn, bool Clock, bool Data, ImmutableArray<byte> Sector, D64Image? Disk, ImmutableArray<byte> DiskBytes);
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-virtual-drive-rollback. Copy media and motor state before managed apply.</summary>
+    internal RollbackState CaptureRollback()
+    {
+        var disk = _diskImage;
+        return new(IsOnline, MotorOn, CurrentTrack, _motorRampCycles, _motorRotationCycles,
+            _atnLine, _clockLine, _dataLine, ImmutableArray.Create(_sectorBuffer.AsSpan()), disk,
+            disk is null ? default : ImmutableArray.Create(disk.RawData));
+    }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-c64-virtual-drive-rollback. Restore the original media, timing, and this endpoint's pulls.</summary>
+    internal void RestoreRollback(RollbackState saved)
+    {
+        if (saved.Disk is { } disk)
+            disk.RestoreCheckpointBytes(saved.DiskBytes.AsSpan());
+        _diskImage = saved.Disk;
+        saved.Sector.AsSpan().CopyTo(_sectorBuffer);
+        IsOnline = saved.Online;
+        CurrentTrack = saved.Track;
+        MotorOn = saved.Motor;
+        _motorRampCycles = saved.Ramp;
+        _motorRotationCycles = saved.Rotation;
+        SetAtn(saved.Atn);
+        SetClock(saved.Clock);
+        SetData(saved.Data);
     }
 
     /// <summary>

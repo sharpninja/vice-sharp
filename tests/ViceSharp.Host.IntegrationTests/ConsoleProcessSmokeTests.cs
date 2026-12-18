@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ViceSharp.TestHarness.Launcher;
 using Xunit;
 
 namespace ViceSharp.Host.IntegrationTests;
@@ -34,9 +35,7 @@ public sealed class ConsoleProcessSmokeTests
             var psi = CreateConsoleStartInfo("-debugcart", "-limitcycles", "100000", prgPath);
             var result = await RunConsoleProcessAsync(psi, TimeSpan.FromSeconds(20));
 
-            Assert.Equal(0x2A, result.ExitCode);
-            Assert.Contains("DebugCart", result.StandardOutput);
-            Assert.Contains("PRG dispatch PC set", result.StandardOutput);
+            ViceArgsParserTests.AssertDebugCartProgramExit(result.ExitCode, result.StandardOutput);
             AssertNoApplicationFault(result);
         }
         finally

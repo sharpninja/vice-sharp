@@ -37,22 +37,21 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // cycle 1 (vicii_cycle_start_of_frame, :453-456), so the raster line reads
     // screen_height-1 through cycle 0 and 0 from cycle 1.
     private bool _startOfFrame;
-    // PLAN-VICEPARITY-001 FR-VIC-RASTER-IRQ AC-02: one-cycle recognition
-    // pipeline for the raster-latch IRQ line rise. VICE sets irq_status bit 7
-    // and calls maincpu_set_irq_clk in the same cycle as the latch
-    // (vicii-irq.c:47-62), but the maincpu recognises a rising IRQ line with
-    // one cycle of latency (interrupt.c). The managed CPU samples the
-    // IInterruptLine directly, so the VIC presents the rise one tick after
-    // the latch; register state ($D019 source bits and bit 7) is latch-cycle
-    // exact. audit M12: shared by ALL VIC IRQ sources (raster, sprite
-    // collisions, light pen) via ScheduleInterruptRise, matching VICE's
-    // single vicii_irq_set_line path. System-level equivalence is proven by
-    // the READY snapshot lockstep gates.
+    // PLAN-VICEPARITY-001 FR-VIC-RASTER-IRQ AC-02 and audit M12.
+    // The legacy clock represents CPU IRQ recognition latency by holding
+    // the line rise for one tick. The VIC writes the $D019 bits immediately.
+    // All three VIC IRQ sources use ScheduleInterruptRise.
     private bool _irqAssertPending;
     // Distinct from _irqAssertPending. The pending flag is the one-cycle
     // rise that has not reached the line yet. This flag is the line VICE
     // restores with interrupt_restore_irq when irq_status bit 7 is set.
     private bool _irqLineHeld;
+
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-01/ac-06. The staged C64
+    /// publishes a VIC-II line change at its board source clock.
+    /// </summary>
+    internal Func<long>? ReadBoardSourceClock { get; set; }
     // PLAN-VICEPARITY-001 FR-VIC-REGISTERS AC-12/AC-13/AC-14: VICE
     // clear_collisions. A $D01E/$D01F read copies the accumulator and schedules
     // the clear; the accumulator is zeroed in the NEXT cycle
@@ -64,7 +63,9 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // written byte (vicii-mem.c:738/:338); the value resets to $FF once per
     // cycle at the end of the Phi2 section (vicii-cycle.c:604-605). Idle
     // sprite s-accesses on the Phi2 lanes consume it (vicii-fetch.c:112,135).
-    private byte _lastBusPhi2 = 0xFF;
+    // FR-VIC-010 ac-reset-phi2-bus-latch. VICE initializes the VIC-II
+    // state to zero and retains this byte through vicii_reset.
+    private byte _lastBusPhi2;
 
     /// <summary>
     /// PLAN-VICEPARITY-001 audit L2: the current Phi2 bus latch
@@ -74,10 +75,17 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// </summary>
     public byte LastBusPhi2 => _lastBusPhi2;
 
+    /// <summary>
+    /// 2026-11-28, FR-VIC-010 ac-reset-phi2-bus-latch. Close the PHI2
+    /// latch as in viciisc/vicii-cycle.c, including the cycle that
+    /// departs when a running C64 requests a power cycle.
+    /// </summary>
+    internal void ClosePhi2BusCycle() => _lastBusPhi2 = 0xFF;
+
     public ushort CurrentRasterLine { get; private set; }
-    
+
     private readonly VideoRenderer _renderer;
-    
+
     /// <inheritdoc />
     public byte[] FrameBuffer => _renderer.FrameBuffer;
 
@@ -87,20 +95,29 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// <summary>FR-CFG-003. Replace one rendered palette entry. Index is 0..15.</summary>
     public void SetPaletteColor(int index, byte red, byte green, byte blue)
         => _renderer.SetPaletteColor(index, red, green, blue);
-    
+
     /// <inheritdoc />
     public int FrameWidth => VideoRenderer.ScreenWidth;
-    
+
     /// <inheritdoc />
     public int FrameHeight => VideoRenderer.ScreenHeight;
-    
+
     /// <inheritdoc />
     public event EventHandler? FrameCompleted
     {
         add => _renderer.FrameCompleted += value;
         remove => _renderer.FrameCompleted -= value;
     }
-    
+
+    /// <summary>
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-vsync.
+    /// Notify board components at the raster-draw boundary with the line that just ended.
+    /// 2026-12-15, TR-SID-RESAMPLE-001/ac-live-fir-retunes-at-line-close.
+    /// Allow the C64 sound and drive clocks to subscribe independently.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0046:Use EventHandler<T> to declare events", Justification = "The internal raster clock notification passes a line number directly so every raster close can notify board devices without allocating an event payload.")]
+    internal event Action<int>? RasterDrawBoundary;
+
     // VICE-style: PAL timing (6567/6569)
     public const int PalCyclesPerLine = 63;
     public const int PalVisibleLines = 312;
@@ -130,6 +147,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // reg11_delay = regs[0x11] at the end of every cycle
     // (viciisc/vicii-cycle.c:607-608).
     private byte _reg11Delay;
+    private byte _ySmooth;
     private byte _refreshCounter;
     private readonly byte[] _videoBuffer = new byte[40];
     private readonly byte[] _colorBuffer = new byte[40];
@@ -181,6 +199,11 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // zero-initialised flags word before the first cycle (no visibility, no
     // sprite events).
     private int _rasterXPipe = -1;
+
+    /// <summary>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// The draw word retained by VICE across reset, consumed only on the first draw after native restore.</summary>
+    private uint _resetDrawCycleFlags;
+    private const uint NativeDrawVisibleMask = 0x00400000;
 
     // PLAN-VICEPARITY-001 audit H3: VICE vicii.prefetch_cycles
     // (viciisc/vicii-cycle.c:580-591). While BA is high the counter re-arms at
@@ -334,8 +357,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // write (vicii.last_color_reg / vicii.last_color_value in VICE's
     // vicii-draw-cycle.c). Set by Write() for $D020-$D02E; consumed and reset
     // by PixelSequencer.DrawColors8() via update_cregs() at each cycle end.
-    // 0xFF = no pending write. Internal so tests can inject a write without
-    // triggering the immediate MonitorColorStore path.
+    // 0xFF = no pending write.
 
     /// <summary>
     /// Pending colour-register index (maps to vicii.last_color_reg,
@@ -377,24 +399,24 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// counter).
     /// </summary>
     public int SpriteDmaCyclesThisFrame => _spriteDmaCyclesThisFrame;
-    
+
     /// <summary>
     /// TV system type for VIC-II timing
     /// </summary>
     public enum TvSystem { PAL, NTSC, PALN, SECAM }
-    
+
     /// <summary>
     /// Current TV system
     /// </summary>
     public virtual TvSystem System { get; protected set; } = TvSystem.PAL;
-    
+
     /// <summary>
     /// Is this PAL machine (6569) vs NTSC (6567)
     /// </summary>
     public bool IsPal => System == TvSystem.PAL;
-    
+
     public bool IsVBlank => CurrentRasterLine >= VisibleLines;
-    
+
     /// <summary>
     /// VICE-style: the bad-line condition exactly as check_badline evaluates it:
     /// allow_bad_lines AND (raster line low bits == YSCROLL). The raster window
@@ -404,17 +426,17 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// This is the instantaneous view; the operative per-cycle latch is _badLine.
     /// </summary>
     public bool IsBadLine => _allowBadLines && (CurrentRasterLine & 0x07) == YScroll;
-    
+
     /// <summary>
     /// Check if display is enabled (DEN bit in register $11)
     /// </summary>
     public bool IsDisplayEnabled => (_registers[0x11] & 0x10) != 0;
-    
+
     /// <summary>
     /// Check if current position is in vertical blank area
     /// </summary>
     public bool IsVerticalBlankArea => CurrentRasterLine < 51 || CurrentRasterLine >= 251;
-    
+
     /// <summary>
     /// VICE-style: DMA stealing state
     /// On badlines, VIC-II steals 40-63 cycles during display window for character data fetch.
@@ -436,6 +458,28 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         || _inSpriteDmaStallWindow0;
 
     /// <summary>
+    /// The matrix and sprite BA flags for the current VIC-II cycle.
+    /// 2026-11-26, TR-CYCLE-001 ac-02/ac-04. Use the pinned x64sc BA
+    /// table for both prefetch and the next CPU bus admission.
+    /// </summary>
+    internal bool NativeBaLow
+    {
+        get
+        {
+            if (_badLine && RasterX >= 11 && RasterX < 54)
+                return true;
+
+            var masks = CyclesPerLine switch
+            {
+                NtscCyclesPerLine => NtscSpriteBaMasks,
+                NtscOldCyclesPerLine => NtscOldSpriteBaMasks,
+                _ => PalSpriteBaMasks
+            };
+            return (uint)RasterX < (uint)masks.Length && (_spriteDmaActiveMask & masks[RasterX]) != 0;
+        }
+    }
+
+    /// <summary>
     /// BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001:
     /// Mandatory steal lags the START of BA (RDY 3-cycle delay) but must
     /// release with BA: VICE <c>check_ba</c> runs the CPU on the first
@@ -454,47 +498,47 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// Check if VIC-II is currently accessing character generator (cycle 54-64 of badline; latch-driven)
     /// </summary>
     public bool IsCharacterAccess => _badLine && RasterX >= 54 && RasterX < CyclesPerLine;
-    
+
     /// <summary>
     /// VICE-style: Screen memory address from registers
     /// </summary>
     public ushort ScreenMemoryBase => (ushort)((_registers[0x18] & 0xF0) << 6);
-    
+
     /// <summary>
     /// VICE-style: Character generator base address
     /// </summary>
     public ushort CharacterBase => (ushort)((_registers[0x18] & 0x0E) << 10);
-    
+
     /// <summary>
     /// VICE-style: Get current cycle within line
     /// </summary>
     public byte CurrentCycle => (byte)(RasterX % CyclesPerLine);
-    
+
     /// <summary>
     /// VICE-style: Check if this a badline (raster line 30-49)
     /// </summary>
     public bool IsCurrentLineBad => IsBadLine;
-    
+
     /// <summary>
     /// VICE-style: Frame rate based on TV system
     /// </summary>
     public double FrameRate => _frameRate;
-    
+
     /// <summary>
     /// VICE-style: Cycles per line based on TV system
     /// </summary>
     public int CyclesPerLine => _cyclesPerLine;
-    
+
     /// <summary>
     /// VICE-style: Visible lines based on TV system
     /// </summary>
     public int VisibleLines => _visibleLines;
-    
+
     /// <summary>
     /// VICE-style: Total lines based on TV system
     /// </summary>
     public int TotalLines => _totalLines;
-    
+
     public byte RasterX;
     public uint CycleCounter;
     // PERF-VIC-002/003: initialized to non-null defaults in constructor so ReadVideoMemory
@@ -503,10 +547,18 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     public Func<ushort, byte> VideoMemoryReader { get; set; } = null!;
     public Func<byte, byte> Phi1MemoryReader { get; set; } = null!;
     public byte LastReadPhi1 { get; private set; }
-    
+
+    /// <summary>
+    /// Completes the board's memory access for the departing PHI2 cycle.
+    /// The argument is that cycle's zero-based raster position.
+    /// 2026-11-25, FR-VIC-010 ac-02/ac-07. VICE completes sprite PHI2
+    /// before advancing to the next PHI1 in vicii_cycle.
+    /// </summary>
+    public Action<byte>? CompletePhi2Memory { get; set; }
+
     // VICE-style: Border configuration
     public enum BorderSide { None, Normal, Extended }
-    
+
     /// <summary>
     /// Check if current position is in border area (VICE-style)
     /// </summary>
@@ -517,7 +569,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         if (RasterX < 31 || RasterX >= 56 + 31) return BorderSide.Normal;
         return BorderSide.None;
     }
-    
+
     /// <summary>
     /// Check if current position is in vertical border area
     /// </summary>
@@ -530,7 +582,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             ? BorderSide.Extended
             : BorderSide.Normal;
     }
-    
+
     // PLAN-VICRENDER-001: per-line border colour-change log. The renderer draws each scanline
     // once at line-wrap; for cycle-stable raster bars the demo rewrites $D020 mid-line, so we
     // record every mid-line change (its in-line cycle RasterX + new low-nibble colour) and let
@@ -579,17 +631,17 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// Get border color from register $20
     /// </summary>
     public byte BorderColor => _registers[0x20];
-    
+
     /// <summary>
     /// Get background color from register $21
     /// </summary>
     public byte BackgroundColor => _registers[0x21];
-    
+
     /// <summary>
     /// Get auxiliary color from register $22
     /// </summary>
     public byte AuxiliaryColor => _registers[0x22];
-    
+
     // VICE-style: Video mode configuration
     public enum VideoMode { StandardText, MulticolorText, Bitmap, ExtendedBackground }
 
@@ -636,32 +688,32 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             return VicIIDisplayMode.StandardText;
         }
     }
-    
+
     /// <summary>
     /// Column mode (40 columns vs 38 columns)
     /// </summary>
     public enum ColumnMode { Normal38, Wide40 }
-    
+
     /// <summary>
     /// Color mode (single or multicolor)
     /// </summary>
     public enum ColorMode { Single, Multi }
-    
+
     /// <summary>
     /// Sprite expansion mode (normal or double)
     /// </summary>
     public enum SpriteExpansion { Normal, Double }
-    
+
     /// <summary>
     /// Sprite display mode (normal or multicolor)
     /// </summary>
     public enum SpriteColorMode { Normal, Multi }
-    
+
     /// <summary>
     /// Sprite priority relative to background
     /// </summary>
     public enum SpritePriority { InFront, Behind }
-    
+
     /// <summary>
     /// Get current video mode from register $11 bit 4-6
     /// </summary>
@@ -683,17 +735,17 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             };
         }
     }
-    
+
     /// <summary>
     /// Get character/color data pointer base (bits 0-3 of register $18)
     /// </summary>
     public ushort CharacterPointerBase => (ushort)((_registers[0x18] & 0x0F) << 10);
-    
+
     /// <summary>
     /// Get bitmap pointer base (bit 3 of register $18)
     /// </summary>
     public ushort BitmapPointerBase => (ushort)((_registers[0x18] & 0x08) << 10);
-    
+
     /// <summary>
     /// Column mode (40 columns vs 38 columns)
     /// </summary>
@@ -702,7 +754,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         0 => ColumnMode.Normal38,
         _ => ColumnMode.Wide40
     };
-    
+
     /// <summary>
     /// Color mode (single or multicolor)
     /// </summary>
@@ -711,12 +763,12 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         0 => ColorMode.Single,
         _ => ColorMode.Multi
     };
-    
+
     /// <summary>
     /// Get screen memory address (10-bit from registers)
     /// </summary>
     public ushort ScreenMemoryAddress => ScreenMemoryBase;
-    
+
     // VICE-style: Sprite state
     private readonly SpriteState[] _sprites = new SpriteState[8];
 
@@ -755,55 +807,55 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // sprite.Data as-is) from the VideoMemoryReader fallback (advance mc by 3).
         public bool DataValid;
     }
-    
+
     /// <summary>
     /// Get sprite X position (11-bit, VICE-style)
     /// </summary>
     public ushort GetSpriteX(int spriteNum) => _sprites[spriteNum].X;
-    
+
     /// <summary>
     /// Get sprite Y position
     /// </summary>
     public byte GetSpriteY(int spriteNum) => _sprites[spriteNum].Y;
-    
+
     /// <summary>
     /// Get sprite X expansion mode
     /// </summary>
-    public SpriteExpansion GetSpriteExpansionX(int spriteNum) => _sprites[spriteNum].IsExpandedX 
-        ? SpriteExpansion.Double 
+    public SpriteExpansion GetSpriteExpansionX(int spriteNum) => _sprites[spriteNum].IsExpandedX
+        ? SpriteExpansion.Double
         : SpriteExpansion.Normal;
-    
+
     /// <summary>
     /// Get sprite Y expansion mode
     /// </summary>
-    public SpriteExpansion GetSpriteExpansionY(int spriteNum) => _sprites[spriteNum].IsExpandedY 
-        ? SpriteExpansion.Double 
+    public SpriteExpansion GetSpriteExpansionY(int spriteNum) => _sprites[spriteNum].IsExpandedY
+        ? SpriteExpansion.Double
         : SpriteExpansion.Normal;
-    
+
     /// <summary>
     /// Get sprite color mode
     /// </summary>
-    public SpriteColorMode GetSpriteColorMode(int spriteNum) => _sprites[spriteNum].IsMulticolor 
-        ? SpriteColorMode.Multi 
+    public SpriteColorMode GetSpriteColorMode(int spriteNum) => _sprites[spriteNum].IsMulticolor
+        ? SpriteColorMode.Multi
         : SpriteColorMode.Normal;
-    
+
     /// <summary>
     /// Get sprite priority
     /// </summary>
-    public SpritePriority GetSpritePriority(int spriteNum) => _sprites[spriteNum].IsPriority 
-        ? SpritePriority.Behind 
+    public SpritePriority GetSpritePriority(int spriteNum) => _sprites[spriteNum].IsPriority
+        ? SpritePriority.Behind
         : SpritePriority.InFront;
-    
+
     /// <summary>
     /// Get sprite color
     /// </summary>
     public byte GetSpriteColor(int spriteNum) => _sprites[spriteNum].Color;
-    
+
     /// <summary>
     /// Sprite collision types (VICE-style)
     /// </summary>
     public enum SpriteCollisionType { None, SpriteSprite, SpriteBackground }
-    
+
     /// <summary>
     /// Get sprite-sprite collision mask from register $1E (non-clearing peek into the latch).
     /// </summary>
@@ -813,30 +865,30 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// Get sprite-background collision mask from register $1F (non-clearing peek into the latch).
     /// </summary>
     public byte SpriteBackgroundCollision => _spriteBackgroundCollisionLatch;
-    
+
     // VICE-style: Interrupt sources
     public enum InterruptSource { None, Raster, SpriteSprite, SpriteBackground, LightPen, Timer }
-    
+
     /// <summary>
     /// Get interrupt flags from register $19
     /// </summary>
     public byte InterruptFlags => _registers[0x19];
-    
+
     /// <summary>
     /// Get interrupt mask from register $1A
     /// </summary>
     public byte InterruptMask => _registers[0x1A];
-    
+
     /// <summary>
     /// Check if raster interrupt is enabled
     /// </summary>
     public bool IsRasterInterruptEnabled => (_registers[0x1A] & 0x01) != 0;
-    
+
     /// <summary>
     /// Get current raster IRQ line
     /// </summary>
     public ushort RasterIrqLine => _rasterIrqLine;
-    
+
     /// <summary>
     /// Set raster IRQ line. Like the $D011/$D012 stores it never touches the
     /// raster_irq_triggered edge guard; only the per-cycle comparison arms and
@@ -847,7 +899,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     {
         _rasterIrqLine = (ushort)(line & 0x01FF);
     }
-    
+
     /// <summary>
     /// Clear sprite collision flags
     /// </summary>
@@ -870,7 +922,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// </summary>
     public bool CheckSpriteBackgroundCollision(int spriteNum) =>
         (_spriteBackgroundCollisionLatch & (1 << spriteNum)) != 0;
-    
+
     /// <summary>
     /// Check if sprite is visible at current raster position
     /// </summary>
@@ -882,26 +934,26 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         return RasterX >= s.X && RasterX < s.X + width &&
                CurrentRasterLine >= s.Y && CurrentRasterLine < s.Y + height;
     }
-    
+
     // VICE-style: RSEL/CSEL for border control
     private bool Rsel => (_registers[0x11] & 0x08) != 0;  // Row select (25 vs 24 rows)
     private bool Csel => (_registers[0x16] & 0x08) != 0;  // Column select (40 vs 38 cols)
-    
+
     /// <summary>
     /// VICE-style: Upper border start line
     /// </summary>
     public int UpperBorderStart => Rsel ? 51 : 55;
-    
+
     /// <summary>
     /// VICE-style: Lower border start line
     /// </summary>
     public int LowerBorderStart => Rsel ? 251 : 247;
-    
+
     /// <summary>
     /// VICE-style: Left border pixel position
     /// </summary>
     public int LeftBorderPixel => Csel ? 24 : 31;
-    
+
     /// <summary>
     /// VICE-style: Right border end pixel position
     /// </summary>
@@ -1058,11 +1110,12 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             _ => false,
         };
     }
-    
+
     /// <summary>
     /// VICE-style: Y scroll value (bits 0-2 of $D011)
     /// </summary>
-    public byte YScroll => (byte)(_registers[0x11] & 0x07);
+    /// <summary>2026-11-28, ac-c64-native-vic-vertical-scroll. The bad-line comparator's live vertical scroll.</summary>
+    public byte YScroll => _ySmooth;
 
     private int FirstVisibleBadLine
     {
@@ -1110,12 +1163,12 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// covered by VideoRenderer.
     /// </summary>
     public byte XScroll => (byte)(_registers[0x16] & 0x07);
-    
+
     /// <summary>
     /// VICE-style: Is this a forced badline (FLI support)
     /// </summary>
     public bool IsForcedBadline => IsDisplayEnabled && (CurrentRasterLine & 7) == YScroll;
-    
+
     private readonly IBus _bus;
     private readonly IInterruptLine _irqLine;
 
@@ -1138,6 +1191,13 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
 
     public IReadOnlyList<IInterruptLine> ConnectedLines => new[] { _irqLine };
 
+    /// <summary>
+    /// Creates the VIC-II with the pinned cold sprite state.
+    /// 2026-11-25, FR-VIC-010 ac-07. VICE's vicii_new_sprites_init sets
+    /// every expansion flip-flop, once per new chip.
+    /// </summary>
+    /// <param name="bus">Machine bus used by the default memory reader.</param>
+    /// <param name="irqLine">Shared VIC-II interrupt line.</param>
     public Mos6569(IBus bus, IInterruptLine irqLine)
     {
         _bus = bus;
@@ -1149,6 +1209,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         Phi1MemoryReader = _ => (byte)0;
         // PLAN-VICEPARITY-001 V3: construct after arrays are initialized (field initializers run first).
         _pixelSequencer = new PixelSequencer(_registers, _videoBuffer, _colorBuffer, this);
+        for (var sprite = 0; sprite < _sprites.Length; sprite++)
+            _sprites[sprite].ExpFlop = true;
     }
 
     /// <summary>
@@ -1179,8 +1241,15 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
     /// <inheritdoc />
+    /// <remarks>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags.
+    /// Departing PHI2 follows the zero current word even when the first draw has a retained word.</remarks>
     public void Tick()
     {
+        // 2026-11-25, FR-VIC-010 ac-07. VICE resets cycle_flags to zero
+        // even though the reset raster coordinate names a sprite slot.
+        // The current cycle slot is absent even if reset retained a separate draw word.
+        if (_rasterXPipe >= 0)
+            CompletePhi2Memory?.Invoke(CurrentCycle);
         CycleCounter++;
         RasterX++;
 
@@ -1189,319 +1258,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // maincpu recognition point; VICE interrupt.c applies one cycle of
         // latency to a rise that vicii-irq.c asserted with the latch). All
         // VIC sources share this path: raster, sprite collisions, light pen.
-        if (_irqAssertPending)
-        {
-            _irqAssertPending = false;
-            RefreshInterruptLine();
-        }
-
-        // audit M10: the deferred $D01E/$D01F collision clear no longer runs
-        // here; VICE applies it AFTER the cycle's draw has accumulated
-        // collisions (vicii-cycle.c:411-425), so it lives in the sprite draw
-        // block below.
-
-        if (RasterX >= CyclesPerLine)
-        {
-            int completedLine = CurrentRasterLine;
-            CaptureHorizontalBorderForCompletedLine(CurrentRasterLine);
-            RasterX = 0;
-
-            if (completedLine == TotalLines - 1)
-            {
-                // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-12: completing the last
-                // line arms start_of_frame; the raster line itself stays at
-                // screen_height-1 through this cycle 0 and the frame reset is
-                // applied one cycle later (VICE vicii_cycle_end_of_line,
-                // viciisc/vicii-cycle.c:220-226, with :453-456). Start-of-line
-                // processing still runs at cycle 0 (:447-451), and the frame
-                // completion event fires here exactly as before.
-                _startOfFrame = true;
-                HandleStartOfLine(completedLine);
-                _renderer.NotifyFrameCompleted();
-            }
-            else
-            {
-                CurrentRasterLine++;
-
-                bool leftBorderOpen = !_mainBorderActive;
-                UpdateVerticalBorderForLineStart();
-                CaptureHorizontalBorderForLineStart(CurrentRasterLine, leftBorderOpen);
-                HandleStartOfLine(completedLine);
-
-                // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 /
-                // TEST-VIC-001: account sprite DMA cycle theft
-                // for this scanline, exactly once per line.
-                AccountSpriteDmaForRasterLine(CurrentRasterLine);
-
-                // PLAN-VICEPARITY-001 V6: per-pixel sprite collision now handled by
-                // DrawSprites8 in the per-cycle tick path (below). The geometric
-                // ProcessSpriteCollisionsForRasterLine call is removed.
-
-                // PERF-RENDER-001: trigger render exactly once per completed line instead of
-                // calling _renderer.Tick() every cycle (19,656x/frame) and checking
-                // RasterX==0 inside the renderer. Matches original timing: line N is rendered
-                // when line N+1 begins (CurrentRasterLine>0 guard from original Tick()).
-                // The frame boundary fires FrameCompleted instead (no render, see above).
-                // Notify host subscribers of the line about to be rendered so they can reprogram
-                // VIC mode registers (raster split). The render call below samples those registers,
-                // so a synchronous handler that writes $D011/$D016/$D018 affects this exact line.
-                _pubSub?.Publish(RasterLineEvent.Topic, new RasterLineEvent(completedLine, CurrentRasterLine));
-                _renderer.NotifyLineCompleted(completedLine);
-            }
-
-            // PLAN-VICRENDER-001: the logs held the completed line's mid-line $D020/$D021 changes
-            // and have now been consumed by the render. The final colours become the next line's
-            // entry colours; reset the change logs for the line just started.
-            _borderEntryColour = _registers[0x20];
-            _borderChangeCount = 0;
-            _bgEntryColour = _registers[0x21];
-            _bgChangeCount = 0;
-
-            // PLAN-VICEPARITY-001 V3 FR-VIC-DRAW-GFX: clear the pixel sequencer's line buffers
-            // and reset dmli for the new line. Called after NotifyLineCompleted / NotifyFrameCompleted
-            // has consumed LineIndices for the completed line.
-            _pixelSequencer.BeginLine();
-        }
-        else
-        {
-            // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-12: apply the armed frame
-            // reset at raster cycle 1 (VICE vicii_cycle_start_of_frame,
-            // viciisc/vicii-cycle.c:202-218 via :453-456).
-            if (_startOfFrame && RasterX == 1)
-            {
-                ApplyFrameStart();
-            }
-
-            UpdateBorderFlipFlopsForCurrentCycle();
-        }
-
-        // PLAN-VICEPARITY-001 FR-VIC-RASTER-IRQ AC-02/AC-03/AC-04/AC-11: the
-        // per-cycle raster comparison runs AFTER the line update in the same
-        // cycle, so the latch appears at raster cycle 0 of a matching line
-        // (cycle 1 for line 0, which only exists from the frame reset on).
-        // raster_irq_triggered fires once per non-match-to-match edge and is
-        // reset only here, never by a register store.
-        // VICE viciisc/vicii-cycle.c:463-474 with vicii_irq_raster_trigger
-        // (vicii-irq.c:116-121, idempotent irq_status bit 0 set).
-        if (CurrentRasterLine == _rasterIrqLine)
-        {
-            if (!_rasterIrqTriggered)
-            {
-                _rasterIrqTriggered = true;
-                if ((_registers[0x19] & 0x01) == 0)
-                {
-                    _registers[0x19] |= 0x01;
-                    // vicii_irq_set_line (vicii-irq.c:36-45): bit 7 mirrors the
-                    // IRQ output in the same cycle as the latch; the managed
-                    // IInterruptLine rise itself is presented next tick (the
-                    // maincpu recognition point, see _irqAssertPending).
-                    ScheduleInterruptRise();
-                }
-            }
-        }
-        else
-        {
-            _rasterIrqTriggered = false;
-        }
-
-        // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-15: per-cycle DEN re-check on the
-        // first DMA line. VICE viciisc/vicii-cycle.c:523-526: on every cycle of
-        // line $30 while bad lines are not yet allowed, allow_bad_lines takes the
-        // current DEN bit, so a mid-line DEN write arms the latch immediately.
-        if (CurrentRasterLine == FirstDmaLine && !_allowBadLines)
-        {
-            _allowBadLines = IsDisplayEnabled;
-        }
-
-        // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-04/AC-16: per-cycle badline latch.
-        // VICE viciisc/vicii-cycle.c:528-531 runs check_badline every cycle while
-        // allowed; check_badline (:51-60) latches bad_line from the raw ysmooth
-        // match (no raster-range clamp) and forces idle_state = 0 on every
-        // matching cycle, not just at the VC update.
-        if (_allowBadLines)
-        {
-            if ((CurrentRasterLine & 0x07) == YScroll)
-            {
-                _badLine = true;
-                _idleState = false;
-
-                // BACKFILL-VIDEO-001 / FR-VIC-006 / TR-CYCLE-001 / TEST-VIC-001:
-                // count this scanline as a bad line exactly once, on the first
-                // cycle at which the latch fires for the line.
-                if (_lastBadLineCounted != CurrentRasterLine)
-                {
-                    _badLineCountThisFrame++;
-                    _lastBadLineCounted = CurrentRasterLine;
-                }
-            }
-            else
-            {
-                _badLine = false;
-            }
-        }
-
-        // BACKFILL-VIDEO-001 / TR-VIC-EDGE-003 / FR-VIC-001 / TEST-VIC-001:
-        // VC update at VICE cycle 14 / managed RasterX 13 (VICII_PAL_CYCLE(14) = 13).
-        // Resets vc to vcbase and vmli to 0. On a bad line (per-cycle latch), also
-        // resets rc to 0. VICE viciisc/vicii-cycle.c:541-549; the idle exit is
-        // handled per cycle by check_badline above (PLAN-VICEPARITY-001
-        // FR-VIC-CYCLE AC-04), exactly as in VICE.
-        if (RasterX == 13)
-        {
-            _videoCounter = _vcBase;
-            _videoMatrixLineIndex = 0;
-            if (_badLine)
-            {
-                _rowCounter = 0;
-                CaptureRenderMatrixRowForCurrentLine();
-            }
-        }
-
-        // BACKFILL-VIDEO-001 / TR-VIC-EDGE-003 / FR-VIC-001 / TEST-VIC-001:
-        // RC update at VICE cycle 58 / managed RasterX 57 (VICII_PAL_CYCLE(58) = 57).
-        // If rc == 7: enter idle state and capture vcbase = vc. Then if !idle_state
-        // or bad_line: increment rc, clear idle_state. The two branches use the
-        // updated idle_state from the first branch, so a bad line both sets idle (rc==7
-        // case) then immediately clears it (second branch bad_line=1).
-        // VICE viciisc/vicii-cycle.c:551-563 (bad_line is the per-cycle latch).
-        if (RasterX == 57)
-        {
-            if (_rowCounter == 7)
-            {
-                _idleState = true;
-                _vcBase = _videoCounter;
-            }
-            if (!_idleState || _badLine)
-            {
-                _rowCounter = (byte)((_rowCounter + 1) & 0x7);
-                _idleState = false;
-            }
-        }
-
-        UpdateSpriteDmaLatchForCurrentCycle();
-        UpdateSpriteSequencerForCurrentCycle();
-
-        // PLAN-VICEPARITY-001 audit H3: BA/prefetch countdown, VICE
-        // viciisc/vicii-cycle.c:572-591. BA is low on bad-line fetch cycles
-        // (BaFetch, chip-model rc11-53) and on sprite BA cycles for sprites
-        // with DMA latched (vicii_check_sprite_ba, vicii-fetch.c:301-307).
-        // While BA is high the counter re-arms at 3+1; each BA-low cycle
-        // decrements it BEFORE this cycle's fetches so the first c-access of a
-        // standard bad line (cycle 15, BA low since 12) reads real data.
-        {
-            bool baLow = _badLine && RasterX >= 11 && RasterX < 54;
-            byte[] spriteBaMasks = CyclesPerLine == NtscCyclesPerLine
-                ? NtscSpriteBaMasks
-                : CyclesPerLine == NtscOldCyclesPerLine ? NtscOldSpriteBaMasks : PalSpriteBaMasks;
-            if (!baLow && (uint)RasterX < (uint)spriteBaMasks.Length)
-            {
-                baLow = (_spriteDmaActiveMask & spriteBaMasks[RasterX]) != 0;
-            }
-
-            if (baLow)
-            {
-                if (_prefetchCycles != 0)
-                    _prefetchCycles--;
-            }
-            else
-            {
-                _prefetchCycles = 3 + 1;
-            }
-        }
-
-        // PERF-VIC-003: Phi1MemoryReader initialized to non-null default in constructor;
-        // direct invoke eliminates null check per cycle.
-        LastReadPhi1 = Phi1MemoryReader(CurrentCycle);
-
-        // PLAN-VICEPARITY-001 audit H2: reset the draw-buffer offset at raster
-        // cycle 1, exactly where VICE does it (vicii_draw_cycle,
-        // vicii-draw-cycle.c:674-677). Combined with the colour ring delay this
-        // places cycle k's pixels at LineIndices[8*(k-1)], identical to VICE's
-        // dbuf indexing (dbuf[8k] = render_buffer of cycle k).
-        if (RasterX == 1)
-        {
-            _pixelSequencer.DbufOffset = 0;
-        }
-
-        // PLAN-VICEPARITY-001 V3 FR-VIC-DRAW-GFX / FR-VIC-XSCROLL + audit H1:
-        // per-cycle pixel sequencer. vis_en comes from the PREVIOUS cycle's
-        // flags via the cycle_flags_pipe equivalent (_rasterXPipe): VICE's
-        // VISIBLE_M covers the FetchC cycles rc14-53, so the delayed gate
-        // fires on rc15-54 and pairs the g-access fetched THIS cycle with the
-        // matching vbuf/cbuf cell (vicii-draw-cycle.c:679 draw_graphics8
-        // consuming cycle_flags_pipe, load block :275-294). vborder and
-        // idle_state stay live, exactly as VICE reads vicii.vborder and
-        // vicii.idle_state inside the load block.
-        {
-            bool psVisEn = _rasterXPipe >= 14 && _rasterXPipe < 54 && !_verticalBorderActive;
-            _pixelSequencer.DrawGraphics8(RasterX, psVisEn, _verticalBorderActive, _idleState, LastReadPhi1);
-        }
-        // PLAN-VICEPARITY-001 V6 FR-VIC-SPRITE-RENDER / FR-VIC-SPRITE-COLLISION:
-        // per-cycle sprite pipeline. Runs AFTER DrawGraphics8 (PriBuffer ready) and
-        // BEFORE DrawColors8 (sprite symbolic codes resolve via Cregs like background).
-        // First-appearance IRQ: fire SS (bit 2) and SB (bit 1) only on the transition
-        // from zero to non-zero latch (VICE vicii-cycle.c:427-433).
-        {
-            bool canSs = (_spriteSpriteCollisionLatch == 0);
-            bool canSb = (_spriteBackgroundCollisionLatch == 0);
-            // audit H1: draw_sprites8 receives the piped flags too
-            // (vicii-draw-cycle.c:681), so xpos, ChkSprDisp and the
-            // SprPtr/SprDma1 pixel events all key off the previous cycle.
-            _pixelSequencer.DrawSprites8(_rasterXPipe, _spriteDisplayBits);
-            _spriteSpriteCollisionLatch       |= _pixelSequencer.SpriteSsCollisionThisCycle;
-            _spriteBackgroundCollisionLatch   |= _pixelSequencer.SpriteSbCollisionThisCycle;
-
-            // audit M10: apply the deferred $D01E/$D01F clear AFTER the draw
-            // accumulated this cycle's collisions and BEFORE the IRQ check
-            // (VICE vicii-cycle.c:413-425 between :411 and :427). A collision
-            // landing in the clear cycle is wiped and never raises an IRQ.
-            if (_pendingCollisionClear != 0)
-            {
-                if (_pendingCollisionClear == 0x1E)
-                    _spriteSpriteCollisionLatch = 0;
-                else
-                    _spriteBackgroundCollisionLatch = 0;
-                _pendingCollisionClear = 0;
-            }
-
-            byte irqBits = 0;
-            if (canSs && _spriteSpriteCollisionLatch     != 0) irqBits |= 0x04;
-            if (canSb && _spriteBackgroundCollisionLatch != 0) irqBits |= 0x02;
-            if (irqBits != 0)
-            {
-                // audit M12: same deferred line rise as the raster path
-                // (vicii_irq_sscoll/sbcoll_set -> vicii_irq_set_line).
-                _registers[0x19] |= irqBits;
-                ScheduleInterruptRise();
-            }
-        }
-        // PLAN-VICEPARITY-001 V7 FR-VIC-BORDER AC-01..07: per-cycle border pipeline.
-        // draw_border8 (vicii-draw-cycle.c:541-575) runs AFTER draw_sprites8 and BEFORE
-        // draw_colors8 so border pixels overlay graphics+sprite output and are resolved
-        // through the same cregs pipeline. border_state is the one-cycle-lagged main_border.
-        _pixelSequencer.DrawBorder8(_mainBorderActive);
-
-        // V4 FR-VIC-DRAW-COLOR: per-cycle colour resolution pipeline
-        // (vicii_draw_cycle -> draw_colors8, vicii-draw-cycle.c:627-663).
-        _pixelSequencer.DrawColors8();
-
-        // PLAN-VICEPARITY-001 audit H1: latch the flags pipe AFTER all four
-        // draw stages, mirroring "cycle_flags_pipe = vicii.cycle_flags" at the
-        // end of vicii_draw_cycle (vicii-draw-cycle.c:687).
-        _rasterXPipe = RasterX;
-
-        // audit L2: the Phi2 bus latch resets to $FF once per cycle (VICE
-        // viciisc/vicii-cycle.c:604-605); a CPU register access between ticks
-        // is therefore visible exactly to the following cycle's sprite lanes.
-        _lastBusPhi2 = 0xFF;
-
-        // PLAN-VICEPARITY-001 FR-VIC-FETCH AC-08 / FR-VIC-MATRIX-ADDR AC-08:
-        // latch the delayed video-mode copy at the end of the cycle so the next
-        // cycle's g-access sees the previous $D011. VICE
-        // viciisc/vicii-cycle.c:607-608 (reg11_delay = regs[0x11]).
-        _reg11Delay = _registers[0x11];
-
-        _registers[0x12] = (byte)CurrentRasterLine;
+        ApplyTickPhase37();
 
         // PLAN-VICEPARITY-001 FR-VIC-LIGHTPEN AC-06 + audit L4: a scheduled
         // pen trigger fires at the very end of its matching cycle, after
@@ -1578,12 +1335,36 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// 2026-11-25, FR-VIC-010 ac-04/ac-07. Reset leaves sprite control
+    /// registers and active execution state intact, as in vicii_reset.
+    /// The prefetch count and sampled PHI1 remain available for the
+    /// following cycle.
+    /// 2026-11-28, FR-VIC-010 ac-reset-phi2-bus-latch. The PHI2 latch
+    /// survives the chip reset and changes when a bus event or cycle closes.
+    /// A machine power cycle uses <see cref="ResetSpriteRegistersForPowerCycle"/>
+    /// before resetting the clock.
+    /// </remarks>
     public void Reset()
     {
-        Array.Clear(_registers, 0, _registers.Length);
+        ResetRasterAndIrqState();
+        ResetBorderAndFetchState();
+        ResetCollisionAndInputState();
+    }
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas. Reset the loaded presentation cursor with chip timing.</summary>
+    private void ResetRasterAndIrqState()
+    {
+        for (var address = 0; address < _registers.Length; address++)
+        {
+            if (!IsSpriteControlRegister(address))
+                _registers[address] = 0;
+        }
         CurrentRasterLine = 0;
         RasterX = ResetRasterCycle;
         CycleCounter = 0;
+        _renderer.ResetNativeRasterCanvas();
         // PLAN-VICRENDER-001: reset the per-line border + background colour-change logs.
         _borderEntryColour = 0;
         _borderChangeCount = 0;
@@ -1616,17 +1397,20 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         Array.Clear(_leftBorderOpenByRasterLine, 0, _leftBorderOpenByRasterLine.Length);
         Array.Clear(_rightBorderOpenByRasterLine, 0, _rightBorderOpenByRasterLine.Length);
         Array.Clear(_horizontalBorderLineCaptured, 0, _horizontalBorderLineCaptured.Length);
+    }
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Clear the pending word of a preceding native restore.</summary>
+    private void ResetBorderAndFetchState()
+    {
         CaptureVerticalBorderForCurrentLine();
         CaptureHorizontalBorderForLineStart(CurrentRasterLine, leftBorderOpen: false);
         _allowBadLines = false;
         _refreshCounter = 0;
-        // audit H1/H3: no draw flags piped yet (VICE's cycle_flags_pipe starts
-        // as the zero flags word) and the BA prefetch counter starts at 0; the
-        // first non-BA cycle re-arms it at 3+1 (vicii-cycle.c:587-591).
+        // audit H1/H3: no draw or departing PHI2 flags are valid after
+        // vicii_reset. The prefetch counter survives reset.
         _rasterXPipe = -1;
-        _prefetchCycles = 0;
-        // audit L2: idle Phi2 bus (vicii-cycle.c:604-605).
-        _lastBusPhi2 = 0xFF;
+        _resetDrawCycleFlags = 0;
         Array.Clear(_videoBuffer, 0, _videoBuffer.Length);
         Array.Clear(_colorBuffer, 0, _colorBuffer.Length);
         Array.Clear(_videoBufferDisplayValid, 0, _videoBufferDisplayValid.Length);
@@ -1642,7 +1426,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // per-cycle bad-line latch and the delayed $D011 copy on reset.
         _badLine = false;
         _reg11Delay = 0;
-        LastReadPhi1 = 0;
+        _ySmooth = 0;
         // BACKFILL-VIDEO-001: clear collision accumulators on reset.
         _spriteSpriteCollisionLatch = 0;
         _spriteBackgroundCollisionLatch = 0;
@@ -1653,12 +1437,13 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // BACKFILL-VIDEO-001: clear per-frame sprite-DMA counter on reset.
         _spriteDmaCyclesThisFrame = 0;
         _lastSpriteDmaLineCounted = -1;
-        _spriteDmaActiveMask = 0;
-        Array.Clear(_spriteDmaStartLines, 0, _spriteDmaStartLines.Length);
         _inSpriteDmaStallWindow0 = false;
         _inSpriteDmaStallWindow1 = false;
-        Array.Clear(_spriteDmaHeights, 0, _spriteDmaHeights.Length);
-        _spriteDisplayBits = 0;
+    }
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the next ordered Reset operations without changing their observations.</summary>
+    private void ResetCollisionAndInputState()
+    {
         // BACKFILL-VIDEO-001 / FR-VIC-001 / TEST-VIC-001: clear light-pen latch state on reset.
         _lightPenLatchedX = 0;
         _lightPenLatchedY = 0;
@@ -1675,6 +1460,28 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         VicLastColorRegWrite   = 0xFF;
         VicLastColorValueWrite = 0;
     }
+
+    /// <summary>
+    /// 2026-11-25, FR-VIC-010 ac-04/ac-07. Clears the sprite controls in
+    /// native register order on a machine power cycle. Real stores preserve
+    /// the position-cache updates and $D017 expansion side effects. The
+    /// existing in-flight DMA counters, pointer and data are retained.
+    /// </summary>
+    public void ResetSpriteRegistersForPowerCycle()
+    {
+        for (var address = 0; address < _registers.Length; address++)
+        {
+            if (IsSpriteControlRegister(address))
+                Write((ushort)(0xD000 + address), 0);
+        }
+    }
+
+    /// <summary>
+    /// 2026-11-25, FR-VIC-010 ac-04/ac-07. Sprite controls and the matrix
+    /// base used by pointer fetches, in VIC-II register numbering.
+    /// </summary>
+    private static bool IsSpriteControlRegister(int address) =>
+        address is <= 0x10 or 0x15 or 0x17 or 0x18 or >= 0x1B and <= 0x1D or >= 0x25 and <= 0x2E;
 
     // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 /
     // TEST-VIC-001: sprite DMA cycle accounting.
@@ -1722,10 +1529,15 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         _spriteDmaCyclesThisFrame += intersectingSprites * 2;
     }
 
+    /// <summary>
+    /// 2026-11-27, FR-VIC-007 ac-pal-vertical-border-latches-at-wrap.
+    /// Complete the new line's vertical border comparison and capture the live state.
+    /// </summary>
     private void UpdateVerticalBorderForLineStart()
     {
         CheckVerticalBorderTopForCurrentLine();
         CheckVerticalBorderBottomForCurrentLine();
+        _verticalBorderActive = _verticalBorderNextActive;
         CaptureVerticalBorderForCurrentLine();
     }
 
@@ -1739,16 +1551,6 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // sequence point as VICE's previous-cycle Phi2.
         CheckVerticalBorderTopForCurrentLine();
         CheckVerticalBorderBottomForCurrentLine();
-
-        // audit M5: the vborder flip-flop copies set_vborder at raster cycle 1
-        // (vicii-cycle.c:480-482, Phi2 of raster_cycle 0 = before the cycle-1
-        // draw), closing the border at the line start of the RSEL stop line
-        // instead of waiting for the left-border check.
-        if (RasterX == 1)
-        {
-            _verticalBorderActive = _verticalBorderNextActive;
-            CaptureVerticalBorderForCurrentLine();
-        }
 
         if (RasterX == LeftBorderCheckCycle)
         {
@@ -1855,7 +1657,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001:
     // PAL x64sc sprite p-/s-access pairs from VICE cycle_tab_pal in
     // native/vice/vice/src/viciisc/vicii-chip-model.c:111+ (SprPtr/SprDma*/BaSpr* entries).
-    private static readonly SpriteDmaAccess[] PalSpriteDmaAccesses =
+    private static readonly SpriteDmaAccess[] PalSpriteDmaSlots =
     [
         new(3, 0),
         new(4, 2),
@@ -1873,7 +1675,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // (SprDma1(3) at Phi1(1) etc, early wrap slots for sprites 0-2 at end of line).
     // Data-fetch side effects (latch at model check cycles, BA windows) now have the table
     // BACKFILL-VIDEO-001 / TR-VIC-EDGE-004: NTSC table (VICE vicii-chip-model.c:272+). Dispatch now active (see ComputeIsInSpriteDmaStallWindow / cached _inSpriteDmaStallWindow*).
-    private static readonly SpriteDmaAccess[] NtscSpriteDmaAccesses =
+    private static readonly SpriteDmaAccess[] NtscSpriteDmaSlots =
     [
         new(3, 0),
         new(4, 2),
@@ -1888,7 +1690,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001:
     // Old NTSC (64 cpl) per-model sprite DMA access table (for 6567R56A).
     // Derived from VICE cycle_tab_ntsc_old (vicii-chip-model.c:437+ per 019e6acc report) for 64cpl 6567R56A. Dispatch active.
-    private static readonly SpriteDmaAccess[] NtscOldSpriteDmaAccesses =
+    private static readonly SpriteDmaAccess[] NtscOldSpriteDmaSlots =
     [
         new(3, 0),
         new(4, 2),
@@ -1900,8 +1702,24 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         new(2, 62),
     ];
 
+    // Keep the test-visible arrays separate from the canonical draw coordinates.
+    private static readonly SpriteDmaAccess[] PalSpriteDmaAccesses = [.. PalSpriteDmaSlots];
+    private static readonly SpriteDmaAccess[] NtscSpriteDmaAccesses = [.. NtscSpriteDmaSlots];
+    private static readonly SpriteDmaAccess[] NtscOldSpriteDmaAccesses = [.. NtscOldSpriteDmaSlots];
+
+    /// <summary>FR-VIC-010/ac-01. Read the stock sprite DMA coordinates for the selected timing family.</summary>
+    internal static ReadOnlySpan<SpriteDmaAccess> GetCanonicalSpriteDmaSlots(int cyclesPerLine) =>
+        cyclesPerLine switch
+        {
+            NtscCyclesPerLine => NtscSpriteDmaSlots,
+            NtscOldCyclesPerLine => NtscOldSpriteDmaSlots,
+            _ => PalSpriteDmaSlots,
+        };
+
     // Public only for harness test access (Get*ForTest); real DMA dispatch now uses tables for non-PAL (cached in _inSpriteDmaStallWindow* after UpdateSpriteDmaLatchForCurrentCycle).
     // BACKFILL-VIDEO-001 / TR-VIC-EDGE-004 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001 (mocks validated, prod active).
+    /// <remarks>2026-12-12, FR-VIC-010/ac-01: make the measured Sequential layout explicit, preserving all slot fields and constructor parameters.</remarks>
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     public readonly record struct SpriteDmaAccess(int SpriteNumber, int FirstCurrentCycle);
 
     // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 / TEST-VIC-001:
@@ -2099,30 +1917,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             // audit M4: ChkSprDisp rides cycle 57 on PAL and old NTSC
             // (Phi1(58), vicii-chip-model.c:226/:552) but cycle 58 on NTSC-65
             // (Phi1(59), :389), matching the shifted sprite-0 p-access.
-            byte enabled = _registers[0x15];
-            int rasterLow = CurrentRasterLine & 0xFF;
-            for (int i = 0; i < 8; i++)
-            {
-                byte bit = (byte)(1 << i);
-                ref SpriteState sprite = ref _sprites[i];
-                sprite.Mc = sprite.McBase;
-                // DataValid is NOT cleared here. It persists until GetSpriteDataForRender
-                // consumes it (cleared on first read so each DMA2 cycle uses the data
-                // exactly once). Clearing here would destroy data latched via LatchSpriteData
-                // before cycle 57 (e.g. test stubs that call LatchSpriteData at cycle 54).
-                if ((_spriteDmaActiveMask & bit) != 0)
-                {
-                    if ((enabled & bit) != 0 && sprite.Y == rasterLow)
-                    {
-                        _spriteDisplayBits |= bit;
-                    }
-                    // else: display bit stays as-is (not cleared while DMA active)
-                }
-                else
-                {
-                    _spriteDisplayBits = (byte)(_spriteDisplayBits & ~bit);
-                }
-            }
+            ApplyUpdateSpriteSequencerForCurrentCyclePhase31();
         }
     }
 
@@ -2169,6 +1964,8 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// VideoMemoryReader at pointer-base + sprite.Mc when Data is zero (test harnesses
     /// without C64MemoryMap: BuildVicWithSprites sets VideoMemoryReader but does not
     /// call LatchSpriteData, so Data stays 0 until this fallback supplies the pattern).
+    /// 2026-11-27, ac-c64-native-vic-sprite-continuation. A board with a wired PHI2
+    /// fetch always consumes the hardware latch, including inactive sprite slots.
     /// </summary>
     internal uint GetSpriteDataForRender(int n)
     {
@@ -2176,7 +1973,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // Real-DMA path: LatchSpriteData set DataValid after loading all 3 bytes.
         // Return the latched data without modifying mc (LatchSpriteData already
         // advanced it 3 times, once per s-access byte).
-        if (sprite.DataValid)
+        if (CompletePhi2Memory is not null || sprite.DataValid)
         {
             // Consume the flag so a subsequent DMA2 cycle on the next line falls
             // through to the fallback path (keeping Mc advancing correctly).
@@ -2497,6 +2294,9 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// ROM the fetch address is composed as (addr_from &amp; $FF) |
     /// (addr_to &amp; $3F00) (:242-259). Each call performs one g-access:
     /// vmli++ and vc = (vc + 1) &amp; $3FF (:267-270).
+    /// 2026-11-28, FR-VIC-002/ac-pal-matrix-cursor-retains-exhausted-column.
+    /// Keep the exhausted cursor at 40 until the VC update clears VMLI
+    /// (pinned VICE viciisc/vicii-cycle.c:541-548).
     /// </summary>
     public ushort ConsumeGraphicsFetchAddress()
     {
@@ -2530,7 +2330,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             address = ComputeGraphicsFetchAddress(_reg11Delay);
         }
 
-        _videoMatrixLineIndex = (_videoMatrixLineIndex + 1) % _videoBuffer.Length;
+        _videoMatrixLineIndex++;
         _videoCounter = (ushort)((_videoCounter + 1) & 0x03FF);
         return address;
     }
@@ -2784,12 +2584,15 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
     /// <summary>
-    /// Raster line visible to a CPU $D011/$D012 read. VICE increments
-    /// <c>raster_line</c> in Phi2 of PAL cycle 0 after GET_ABS LOAD.
+    /// Returns the raster counter visible to a CPU $D011 or $D012 read.
+    /// 2026-11-26, FR-VIC-001 ac-pal-raster-register-source-slot.
+    /// On the source-ordered board, the CPU reads the live line before the
+    /// next VIC tick, as in VICE viciisc/vicii-mem.c:491-511. The legacy
+    /// scheduler advances the VIC first and compensates at the line boundary.
     /// </summary>
     private int CpuVisibleRasterLine()
     {
-        if (RasterX == 0 && CurrentRasterLine > 0)
+        if (ReadBoardSourceClock is null && RasterX == 0 && CurrentRasterLine > 0)
             return CurrentRasterLine - 1;
         return CurrentRasterLine;
     }
@@ -2801,91 +2604,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // BACKFILL-VIDEO-001 / TR-VIC-EDGE-006 / FR-VIC-001 /
         // TEST-VIC-001: VICE viciisc/vicii-mem.c:d019_read returns the
         // IRQ latch with bits 6-4 fixed high.
-        if (register == 0x19)
-        {
-            return (byte)(_registers[0x19] | 0x70);
-        }
-
-        if (register == 0x11)
-        {
-            var line11 = CpuVisibleRasterLine();
-            return (byte)((_registers[0x11] & 0x7F) | ((line11 & 0x100) >> 1));
-        }
-
-        if (register == 0x12)
-        {
-            // VICE GET_ABS LOAD is before CLK_INC raster_line++ at PAL cycle 0
-            // (Wolf64 2052030 nA=$7B mA=$7C at line $7C x=0).
-            return (byte)(CpuVisibleRasterLine() & 0xFF);
-        }
-
-        // BACKFILL-VIDEO-001 / FR-VIC-001 / TEST-VIC-001: $D013 returns the latched RasterX >> 1
-        // (or 0 if no LP trigger has fired yet this frame).
-        if (register == 0x13)
-        {
-            return _lightPenLatchedX;
-        }
-
-        // BACKFILL-VIDEO-001 / FR-VIC-001 / TEST-VIC-001: $D014 returns the latched raster line
-        // low byte (or 0 if no LP trigger has fired yet this frame).
-        if (register == 0x14)
-        {
-            return _lightPenLatchedY;
-        }
-
-        // PLAN-VICEPARITY-001 FR-VIC-REGISTERS AC-12: a $D01E read copies the
-        // sprite-sprite collision accumulator into regs[$1E], schedules the
-        // deferred clear, and returns the copy; the accumulator itself is NOT
-        // cleared inside the read (VICE viciisc/vicii-mem.c:520-535 d01e_read;
-        // the clear lands in the next cycle, vicii-cycle.c:413-425,
-        // finding 46).
-        if (register == 0x1E)
-        {
-            _registers[0x1E] = _spriteSpriteCollisionLatch;
-            _pendingCollisionClear = 0x1E;
-            return _registers[0x1E];
-        }
-
-        // PLAN-VICEPARITY-001 FR-VIC-REGISTERS AC-13: $D01F has the same
-        // deferred-clear contract for the sprite-background accumulator (VICE
-        // viciisc/vicii-mem.c:537-559 d01f_read, finding 46).
-        if (register == 0x1F)
-        {
-            _registers[0x1F] = _spriteBackgroundCollisionLatch;
-            _pendingCollisionClear = 0x1F;
-            return _registers[0x1F];
-        }
-
-        // BACKFILL-VIDEO-001 / FR-VIC-004 / FR-VIC-007 / TEST-VIC-001:
-        // Color registers $D020-$D02E use only the
-        // low 4 bits to encode a 16-color palette index. The upper 4 bits are
-        // unconnected on the chip and float high, so reads always report them
-        // as 1. This matches real-hardware behavior (writing $05 reads back as
-        // $F5).
-        if (register >= 0x20 && register <= 0x2E)
-        {
-            return (byte)(_registers[register] | 0xF0);
-        }
-
-        // BACKFILL-VIDEO-001 / FR-VIC-002 / FR-VIC-003 / FR-VIC-007 /
-        // TEST-VIC-001: $D016 control register 2. Bits 7-6 are
-        // unconnected on the real chip and float high; bit 5 is reserved
-        // (RES). Bits 4-0 (MCM, CSEL, XSCROLL2..0) carry real state. Force
-        // bits 7-6 to 1 on read.
-        if (register == 0x16)
-        {
-            return (byte)(_registers[register] | 0xC0);
-        }
-
-        // BACKFILL-VIDEO-001 / FR-VIC-002 / FR-VIC-003 / FR-VIC-008 /
-        // FR-VIC-009 / TEST-VIC-001: $D018 memory pointers. Bit 0 is
-        // unconnected on the real chip and floats high; bits 7-4 are the
-        // video matrix base (VM13..VM10) and bits 3-1 are the character
-        // bitmap base (CB13..CB11). Force bit 0 to 1 on read.
-        if (register == 0x18)
-        {
-            return (byte)(_registers[register] | 0x01);
-        }
+        { if (TryReadRegisterPhase39(ref @register, out var returnedValueAtCall39)) return returnedValueAtCall39; }
 
         // BACKFILL-VIDEO-001 / TR-VIC-EDGE-006 / FR-VIC-001 /
         // TEST-VIC-001: VICE viciisc/vicii-mem.c reads $D01A with
@@ -2907,53 +2626,17 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// 2026-11-27, FR-VIC-007 ac-pal-guest-color-store-draw-stage.
+    /// Timed color stores update the readable register and queue the draw lookup change.
+    /// </remarks>
     public void Write(ushort offset, byte value)
     {
         int register = (offset - BaseAddress) & 0x3F;
 
         // audit L2: every CPU store latches the written byte onto the Phi2
         // bus (VICE vicii-mem.c:338), before any register dispatch.
-        _lastBusPhi2 = value;
-
-        // audit M13: d017_store (VICE vicii-mem.c:183-214). An unchanged
-        // value early-outs; for each sprite whose Y-expand bit clears while
-        // exp_flop is low, the sprite crunch rewrites mc when the store lands
-        // on the ChkSprCrunch cycle (hw Phi2(15) flags = managed RasterX 14,
-        // vicii-chip-model.c:141), and exp_flop is set unconditionally. The
-        // register is stored last.
-        if (register == 0x17)
-        {
-            if (value == _registers[0x17])
-                return;
-
-            for (int i = 0; i < 8; i++)
-            {
-                ref SpriteState sprite = ref _sprites[i];
-                if ((value & (1 << i)) == 0 && !sprite.ExpFlop)
-                {
-                    if (RasterX == 14)
-                    {
-                        // 0x2a = 0b101010, 0x15 = 0b010101 (vicii-mem.c:198-205).
-                        sprite.Mc = (byte)((0x2A & (sprite.McBase & sprite.Mc))
-                                         | (0x15 & (sprite.McBase | sprite.Mc)));
-                    }
-
-                    sprite.ExpFlop = true;
-                }
-
-                sprite.IsExpandedY = (value & (1 << i)) != 0;
-            }
-
-            _registers[0x17] = value;
-            return;
-        }
-
-        if (register == 0x19)
-        {
-            _registers[register] &= (byte)~(value & InterruptSourceMask);
-            RefreshInterruptLine();
-            return;
-        }
+        { if (TryWritePhase19(ref @register, ref @value)) return; }
 
         if (register == 0x12)
         {
@@ -2980,6 +2663,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             // VICE viciisc/vicii-mem.c:145-156 d011_store). AC-11: it never
             // touches raster_irq_triggered (finding 45).
             _rasterIrqLine = (ushort)((_rasterIrqLine & 0x0FF) | ((value & 0x80) << 1));
+            _ySmooth = (byte)(value & 7);
             _registers[register] = value;
             return;
         }
@@ -2994,87 +2678,24 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         // BACKFILL-VIDEO-001 / TR-VIC-EDGE-006 / FR-VIC-005 /
         // TEST-VIC-001: Collision latches are read/clear state; writes do not
         // create sprite or background collisions.
-        if (register == 0x1E || register == 0x1F)
-        {
-            return;
-        }
-
-        // BACKFILL-VIDEO-001 / TR-VIC-EDGE-006 / FR-VIC-001 /
-        // TEST-VIC-001: Unused VIC-II registers $D02F-$D03F ignore writes.
-        if (register >= 0x2F)
-        {
-            return;
-        }
-
-        // BACKFILL-VIDEO-001 / FR-VIC-004 / FR-VIC-007 / TEST-VIC-001:
-        // Color registers $D020-$D02E only latch
-        // the low 4 bits on write. Upper 4 bits are unconnected on the chip
-        // and are ignored on write (and float high on read, applied above).
-        if (register >= 0x20 && register <= 0x2E)
-        {
-            byte masked = (byte)(value & 0x0F);
-            // PLAN-VICRENDER-001: record mid-line border ($D020) colour changes with the cycle
-            // (RasterX) at which they occur, so the renderer can reproduce cycle-stable raster
-            // bars instead of drawing the whole scanline in the final colour.
-            if (register == 0x20 && masked != _registers[0x20] && _borderChangeCount < MaxLineColourChanges)
-            {
-                _borderChangeX[_borderChangeCount] = (short)RasterX;
-                _borderChangeColour[_borderChangeCount] = masked;
-                _borderChangeCount++;
-            }
-            else if (register == 0x21 && masked != _registers[0x21] && _bgChangeCount < MaxLineColourChanges)
-            {
-                _bgChangeX[_bgChangeCount] = (short)RasterX;
-                _bgChangeColour[_bgChangeCount] = masked;
-                _bgChangeCount++;
-            }
-            _registers[register] = masked;
-            // V4 FR-VIC-DRAW-COLOR: update the Cregs pipeline for colour registers
-            // $D020-$D02E. MonitorColorStore (vicii_monitor_colreg_store,
-            // vicii-draw-cycle.c:120-125) applies immediately to Cregs; the
-            // VicLastColorRegWrite pending is consumed by DrawColors8 at the next
-            // cycle end (update_cregs, vicii-draw-cycle.c:585-590).
-            _pixelSequencer.MonitorColorStore((byte)register, masked);
-            VicLastColorRegWrite   = (byte)register;
-            VicLastColorValueWrite = masked;
-            UpdateSpriteRegisters((ushort)register, masked);
-            return;
-        }
+        { if (TryWritePhase10(ref @register, ref @value)) return; }
 
         _registers[register] = value;
 
         // VICE-style: Update sprite registers
         UpdateSpriteRegisters((ushort)register, value);
     }
-    
+
     private void UpdateSpriteRegisters(ushort offset, byte value)
     {
         // Sprite X low / sprite Y pairs (0x00..0x0F):
         // even offsets ($00, $02, ..., $0E) = sprite X low byte
         // odd  offsets ($01, $03, ..., $0F) = sprite Y position
         if (offset < 0x10)
-        {
-            int sprite = offset / 2;
-            if ((offset & 0x01) == 0)
-            {
-                _sprites[sprite].X = (ushort)((_sprites[sprite].X & 0xFF00) | value);
-            }
-            else
-            {
-                _sprites[sprite].Y = value;
-            }
-        }
+            UpdateSpritePosition(offset, value);
         // Sprite X MSB (0x10): bit n = sprite n high X bit.
         else if (offset == 0x10)
-        {
-            for (int i = 0; i < 8; i++)
-            {
-                if ((value & (1 << i)) != 0)
-                    _sprites[i].X |= 0x100;
-                else
-                    _sprites[i].X &= 0xFF;
-            }
-        }
+            UpdateSpriteHighX(value);
         // $D017 Sprite Y Expansion is handled directly in Write (audit M13:
         // the d017_store crunch/exp_flop side effects need the pre-store
         // register value and the current cycle).
@@ -3112,6 +2733,33 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         }
         // $D01E (sprite-sprite collision) and $D01F (sprite-background collision)
         // are read-only collision latches; writes do not configure sprite state.
+    }
+
+    /// <summary>Update the selected sprite's low X byte or Y position.</summary>
+    /// <remarks>2026-12-12, FR-VIC-004/ac-01: factor the existing $D000-$D00F position writes without changing register dispatch.</remarks>
+    /// <param name="offset">Position register offset, with its low bit selecting X or Y.</param>
+    /// <param name="value">Guest position byte.</param>
+    private void UpdateSpritePosition(ushort offset, byte value)
+    {
+        int sprite = offset / 2;
+        if ((offset & 0x01) == 0)
+            _sprites[sprite].X = (ushort)((_sprites[sprite].X & 0xFF00) | value);
+        else
+            _sprites[sprite].Y = value;
+    }
+
+    /// <summary>Update every sprite's high X bit in ascending sprite order.</summary>
+    /// <remarks>2026-12-12, FR-VIC-004/ac-01: preserve the existing $D010 position bits and low-byte values.</remarks>
+    /// <param name="value">Guest $D010 byte containing one high X bit per sprite.</param>
+    private void UpdateSpriteHighX(byte value)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            if ((value & (1 << i)) != 0)
+                _sprites[i].X |= 0x100;
+            else
+                _sprites[i].X &= 0xFF;
+        }
     }
 
     /// <inheritdoc />
@@ -3154,19 +2802,29 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         _badLine = false;
     }
 
+    /// <summary>
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06. Publish the enabled
+    /// VIC-II sources and preserve their source clock on a staged board.
+    /// </summary>
     private void RefreshInterruptLine()
     {
         var activeEnabled = (_registers[0x19] & _registers[0x1A] & InterruptSourceMask) != 0;
         if (activeEnabled)
         {
             _registers[0x19] |= 0x80;
-            _irqLine.Assert(this);
+            if (ReadBoardSourceClock is { } readClock)
+                _irqLine.Assert(this, readClock());
+            else
+                _irqLine.Assert(this);
             _irqLineHeld = true;
         }
         else
         {
             _registers[0x19] &= 0x7F;
-            _irqLine.Release(this);
+            if (ReadBoardSourceClock is { } readClock)
+                _irqLine.Release(this, readClock());
+            else
+                _irqLine.Release(this);
             _irqLineHeld = false;
         }
     }
@@ -3174,14 +2832,21 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     /// <summary>
     /// PLAN-VICEPARITY-001 audit M12: schedules the IRQ-line rise for a
     /// source latch set in the current cycle. The $D019 IRQ mirror (bit 7)
-    /// becomes visible in the same cycle as the latch, but the line itself
-    /// is presented at the next cycle's start - the maincpu recognition
-    /// latency that VICE's interrupt.c applies to every vicii_irq_set_line
-    /// rise (raster, sprite collisions, light pen alike).
+    /// becomes visible in the same cycle as the latch. The legacy clock
+    /// presents the line on the next tick to emulate recognition latency.
+    /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-01/ac-06. On a staged
+    /// board publish the line at the current gate and let the CPU apply
+    /// its own recognition delay, as VICE does.
+    /// FR-VIC-001 ac-pal-raster-irq-source-gate covers the raster compare.
     /// </summary>
     private void ScheduleInterruptRise()
     {
-        if ((_registers[0x19] & _registers[0x1A] & InterruptSourceMask) != 0)
+        if ((_registers[0x19] & _registers[0x1A] & InterruptSourceMask) == 0)
+            return;
+
+        if (ReadBoardSourceClock is not null)
+            RefreshInterruptLine();
+        else
         {
             _registers[0x19] |= 0x80;
             _irqAssertPending = true;
@@ -3406,87 +3071,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
         spriteMask.Clear();
 
         bool anyHit = false;
-        for (int n = 0; n < 8; n++)
-        {
-            if ((enabled & (1 << n)) == 0)
-            {
-                continue;
-            }
-
-            ref SpriteState s = ref _sprites[n];
-            int height = s.IsExpandedY ? 42 : 21;
-            // Sprite Y is in raster-line coordinates.
-            int spriteY = s.Y;
-            int row = rasterLine - spriteY;
-            if (row < 0 || row >= height)
-            {
-                continue;
-            }
-
-            // Source row inside the 21-row sprite shape after un-expanding.
-            int sourceRow = s.IsExpandedY ? row / 2 : row;
-
-            // Sprite data pointer lives at screen RAM + $03F8 + n.
-            byte ptr = ReadVideoMemory((ushort)(ScreenMemoryBase + 0x03F8 + n));
-            // Sprite data block is ptr * 64; each row is 3 bytes.
-            ushort baseAddr = (ushort)(ptr * 64 + sourceRow * 3);
-            byte b0 = ReadVideoMemory(baseAddr);
-            byte b1 = ReadVideoMemory((ushort)(baseAddr + 1));
-            byte b2 = ReadVideoMemory((ushort)(baseAddr + 2));
-
-            // Sprite X is a 9-bit value in VIC pixel space (24 = leftmost main screen pixel).
-            int spriteX = s.X;
-            int width = s.IsExpandedX ? 48 : 24;
-            byte bit = (byte)(1 << n);
-
-            for (int px = 0; px < width; px++)
-            {
-                int sourceCol = s.IsExpandedX ? px / 2 : px;
-                int byteIdx = sourceCol / 8;
-                int bitIdx = 7 - (sourceCol % 8);
-                byte src = byteIdx switch
-                {
-                    0 => b0,
-                    1 => b1,
-                    _ => b2,
-                };
-
-                bool opaque;
-                if (s.IsMulticolor)
-                {
-                    // Multicolor: pairs of bits encode 4 colors; 00 is transparent.
-                    // Sample the pair anchored at the even source column.
-                    int evenSource = sourceCol & ~1;
-                    int evenByte = evenSource / 8;
-                    int evenBit = 7 - (evenSource % 8);
-                    byte mcSrc = evenByte switch
-                    {
-                        0 => b0,
-                        1 => b1,
-                        _ => b2,
-                    };
-                    int pair = ((mcSrc >> (evenBit - 1)) & 0x03);
-                    opaque = pair != 0;
-                }
-                else
-                {
-                    opaque = ((src >> bitIdx) & 0x01) != 0;
-                }
-
-                if (!opaque)
-                {
-                    continue;
-                }
-
-                int x = spriteX + px;
-                if ((uint)x >= (uint)PixelSpan)
-                {
-                    continue;
-                }
-                spriteMask[x] |= bit;
-                anyHit = true;
-            }
-        }
+        ApplyProcessSpriteCollisionsForRasterLinePhase6(ref @anyHit, ref @enabled, @PixelSpan, ref @rasterLine, ref @spriteMask);
 
         if (!anyHit)
         {
@@ -3520,29 +3105,7 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
             }
         }
 
-        _spriteSpriteCollisionLatch |= spriteSpriteAcc;
-        _spriteBackgroundCollisionLatch |= spriteBackgroundAcc;
-
-        // BACKFILL-VIDEO-001 / FR-VIC-005 / TEST-VIC-001: sprite collision IRQ wiring.
-        // $D019 bit 1 latches a sprite-background collision; bit 2 latches
-        // a sprite-sprite collision. Both bits set unconditionally when the
-        // corresponding latch ($D01F / $D01E) sees a new event; the $D01A
-        // enable mask only gates the IRQ output, not the latch. Same
-        // write-1-to-clear semantics as bit 0 (raster) and bit 3 (LP).
-        byte irqLatchBits = 0;
-        if (spriteBackgroundAcc != 0)
-        {
-            irqLatchBits |= 0x02;
-        }
-        if (spriteSpriteAcc != 0)
-        {
-            irqLatchBits |= 0x04;
-        }
-        if (irqLatchBits != 0)
-        {
-            _registers[0x19] |= irqLatchBits;
-            RefreshInterruptLine();
-        }
+        ApplyProcessSpriteCollisionsForRasterLinePhase26(ref @spriteBackgroundAcc, ref @spriteSpriteAcc);
     }
 
     private bool IsInvalidDisplayModeForeground(byte screenCode, byte colorCode, int screenIndex, int charRow, int charX)
@@ -3661,5 +3224,715 @@ public partial class Mos6569 : IVideoChip, IAddressSpace, IInterruptSource, ICpu
     {
         int pairShift = 6 - ((charX / 2) * 2);
         return (source >> pairShift) & 0x03;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas. Close the last raster line in the independent restored presenter.</summary>
+    private void ApplyTickPhase1()
+    {
+        if (RasterX >= CyclesPerLine)
+        {
+            int completedLine = CurrentRasterLine;
+            CaptureHorizontalBorderForCompletedLine(CurrentRasterLine);
+            RasterX = 0;
+            RasterDrawBoundary?.Invoke(completedLine);
+
+            ApplyTickPhase29(ref @completedLine);
+
+            // PLAN-VICRENDER-001: the logs held the completed line's mid-line $D020/$D021 changes
+            // and have now been consumed by the render. The final colours become the next line's
+            // entry colours; reset the change logs for the line just started.
+            _borderEntryColour = _registers[0x20];
+            _borderChangeCount = 0;
+            _bgEntryColour = _registers[0x21];
+            _bgChangeCount = 0;
+
+            // PLAN-VICEPARITY-001 V3 FR-VIC-DRAW-GFX: clear the auxiliary line priority buffer
+            // and reset dmli for the new line. Called after NotifyLineCompleted / NotifyFrameCompleted
+            // has consumed LineIndices for the completed line.
+            _pixelSequencer.BeginLine();
+        }
+        else
+        {
+            // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-12: apply the armed frame
+            // reset at raster cycle 1 (VICE vicii_cycle_start_of_frame,
+            // viciisc/vicii-cycle.c:202-218 via :453-456).
+            if (_startOfFrame && RasterX == 1)
+            {
+                ApplyFrameStart();
+            }
+
+            UpdateBorderFlipFlopsForCurrentCycle();
+        }
+    }
+
+
+    /// <summary>Draw sprites, apply deferred collision clears and IRQs, then draw the border.</summary>
+    /// <remarks>2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-collision-latches.
+    /// A draw with neither a new collision nor a pending clear leaves both latches unchanged.
+    /// Retain the draw, clear and IRQ order from pinned VICE viciisc/vicii-cycle.c:407-433.
+    /// 2026-12-16, ac-c64-native-vic-reset-cycle-flags. Sprite drawing may consume the retained reset word.</remarks>
+    private void ApplyTickPhase2()
+    {
+        // Sprite pixel events use the previous cycle's flags (vicii-draw-cycle.c:681).
+        // The draw records new collision masks without updating the sticky latches.
+        _pixelSequencer.DrawSprites8(_rasterXPipe, _spriteDisplayBits, _resetDrawCycleFlags);
+        byte spriteHits = _pixelSequencer.SpriteSsCollisionThisCycle;
+        byte backgroundHits = _pixelSequencer.SpriteSbCollisionThisCycle;
+        if ((spriteHits | backgroundHits | _pendingCollisionClear) != 0)
+        {
+            bool canSs = _spriteSpriteCollisionLatch == 0;
+            bool canSb = _spriteBackgroundCollisionLatch == 0;
+            _spriteSpriteCollisionLatch |= spriteHits;
+            _spriteBackgroundCollisionLatch |= backgroundHits;
+
+            // audit M10: apply the deferred $D01E/$D01F clear AFTER the draw
+            // accumulated this cycle's collisions and BEFORE the IRQ check
+            // (VICE vicii-cycle.c:413-425 between :411 and :427). A collision
+            // landing in the clear cycle is wiped and never raises an IRQ.
+            if (_pendingCollisionClear != 0)
+            {
+                if (_pendingCollisionClear == 0x1E)
+                    _spriteSpriteCollisionLatch = 0;
+                else
+                    _spriteBackgroundCollisionLatch = 0;
+                _pendingCollisionClear = 0;
+            }
+
+            byte irqBits = 0;
+            if (canSs && _spriteSpriteCollisionLatch != 0) irqBits |= 0x04;
+            if (canSb && _spriteBackgroundCollisionLatch != 0) irqBits |= 0x02;
+            if (irqBits != 0)
+            {
+                // audit M12: same deferred line rise as the raster path
+                // (vicii_irq_sscoll/sbcoll_set -> vicii_irq_set_line).
+                _registers[0x19] |= irqBits;
+                ScheduleInterruptRise();
+            }
+        }
+        // PLAN-VICEPARITY-001 V7 FR-VIC-BORDER AC-01..07: per-cycle border pipeline.
+        // draw_border8 (vicii-draw-cycle.c:541-575) runs AFTER draw_sprites8 and BEFORE
+        // draw_colors8 so border pixels overlay graphics+sprite output and are resolved
+        // through the same cregs pipeline. border_state is the one-cycle-lagged main_border.
+        _pixelSequencer.DrawBorder8(_mainBorderActive);
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. The first draw uses visibility from the retained word.</summary>
+    private void ApplyTickPhase3()
+    {
+        LastReadPhi1 = Phi1MemoryReader(CurrentCycle);
+
+        // PLAN-VICEPARITY-001 audit H2: reset the draw-buffer offset at raster
+        // cycle 1, exactly where VICE does it (vicii_draw_cycle,
+        // vicii-draw-cycle.c:674-677). Combined with the colour ring delay this
+        // places cycle k's pixels at LineIndices[8*(k-1)], identical to VICE's
+        // dbuf indexing (dbuf[8k] = render_buffer of cycle k).
+        if (RasterX == 1)
+        {
+            _pixelSequencer.DbufOffset = 0;
+        }
+
+        // PLAN-VICEPARITY-001 V3 FR-VIC-DRAW-GFX / FR-VIC-XSCROLL + audit H1:
+        // per-cycle pixel sequencer. vis_en comes from the PREVIOUS cycle's
+        // flags via the cycle_flags_pipe equivalent (_rasterXPipe): VICE's
+        // VISIBLE_M covers the FetchC cycles rc14-53, so the delayed gate
+        // fires on rc15-54 and pairs the g-access fetched THIS cycle with the
+        // matching vbuf/cbuf cell (vicii-draw-cycle.c:679 draw_graphics8
+        // consuming cycle_flags_pipe, load block :275-294). vborder and
+        // idle_state stay live, exactly as VICE reads vicii.vborder and
+        // vicii.idle_state inside the load block.
+        {
+            bool visible = (_rasterXPipe >= 14 && _rasterXPipe < 54) || (_resetDrawCycleFlags & NativeDrawVisibleMask) != 0;
+            _pixelSequencer.DrawGraphics8(RasterX, visible && !_verticalBorderActive, _verticalBorderActive, _idleState, LastReadPhi1);
+        }
+        // PLAN-VICEPARITY-001 V6 FR-VIC-SPRITE-RENDER / FR-VIC-SPRITE-COLLISION:
+        // per-cycle sprite pipeline. Runs AFTER DrawGraphics8 (PriBuffer ready) and
+        // BEFORE DrawColors8 (sprite symbolic codes resolve via Cregs like background).
+        // First-appearance IRQ: fire SS (bit 2) and SB (bit 1) only on the transition
+        // from zero to non-zero latch (VICE vicii-cycle.c:427-433).
+        ApplyTickPhase2();
+
+        // V4 FR-VIC-DRAW-COLOR: per-cycle colour resolution pipeline
+        // (vicii_draw_cycle -> draw_colors8, vicii-draw-cycle.c:627-663).
+        _pixelSequencer.DrawColors8();
+
+        // 2026-11-27, FR-VIC-007 ac-pal-vertical-border-latches-at-wrap.
+        // VICE draws PHI1 with the previous border state. The new line's
+        // comparison and live latch then close in PHI2 of cycle zero.
+        if (RasterX == 0)
+            UpdateVerticalBorderForLineStart();
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-reset-cycle-flags. Discard the saved draw word only after drawing.</summary>
+    private void ApplyTickPhase5()
+    {
+        UpdateSpriteSequencerForCurrentCycle();
+
+        // PLAN-VICEPARITY-001 audit H3: BA/prefetch countdown, VICE
+        // viciisc/vicii-cycle.c:572-591. BA is low on bad-line fetch cycles
+        // (BaFetch, chip-model rc11-53) and on sprite BA cycles for sprites
+        // with DMA latched (vicii_check_sprite_ba, vicii-fetch.c:301-307).
+        // While BA is high the counter re-arms at 3+1; each BA-low cycle
+        // decrements it BEFORE this cycle's fetches so the first c-access of a
+        // standard bad line (cycle 15, BA low since 12) reads real data.
+        {
+            if (NativeBaLow)
+            {
+                if (_prefetchCycles != 0)
+                    _prefetchCycles--;
+            }
+            else
+            {
+                _prefetchCycles = 3 + 1;
+            }
+        }
+
+        // PERF-VIC-003: Phi1MemoryReader initialized to non-null default in constructor;
+        // direct invoke eliminates null check per cycle.
+        ApplyTickPhase3();
+
+        // PLAN-VICEPARITY-001 audit H1: latch the flags pipe AFTER all four
+        // draw stages, mirroring "cycle_flags_pipe = vicii.cycle_flags" at the
+        // end of vicii_draw_cycle (vicii-draw-cycle.c:687).
+        _rasterXPipe = RasterX;
+        _resetDrawCycleFlags = 0;
+
+        // audit L2: the Phi2 bus latch resets to $FF once per cycle (VICE
+        // viciisc/vicii-cycle.c:604-605); a CPU register access between ticks
+        // is therefore visible exactly to the following cycle's sprite lanes.
+        ClosePhi2BusCycle();
+
+        // PLAN-VICEPARITY-001 FR-VIC-FETCH AC-08 / FR-VIC-MATRIX-ADDR AC-08:
+        // latch the delayed video-mode copy at the end of the cycle so the next
+        // cycle's g-access sees the previous $D011. VICE
+        // viciisc/vicii-cycle.c:607-608 (reg11_delay = regs[0x11]).
+        _reg11Delay = _registers[0x11];
+
+        _registers[0x12] = (byte)CurrentRasterLine;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered ProcessSpriteCollisionsForRasterLine operations and their original early-return boundary.</summary>
+    private void ApplyProcessSpriteCollisionsForRasterLinePhase6(ref bool @anyHit, ref byte @enabled, int @PixelSpan, ref int @rasterLine, ref global::System.Span<byte> @spriteMask)
+    {
+        for (int n = 0; n < 8; n++)
+        {
+            if ((enabled & (1 << n)) == 0)
+            {
+                continue;
+            }
+
+            ref SpriteState s = ref _sprites[n];
+            int height = s.IsExpandedY ? 42 : 21;
+            // Sprite Y is in raster-line coordinates.
+            int spriteY = s.Y;
+            int row = rasterLine - spriteY;
+            if (row < 0 || row >= height)
+            {
+                continue;
+            }
+
+            // Source row inside the 21-row sprite shape after un-expanding.
+            int sourceRow = s.IsExpandedY ? row / 2 : row;
+
+            // Sprite data pointer lives at screen RAM + $03F8 + n.
+            byte ptr = ReadVideoMemory((ushort)(ScreenMemoryBase + 0x03F8 + n));
+            // Sprite data block is ptr * 64; each row is 3 bytes.
+            ushort baseAddr = (ushort)(ptr * 64 + sourceRow * 3);
+            byte b0 = ReadVideoMemory(baseAddr);
+            byte b1 = ReadVideoMemory((ushort)(baseAddr + 1));
+            byte b2 = ReadVideoMemory((ushort)(baseAddr + 2));
+
+            // Sprite X is a 9-bit value in VIC pixel space (24 = leftmost main screen pixel).
+            int spriteX = s.X;
+            int width = s.IsExpandedX ? 48 : 24;
+            byte bit = (byte)(1 << n);
+
+            for (int px = 0; px < width; px++)
+            {
+                int sourceCol = s.IsExpandedX ? px / 2 : px;
+                if (!IsCollisionPixelOpaque(ref s, sourceCol, b0, b1, b2))
+                {
+                    continue;
+                }
+
+                int x = spriteX + px;
+                if ((uint)x >= (uint)PixelSpan)
+                {
+                    continue;
+                }
+                spriteMask[x] |= bit;
+                anyHit = true;
+            }
+        }
+    }
+
+    /// <summary>Evaluate the existing single-color bit or anchored multicolor-pair collision predicate.</summary>
+    /// <remarks>2026-12-12, FR-VIC-005/ac-06 and ac-07: factor opacity without changing transparent pairs or expanded source-column selection.</remarks>
+    /// <param name="sprite">Reference to the original live sprite state; this helper does not mutate it.</param>
+    /// <param name="sourceCol">Source column after the caller applies horizontal expansion.</param>
+    /// <param name="b0">First fetched sprite-row byte.</param>
+    /// <param name="b1">Second fetched sprite-row byte.</param>
+    /// <param name="b2">Third fetched sprite-row byte.</param>
+    /// <returns>True when the selected bit or pair contributes collision coverage.</returns>
+    private static bool IsCollisionPixelOpaque(ref SpriteState sprite, int sourceCol, byte b0, byte b1, byte b2)
+    {
+        int byteIdx = sourceCol / 8;
+        int bitIdx = 7 - (sourceCol % 8);
+        byte src = byteIdx switch { 0 => b0, 1 => b1, _ => b2 };
+        if (sprite.IsMulticolor)
+        {
+            int evenSource = sourceCol & ~1;
+            int evenByte = evenSource / 8;
+            int evenBit = 7 - (evenSource % 8);
+            byte mcSrc = evenByte switch { 0 => b0, 1 => b1, _ => b2 };
+            int pair = (mcSrc >> (evenBit - 1)) & 0x03;
+            return pair != 0;
+        }
+        return ((src >> bitIdx) & 0x01) != 0;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    private void ApplyTickPhase9()
+    {
+        if (_irqAssertPending)
+        {
+            _irqAssertPending = false;
+            RefreshInterruptLine();
+        }
+
+        // audit M10: the deferred $D01E/$D01F collision clear no longer runs
+        // here; VICE applies it AFTER the cycle's draw has accumulated
+        // collisions (vicii-cycle.c:411-425), so it lives in the sprite draw
+        // block below.
+
+        ApplyTickPhase1();
+
+        // PLAN-VICEPARITY-001 FR-VIC-RASTER-IRQ AC-02/AC-03/AC-04/AC-11: the
+        // per-cycle raster comparison runs AFTER the line update in the same
+        // cycle, so the latch appears at raster cycle 0 of a matching line
+        // (cycle 1 for line 0, which only exists from the frame reset on).
+        // raster_irq_triggered fires once per non-match-to-match edge and is
+        // reset only here, never by a register store.
+        // VICE viciisc/vicii-cycle.c:463-474 with vicii_irq_raster_trigger
+        // (vicii-irq.c:116-121, idempotent irq_status bit 0 set).
+        if (CurrentRasterLine == _rasterIrqLine)
+        {
+            if (!_rasterIrqTriggered)
+            {
+                _rasterIrqTriggered = true;
+                if ((_registers[0x19] & 0x01) == 0)
+                {
+                    _registers[0x19] |= 0x01;
+                    // vicii_irq_set_line (vicii-irq.c:36-45): bit 7 mirrors the
+                    // IRQ output in the same cycle as the latch. The staged
+                    // board timestamps that line before CPU recognition.
+                    ScheduleInterruptRise();
+                }
+            }
+        }
+        else
+        {
+            _rasterIrqTriggered = false;
+        }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Write operations and their original early-return boundary.</summary>
+    private bool TryWritePhase10(ref int @register, ref byte @value)
+    {
+        if (register == 0x1E || register == 0x1F)
+        {
+            return true;
+        }
+
+        // BACKFILL-VIDEO-001 / TR-VIC-EDGE-006 / FR-VIC-001 /
+        // TEST-VIC-001: Unused VIC-II registers $D02F-$D03F ignore writes.
+        if (register >= 0x2F)
+        {
+            return true;
+        }
+
+        // BACKFILL-VIDEO-001 / FR-VIC-004 / FR-VIC-007 / TEST-VIC-001:
+        // Color registers $D020-$D02E only latch
+        // the low 4 bits on write. Upper 4 bits are unconnected on the chip
+        // and are ignored on write (and float high on read, applied above).
+        if (register >= 0x20 && register <= 0x2E)
+        {
+            byte masked = (byte)(value & 0x0F);
+            // PLAN-VICRENDER-001: record mid-line border ($D020) colour changes with the cycle
+            // (RasterX) at which they occur, so the renderer can reproduce cycle-stable raster
+            // bars instead of drawing the whole scanline in the final colour.
+            if (register == 0x20 && masked != _registers[0x20] && _borderChangeCount < MaxLineColourChanges)
+            {
+                _borderChangeX[_borderChangeCount] = (short)RasterX;
+                _borderChangeColour[_borderChangeCount] = masked;
+                _borderChangeCount++;
+            }
+            else if (register == 0x21 && masked != _registers[0x21] && _bgChangeCount < MaxLineColourChanges)
+            {
+                _bgChangeX[_bgChangeCount] = (short)RasterX;
+                _bgChangeColour[_bgChangeCount] = masked;
+                _bgChangeCount++;
+            }
+            _registers[register] = masked;
+            // Pinned vicii-mem.c color_reg_store queues the lookup change.
+            VicLastColorRegWrite   = (byte)register;
+            VicLastColorValueWrite = masked;
+            UpdateSpriteRegisters((ushort)register, masked);
+            return true;
+        }
+        return false;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered ReadRegister operations and their original early-return boundary.</summary>
+    private bool TryReadRegisterPhase13(ref int @register, out byte returnedValue13)
+    {
+        returnedValue13 = default;
+        if (register == 0x19)
+        {
+            { returnedValue13 = (byte)(_registers[0x19] | 0x70); return true; }
+        }
+
+        if (register == 0x11)
+        {
+            var line11 = CpuVisibleRasterLine();
+            { returnedValue13 = (byte)((_registers[0x11] & 0x7F) | ((line11 & 0x100) >> 1)); return true; }
+        }
+
+        if (register == 0x12)
+        {
+            { returnedValue13 = (byte)(CpuVisibleRasterLine() & 0xFF); return true; }
+        }
+
+        // BACKFILL-VIDEO-001 / FR-VIC-001 / TEST-VIC-001: $D013 returns the latched RasterX >> 1
+        // (or 0 if no LP trigger has fired yet this frame).
+        if (register == 0x13)
+        {
+            { returnedValue13 = _lightPenLatchedX; return true; }
+        }
+
+        // BACKFILL-VIDEO-001 / FR-VIC-001 / TEST-VIC-001: $D014 returns the latched raster line
+        // low byte (or 0 if no LP trigger has fired yet this frame).
+        if (register == 0x14)
+        {
+            { returnedValue13 = _lightPenLatchedY; return true; }
+        }
+
+        // PLAN-VICEPARITY-001 FR-VIC-REGISTERS AC-12: a $D01E read copies the
+        // sprite-sprite collision accumulator into regs[$1E], schedules the
+        // deferred clear, and returns the copy; the accumulator itself is NOT
+        // cleared inside the read (VICE viciisc/vicii-mem.c:520-535 d01e_read;
+        // the clear lands in the next cycle, vicii-cycle.c:413-425,
+        // finding 46).
+        if (register == 0x1E)
+        {
+            _registers[0x1E] = _spriteSpriteCollisionLatch;
+            _pendingCollisionClear = 0x1E;
+            { returnedValue13 = _registers[0x1E]; return true; }
+        }
+        return false;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    private void ApplyTickPhase17()
+    {
+        if (_allowBadLines)
+        {
+            if ((CurrentRasterLine & 0x07) == YScroll)
+            {
+                _badLine = true;
+                _idleState = false;
+
+                // BACKFILL-VIDEO-001 / FR-VIC-006 / TR-CYCLE-001 / TEST-VIC-001:
+                // count this scanline as a bad line exactly once, on the first
+                // cycle at which the latch fires for the line.
+                if (_lastBadLineCounted != CurrentRasterLine)
+                {
+                    _badLineCountThisFrame++;
+                    _lastBadLineCounted = CurrentRasterLine;
+                }
+            }
+            else
+            {
+                _badLine = false;
+            }
+        }
+
+        // BACKFILL-VIDEO-001 / TR-VIC-EDGE-003 / FR-VIC-001 / TEST-VIC-001:
+        // VC update at VICE cycle 14 / managed RasterX 13 (VICII_PAL_CYCLE(14) = 13).
+        // Resets vc to vcbase and vmli to 0. On a bad line (per-cycle latch), also
+        // resets rc to 0. VICE viciisc/vicii-cycle.c:541-549; the idle exit is
+        // handled per cycle by check_badline above (PLAN-VICEPARITY-001
+        // FR-VIC-CYCLE AC-04), exactly as in VICE.
+        if (RasterX == 13)
+        {
+            _videoCounter = _vcBase;
+            _videoMatrixLineIndex = 0;
+            if (_badLine)
+            {
+                _rowCounter = 0;
+                CaptureRenderMatrixRowForCurrentLine();
+            }
+        }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Write operations and their original early-return boundary.</summary>
+    private bool TryWritePhase19(ref int @register, ref byte @value)
+    {
+        _lastBusPhi2 = value;
+
+        // audit M13: d017_store (VICE vicii-mem.c:183-214). An unchanged
+        // value early-outs; for each sprite whose Y-expand bit clears while
+        // exp_flop is low, the sprite crunch rewrites mc when the store lands
+        // on the ChkSprCrunch cycle (hw Phi2(15) flags = managed RasterX 14,
+        // vicii-chip-model.c:141), and exp_flop is set unconditionally. The
+        // register is stored last.
+        if (register == 0x17)
+        {
+            if (value == _registers[0x17])
+                return true;
+
+            for (int i = 0; i < 8; i++)
+            {
+                ref SpriteState sprite = ref _sprites[i];
+                if ((value & (1 << i)) == 0 && !sprite.ExpFlop)
+                {
+                    if (RasterX == 14)
+                    {
+                        // 0x2a = 0b101010, 0x15 = 0b010101 (vicii-mem.c:198-205).
+                        sprite.Mc = (byte)((0x2A & (sprite.McBase & sprite.Mc))
+                                         | (0x15 & (sprite.McBase | sprite.Mc)));
+                    }
+
+                    sprite.ExpFlop = true;
+                }
+
+                sprite.IsExpandedY = (value & (1 << i)) != 0;
+            }
+
+            _registers[0x17] = value;
+            return true;
+        }
+
+        if (register == 0x19)
+        {
+            _registers[register] &= (byte)~(value & InterruptSourceMask);
+            RefreshInterruptLine();
+            return true;
+        }
+        return false;
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered ProcessSpriteCollisionsForRasterLine operations and their original early-return boundary.</summary>
+    private void ApplyProcessSpriteCollisionsForRasterLinePhase26(ref byte @spriteBackgroundAcc, ref byte @spriteSpriteAcc)
+    {
+        _spriteSpriteCollisionLatch |= spriteSpriteAcc;
+        _spriteBackgroundCollisionLatch |= spriteBackgroundAcc;
+
+        // BACKFILL-VIDEO-001 / FR-VIC-005 / TEST-VIC-001: sprite collision IRQ wiring.
+        // $D019 bit 1 latches a sprite-background collision; bit 2 latches
+        // a sprite-sprite collision. Both bits set unconditionally when the
+        // corresponding latch ($D01F / $D01E) sees a new event; the $D01A
+        // enable mask only gates the IRQ output, not the latch. Same
+        // write-1-to-clear semantics as bit 0 (raster) and bit 3 (LP).
+        byte irqLatchBits = 0;
+        if (spriteBackgroundAcc != 0)
+        {
+            irqLatchBits |= 0x02;
+        }
+        if (spriteSpriteAcc != 0)
+        {
+            irqLatchBits |= 0x04;
+        }
+        if (irqLatchBits != 0)
+        {
+            _registers[0x19] |= irqLatchBits;
+            RefreshInterruptLine();
+        }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    private void ApplyTickPhase29(ref int @completedLine)
+    {
+        if (completedLine == TotalLines - 1)
+            {
+                // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-12: completing the last
+                // line arms start_of_frame; the raster line itself stays at
+                // screen_height-1 through this cycle 0 and the frame reset is
+                // applied one cycle later (VICE vicii_cycle_end_of_line,
+                // viciisc/vicii-cycle.c:220-226, with :453-456). Start-of-line
+                // processing still runs at cycle 0 (:447-451). A restored raster
+                // canvas announces completion on its own cursor wrap.
+                _startOfFrame = true;
+                HandleStartOfLine(completedLine);
+                _renderer.NotifyLineCompleted(completedLine, chipFrameBoundary: true);
+            }
+            else
+            {
+                CurrentRasterLine++;
+
+                bool leftBorderOpen = !_mainBorderActive;
+                CaptureHorizontalBorderForLineStart(CurrentRasterLine, leftBorderOpen);
+                HandleStartOfLine(completedLine);
+
+                // BACKFILL-VIDEO-001 / FR-VIC-006 / FR-VIC-010 / TR-CYCLE-001 /
+                // TEST-VIC-001: account sprite DMA cycle theft
+                // for this scanline, exactly once per line.
+                AccountSpriteDmaForRasterLine(CurrentRasterLine);
+
+                // PLAN-VICEPARITY-001 V6: per-pixel sprite collision now handled by
+                // DrawSprites8 in the per-cycle tick path (below). The geometric
+                // ProcessSpriteCollisionsForRasterLine call is removed.
+
+                // PERF-RENDER-001: trigger render exactly once per completed line instead of
+                // calling _renderer.Tick() every cycle (19,656x/frame) and checking
+                // RasterX==0 inside the renderer. Matches original timing: line N is rendered
+                // when line N+1 begins (CurrentRasterLine>0 guard from original Tick()).
+                // The frame boundary fires FrameCompleted instead (no render, see above).
+                // Notify host subscribers of the line about to be rendered so they can reprogram
+                // VIC mode registers (raster split). The render call below samples those registers,
+                // so a synchronous handler that writes $D011/$D016/$D018 affects this exact line.
+                _pubSub?.Publish(RasterLineEvent.Topic, new RasterLineEvent(completedLine, CurrentRasterLine));
+                _renderer.NotifyLineCompleted(completedLine);
+            }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered UpdateSpriteSequencerForCurrentCycle operations and their original early-return boundary.</summary>
+    private void ApplyUpdateSpriteSequencerForCurrentCyclePhase31()
+    {
+        byte enabled = _registers[0x15];
+            int rasterLow = CurrentRasterLine & 0xFF;
+            for (int i = 0; i < 8; i++)
+            {
+                byte bit = (byte)(1 << i);
+                ref SpriteState sprite = ref _sprites[i];
+                sprite.Mc = sprite.McBase;
+                // DataValid is NOT cleared here. It persists until GetSpriteDataForRender
+                // consumes it (cleared on first read so each DMA2 cycle uses the data
+                // exactly once). Clearing here would destroy data latched via LatchSpriteData
+                // before cycle 57 (e.g. test stubs that call LatchSpriteData at cycle 54).
+                if ((_spriteDmaActiveMask & bit) != 0)
+                {
+                    if ((enabled & bit) != 0 && sprite.Y == rasterLow)
+                    {
+                        _spriteDisplayBits |= bit;
+                    }
+                    // else: display bit stays as-is (not cleared while DMA active)
+                }
+                else
+                {
+                    _spriteDisplayBits = (byte)(_spriteDisplayBits & ~bit);
+                }
+            }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered Tick operations and their original early-return boundary.</summary>
+    private void ApplyTickPhase37()
+    {
+        ApplyTickPhase9();
+
+        // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-15: per-cycle DEN re-check on the
+        // first DMA line. VICE viciisc/vicii-cycle.c:523-526: on every cycle of
+        // line $30 while bad lines are not yet allowed, allow_bad_lines takes the
+        // current DEN bit, so a mid-line DEN write arms the latch immediately.
+        if (CurrentRasterLine == FirstDmaLine && !_allowBadLines)
+        {
+            _allowBadLines = IsDisplayEnabled;
+        }
+
+        // PLAN-VICEPARITY-001 FR-VIC-CYCLE AC-04/AC-16: per-cycle badline latch.
+        // VICE viciisc/vicii-cycle.c:528-531 runs check_badline every cycle while
+        // allowed; check_badline (:51-60) latches bad_line from the raw ysmooth
+        // match (no raster-range clamp) and forces idle_state = 0 on every
+        // matching cycle, not just at the VC update.
+        ApplyTickPhase17();
+
+        // BACKFILL-VIDEO-001 / TR-VIC-EDGE-003 / FR-VIC-001 / TEST-VIC-001:
+        // RC update at VICE cycle 58 / managed RasterX 57 (VICII_PAL_CYCLE(58) = 57).
+        // If rc == 7: enter idle state and capture vcbase = vc. Then if !idle_state
+        // or bad_line: increment rc, clear idle_state. The two branches use the
+        // updated idle_state from the first branch, so a bad line both sets idle (rc==7
+        // case) then immediately clears it (second branch bad_line=1).
+        // VICE viciisc/vicii-cycle.c:551-563 (bad_line is the per-cycle latch).
+        if (RasterX == 57)
+        {
+            if (_rowCounter == 7)
+            {
+                _idleState = true;
+                _vcBase = _videoCounter;
+            }
+            if (!_idleState || _badLine)
+            {
+                _rowCounter = (byte)((_rowCounter + 1) & 0x7);
+                _idleState = false;
+            }
+        }
+
+        UpdateSpriteDmaLatchForCurrentCycle();
+        ApplyTickPhase5();
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered ReadRegister operations and their original early-return boundary.</summary>
+    private bool TryReadRegisterPhase39(ref int @register, out byte returnedValue39)
+    {
+        returnedValue39 = default;
+        { if (TryReadRegisterPhase13(ref @register, out var returnedValueAtCall13)) { returnedValue39 = returnedValueAtCall13; return true; } }
+
+        // PLAN-VICEPARITY-001 FR-VIC-REGISTERS AC-13: $D01F has the same
+        // deferred-clear contract for the sprite-background accumulator (VICE
+        // viciisc/vicii-mem.c:537-559 d01f_read, finding 46).
+        if (register == 0x1F)
+        {
+            _registers[0x1F] = _spriteBackgroundCollisionLatch;
+            _pendingCollisionClear = 0x1F;
+            { returnedValue39 = _registers[0x1F]; return true; }
+        }
+
+        // BACKFILL-VIDEO-001 / FR-VIC-004 / FR-VIC-007 / TEST-VIC-001:
+        // Color registers $D020-$D02E use only the
+        // low 4 bits to encode a 16-color palette index. The upper 4 bits are
+        // unconnected on the chip and float high, so reads always report them
+        // as 1. This matches real-hardware behavior (writing $05 reads back as
+        // $F5).
+        if (register >= 0x20 && register <= 0x2E)
+        {
+            { returnedValue39 = (byte)(_registers[register] | 0xF0); return true; }
+        }
+
+        // BACKFILL-VIDEO-001 / FR-VIC-002 / FR-VIC-003 / FR-VIC-007 /
+        // TEST-VIC-001: $D016 control register 2. Bits 7-6 are
+        // unconnected on the real chip and float high; bit 5 is reserved
+        // (RES). Bits 4-0 (MCM, CSEL, XSCROLL2..0) carry real state. Force
+        // bits 7-6 to 1 on read.
+        if (register == 0x16)
+        {
+            { returnedValue39 = (byte)(_registers[register] | 0xC0); return true; }
+        }
+
+        // BACKFILL-VIDEO-001 / FR-VIC-002 / FR-VIC-003 / FR-VIC-008 /
+        // FR-VIC-009 / TEST-VIC-001: $D018 memory pointers. Bit 0 is
+        // unconnected on the real chip and floats high; bits 7-4 are the
+        // video matrix base (VM13..VM10) and bits 3-1 are the character
+        // bitmap base (CB13..CB11). Force bit 0 to 1 on read.
+        if (register == 0x18)
+        {
+            { returnedValue39 = (byte)(_registers[register] | 0x01); return true; }
+        }
+        return false;
     }
 }

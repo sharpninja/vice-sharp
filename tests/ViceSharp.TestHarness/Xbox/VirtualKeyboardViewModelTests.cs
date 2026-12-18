@@ -41,6 +41,7 @@ using Xunit;
 /// </list>
 /// </para>
 /// </remarks>
+/// <remarks>2026-12-12, FR-XBOXUI-006 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 [Trait("Category", "Xbox")]
 public sealed class VirtualKeyboardViewModelTests
 {
@@ -262,14 +263,14 @@ public sealed class VirtualKeyboardViewModelTests
     // PLAN-XKEYBOARD-001 K1: the authentic layout moved the function keys out of the rows
     // into the right-hand FunctionKeys column, so tiles are looked up across ALL keys.
     private static VirtualKeyEntry SingleByKeyName(VirtualKeyboardViewModel vm, string keyName) =>
-        vm.AllKeys.Single(entry => entry.KeyName == keyName && entry.Kind == AppKeyKind.Key);
+        vm.AllKeys.Single(entry => global::System.String.Equals(entry.KeyName, keyName, global::System.StringComparison.Ordinal) && entry.Kind == AppKeyKind.Key);
 
     private static int IndexOfKeyName(VirtualKeyboardViewModel vm, string keyName)
     {
         var flat = vm.AllKeys;
         for (var i = 0; i < flat.Count; i++)
         {
-            if (flat[i].KeyName == keyName)
+            if (global::System.String.Equals(flat[i].KeyName, keyName, global::System.StringComparison.Ordinal))
             {
                 return i;
             }

@@ -14,6 +14,7 @@ namespace ViceSharp.RomM;
 /// probe is a plain HTTP GET (no auth, no RomM.Client), parsed leniently with <see cref="JsonDocument"/> the
 /// same way the CSDb bridge parses untyped responses, so no new source-gen DTO is needed.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-ROMM-CONN-001/ac-05. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class RomMSubnetDiscovery : IRomMDiscovery
 {
     private const int MaxConcurrentProbes = 32;
@@ -53,7 +54,7 @@ public sealed class RomMSubnetDiscovery : IRomMDiscovery
 
         var found = new List<DiscoveredRomM>();
         var gate = new SemaphoreSlim(MaxConcurrentProbes);
-        var sync = new object();
+        var sync = new System.Threading.Lock();
         int scanned = 0;
 
         async Task ProbeAsync(string host)

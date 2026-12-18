@@ -4,8 +4,7 @@ using System.Text.Json;
 
 static string JsonEnvelope(string result, bool isError = false, string? error = null)
 {
-    var payload = new Dictionary<string, object?>
-    {
+    var payload = new Dictionary<string, object?>(global::System.StringComparer.Ordinal) {
         ["type"] = "result",
         ["subtype"] = isError ? "error" : "success",
         ["is_error"] = isError,
@@ -126,14 +125,14 @@ static bool IsRuntimeProblemLine(string line)
 
 try
 {
-    string prompt = await Console.In.ReadToEndAsync();
-    string tempPrompt = Path.Combine(Path.GetTempPath(), "aiunit-grok-prompt-" + Guid.NewGuid().ToString("N") + ".txt");
+    string prompt = await (Console.In.ReadToEndAsync()).ConfigureAwait(true);
+    string tempPrompt = Path.Combine(Path.GetTempPath(), "aiunit-grok-prompt-" + Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture) + ".txt");
     string repoRoot = Environment.GetEnvironmentVariable("AIUNIT_GROK_REVIEW_ROOT")
         ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
 
     try
     {
-        await File.WriteAllTextAsync(tempPrompt, prompt, Encoding.UTF8);
+        await (File.WriteAllTextAsync(tempPrompt, prompt, Encoding.UTF8)).ConfigureAwait(true);
 
         var psi = new ProcessStartInfo("grok")
         {
@@ -184,7 +183,7 @@ try
 
         async Task ReadStreamAsync(StreamReader reader, StringBuilder target, string streamName)
         {
-            while (await reader.ReadLineAsync() is { } line)
+            while (await (reader.ReadLineAsync()).ConfigureAwait(true) is { } line)
             {
                 lastStdioUtc = DateTime.UtcNow;
                 target.AppendLine(line);
@@ -204,7 +203,7 @@ try
 
         while (!waitTask.IsCompleted)
         {
-            await Task.Delay(TimeSpan.FromSeconds(5));
+            await (Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(true);
             if (runtimeProblem is not null)
             {
                 break;
@@ -220,7 +219,7 @@ try
 
         try
         {
-            await Task.WhenAll(waitTask, stdoutTask, stderrTask).WaitAsync(TimeSpan.FromSeconds(15));
+            await (Task.WhenAll(waitTask, stdoutTask, stderrTask).WaitAsync(TimeSpan.FromSeconds(15))).ConfigureAwait(true);
         }
         catch (TimeoutException)
         {

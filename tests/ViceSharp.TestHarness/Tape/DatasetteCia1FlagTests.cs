@@ -160,10 +160,12 @@ public sealed class DatasetteCia1FlagTests
     /// the IMR enable, the latch still happens (polled mode) but no
     /// IRQ fires.
     /// Acceptance: After enabling IMR bit 4 ($90 to $DC0D), ticking
-    /// the binding and CIA consumes the first pulse. The next CIA clock
-    /// asserts IRQ, and reading ICR returns $90 (IR master + FLG).
+    /// the binding and CIA consumes the first pulse. The edge latches
+    /// FLAG and IRQ appears two CIA gates later. Reading ICR returns $90.
     /// 2026-11-23, FR-TAP-003 and FR-CIA-007, D6/R18: clock the CIA's
     /// delayed FLAG assertion as in VICE ciacore_async_interrupt.
+    /// 2026-11-24, FR-TAP-003 and FR-CIA-007 ac-02/ac-06. Pinned c64
+    /// latches FLAG at gate 100, stamps IRQ 101 and reports it at gate 102.
     /// </summary>
     [Fact]
     public void MotorOnPlayPressed_WithImrEnabled_AssertsIrq()
@@ -185,8 +187,12 @@ public sealed class DatasetteCia1FlagTests
             binding.Tick();
         }
 
+        cia.Peek(0xDC0D).Should().Be(0x10, "the pulse latches FLAG before IRQ delivery");
         irq.IsAsserted.Should().BeFalse("the FLAG edge schedules IRQ delivery");
         cia.Tick();
+        irq.IsAsserted.Should().BeFalse("the asynchronous alarm has not reached the IRQ gate");
+        cia.Tick();
+        cia.DebugInterruptRequestClock.Should().Be(33, "the CIA stamps one clock after the pulse");
         irq.IsAsserted.Should().BeTrue("with IMR bit 4 enabled, pulse-driven FLAG must assert IRQ");
         cia.Read(0xDC0D).Should().Be(0x90, "ICR returns IR master bit plus FLG bit");
         irq.IsAsserted.Should().BeFalse("reading ICR acknowledges the interrupt");

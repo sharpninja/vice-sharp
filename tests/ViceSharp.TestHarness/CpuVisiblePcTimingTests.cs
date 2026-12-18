@@ -5,7 +5,9 @@ using ViceSharp.Chips.Cpu;
 using ViceSharp.Core;
 using Xunit;
 
-public sealed class CpuVisiblePcTimingTests
+    /// <summary>Retains the original CpuVisiblePcTimingTests evidence contract.</summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
+public sealed partial class CpuVisiblePcTimingTests
 {
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
@@ -63,61 +65,22 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
-    /// Use case: The final operand read of <c>JSR abs</c> must remain a
-    /// stealable bus cycle so VIC-II DMA can suspend the CPU at exactly
-    /// that point without corrupting the instruction.
-    /// Acceptance: After 6 ticks, the CPU reports DebugCycle == 1 and
-    /// <see cref="Mos6502.CanStealCurrentCycle"/> is true.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Observe the held high operand and the unchanged completed stack writes before it resumes.
     /// </summary>
     [Fact]
-    public void Jsr_FinalOperandRead_CanBeHeldByExternalBusOwner()
-    {
-        var cpu = CreateJsrCpu();
-
-        for (var i = 0; i < 6; i++)
-            cpu.Tick();
-
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.True(cpu.CanStealCurrentCycle);
-    }
+    public void Jsr_FinalOperandRead_CanBeHeldByExternalBusOwner() =>
+        C64JsrBusContractTests.VerifyHardwareGates(held: true);
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
-    /// Use case: Hosted VICE exposes the first <c>JSR()</c> return-address
-    /// push at the third post-reset checkpoint for the reset ROM
-    /// <c>JSR $FCE2</c> sequence.
-    /// Acceptance: The managed CPU decrements the stack pointer on that same
-    /// checkpoint, then performs the low-byte push on the next checkpoint and
-    /// reaches the target on the final high-byte operand load.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Observe the adjacent return-address writes, stack pointer and target fetch.
     /// </summary>
     [Fact]
-    public void Jsr_ReturnAddressPushTimingMatchesHostedVice()
-    {
-        var cpu = CreateJsrCpu();
-        cpu.S = 0xF9;
-
-        for (var i = 0; i < 4; i++)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xF8, cpu.S);
-        Assert.Equal(3, cpu.DebugCycle);
-
-        cpu.Tick();
-
-        Assert.Equal((byte)0xF7, cpu.S);
-        Assert.Equal(2, cpu.DebugCycle);
-
-        cpu.Tick();
-
-        Assert.Equal((byte)0xF7, cpu.S);
-        Assert.Equal(1, cpu.DebugCycle);
-
-        cpu.Tick();
-
-        Assert.Equal((ushort)0x9000, cpu.PC);
-        Assert.Equal(0, cpu.DebugCycle);
-    }
+    public void Jsr_ReturnAddressPushTimingMatchesHostedVice() =>
+        C64JsrBusContractTests.VerifyHardwareGates(held: false);
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
@@ -158,41 +121,13 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
-    /// Use case: VICE's x64sc <c>RTS()</c> performs its stack operations across
-    /// consecutive <c>CLK_INC()</c> boundaries.
-    /// Acceptance: At the point the managed CPU exposes <c>DebugCycle == 2</c>,
-    /// native VICE has completed the low-byte pull and advanced the stack
-    /// pointer once.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Observe the original RTS stack bytes and the closing PC and SP at each pull.
     /// </summary>
     [Fact]
-    public void Rts_DebugCycleTwo_HasCompletedLowBytePull()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0x60; // RTS
-        memory[0x01F8] = 0x34;
-        memory[0x01F9] = 0x12;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        cpu.S = 0xF7;
-
-        for (var i = 0; i < 5; i++)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xF8, cpu.S);
-        Assert.Equal(2, cpu.DebugCycle);
-
-        cpu.Tick();
-
-        Assert.Equal((byte)0xF9, cpu.S);
-        Assert.Equal(1, cpu.DebugCycle);
-    }
+    public void Rts_DebugCycleTwo_HasCompletedLowBytePull() =>
+        C64AddressingCycleContractTests.VerifyRtsStackWindow();
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
@@ -374,32 +309,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: LDA #$4C / SEC / STA zp / BCS taken / AND #$00 /
     ///   BIT $9000 of $00, last CLK of BIT exports opcode+3 and Z set.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void BitAbsAfterTakenBcsAndImm_LastClk_ExportsNextPcAndZ()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x9000] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$4C
-        memory[0x8001] = 0x4C;
-        memory[0x8002] = 0x38; // SEC
-        memory[0x8003] = 0x85; // STA $02
-        memory[0x8004] = 0x02;
-        memory[0x8005] = 0xB0; // BCS $8007
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0x29; // AND #$00
-        memory[0x8008] = 0x00;
-        memory[0x8009] = 0x2C; // BIT $9000
-        memory[0x800A] = 0x00;
-        memory[0x800B] = 0x90;
-        memory[0x800C] = 0x30; // BMI $800E (not taken, N clear)
-        memory[0x800D] = 0x00;
-        memory[0x800E] = 0x70; // BVS $8010 (not taken, V clear)
-        memory[0x800F] = 0x00;
-        memory[0x8010] = 0xC9; // CMP #$00
-        memory[0x8011] = 0x00;
-        memory[0x8012] = 0xEA;
+        InitializeBitAbsAfterTakenBcsAndImm_LastClk_ExportsNextPcAndZMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -429,6 +344,35 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0xC9, cpu.DebugOpcode);
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((ushort)0x8012, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="BitAbsAfterTakenBcsAndImm_LastClk_ExportsNextPcAndZ"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeBitAbsAfterTakenBcsAndImm_LastClk_ExportsNextPcAndZMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x9000] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$4C
+        memory[0x8001] = 0x4C;
+        memory[0x8002] = 0x38; // SEC
+        memory[0x8003] = 0x85; // STA $02
+        memory[0x8004] = 0x02;
+        memory[0x8005] = 0xB0; // BCS $8007
+        memory[0x8006] = 0x00;
+        memory[0x8007] = 0x29; // AND #$00
+        memory[0x8008] = 0x00;
+        memory[0x8009] = 0x2C; // BIT $9000
+        memory[0x800A] = 0x00;
+        memory[0x800B] = 0x90;
+        memory[0x800C] = 0x30; // BMI $800E (not taken, N clear)
+        memory[0x800D] = 0x00;
+        memory[0x800E] = 0x70; // BVS $8010 (not taken, V clear)
+        memory[0x800F] = 0x00;
+        memory[0x8010] = 0xC9; // CMP #$00
+        memory[0x8011] = 0x00;
+        memory[0x8012] = 0xEA;
     }
 
     /// <summary>
@@ -953,107 +897,22 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 sample 2142604. After taken BCC / LDA abs whose last
-    ///   CLK already exported next-PC, VICE CP(GET_ABS) LOAD+CLK_INC then
-    ///   flags+INC_PC with no extra CLK. Native last CMP CLK is opcode+3
-    ///   with Z+C (nPC=$F6C2 nP=$27). Managed soft-deferred opcode PC and
-    ///   pre-op P (mPC=$F6BF mP=$A4). Distinct from 2060513, where LDA last
-    ///   CLK still held opcode so CMP FETCH trail was 0.
-    /// Acceptance: LDA #$B0 / STA zp / BCC taken / LDA abs $FF / CMP abs $FF,
-    ///   last CLK of CMP exports opcode+3, Z set, C set, N clear.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for cmp-bcc-lda.
     /// </summary>
     [Fact]
-    public void CmpAbsAfterTakenBccLdaAbs_LastClk_ExportsNextPcAndFlags()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA9; // LDA #$B0
-        memory[0x8001] = 0xB0;
-        memory[0x8002] = 0x85; // STA $02 (trail=2, full-length BCC)
-        memory[0x8003] = 0x02;
-        memory[0x8004] = 0x90; // BCC $8006 (taken, C=0)
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0xAD; // LDA $9000
-        memory[0x8007] = 0x00;
-        memory[0x8008] = 0x90;
-        memory[0x8009] = 0xCD; // CMP $9000
-        memory[0x800A] = 0x00;
-        memory[0x800B] = 0x90;
-        memory[0x800C] = 0xEA;
-        memory[0x9000] = 0xFF;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xCD);
-        while (cpu.DebugOpcode == 0xCD && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xCD, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((ushort)0x800C, cpu.PC);
-        Assert.Equal(0x00, cpu.P & 0x80);
-        Assert.Equal(0x02, cpu.P & 0x02);
-        Assert.Equal(0x01, cpu.P & 0x01);
-    }
+    public void CmpAbsAfterTakenBccLdaAbs_LastClk_ExportsNextPcAndFlags() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(CmpAbsAfterTakenBccLdaAbs_LastClk_ExportsNextPcAndFlags));
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2405677. After taken BCS / INY whose last CLK
-    ///   already exported next-PC, VICE CP(GET_IMM)+INC_PC has no extra CLK.
-    ///   Native CPY # last CLK is opcode+2 with N set (nPC=$EACF nP=$A4,
-    ///   Y=$09 vs #$0A). Managed soft-deferred opcode PC and pre-op P
-    ///   (mPC=$EACD mP=$25). Distinct from 2060513 (trail 0 hold).
-    /// Acceptance: LDY #$08 / SEC / STA zp / BCS taken / INY / CPY #$0A,
-    ///   last CLK of CPY exports opcode+2, N set, Z clear, C clear.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for cpy-after-iny, bcs-after-cpy.
     /// </summary>
     [Fact]
-    public void CpyImmAfterTakenBcsIny_LastClk_ExportsNextPcAndFlags()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA0; // LDY #$08
-        memory[0x8001] = 0x08;
-        memory[0x8002] = 0x38; // SEC
-        memory[0x8003] = 0x85; // STA $02 (full-length BCS)
-        memory[0x8004] = 0x02;
-        memory[0x8005] = 0xB0; // BCS $8007 (taken)
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0xC8; // INY
-        memory[0x8008] = 0xC0; // CPY #$0A (C clear)
-        memory[0x8009] = 0x0A;
-        memory[0x800A] = 0xB0; // BCS $800C (not taken)
-        memory[0x800B] = 0x00;
-        memory[0x800C] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xC0);
-        while (cpu.DebugOpcode == 0xC0 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xC0, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x09, cpu.Y);
-        Assert.Equal((ushort)0x800A, cpu.PC);
-        Assert.Equal(0x80, cpu.P & 0x80);
-        Assert.Equal(0x00, cpu.P & 0x02);
-        Assert.Equal(0x00, cpu.P & 0x01);
-
-        AdvanceToOpcode(cpu, 0xB0);
-        while (cpu.DebugOpcode == 0xB0 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xB0, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((ushort)0x800C, cpu.PC);
-    }
+    public void CpyImmAfterTakenBcsIny_LastClk_ExportsNextPcAndFlags() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(CpyImmAfterTakenBcsIny_LastClk_ExportsNextPcAndFlags));
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
@@ -1200,97 +1059,22 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2405849. After fused ROL A (last CLK already
-    ///   next-PC), VICE ST INC_PC then SET_ABS STORE CLK so the write sample
-    ///   exports opcode+3 (nPC=$EADA). Managed held opcode PC (mPC=$EAD7
-    ///   trail==1 after implied, holdOpcodePc).
-    /// Acceptance: SEC / STA zp / BCS taken / ROL A / STA abs, STA cycle 1
-    ///   (write) exports opcode+3.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for sta-after-rol.
     /// </summary>
     [Fact]
-    public void StaAbsAfterTakenBcsRolA_WriteSample_ExportsNextPc()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA9; // LDA #$FD
-        memory[0x8001] = 0xFD;
-        memory[0x8002] = 0x38; // SEC
-        memory[0x8003] = 0x85; // STA $02
-        memory[0x8004] = 0x02;
-        memory[0x8005] = 0xB0; // BCS $8007
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0x2A; // ROL A
-        memory[0x8008] = 0x8D; // STA $0400
-        memory[0x8009] = 0x00;
-        memory[0x800A] = 0x04;
-        memory[0x800B] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0x8D);
-        while (cpu.DebugOpcode == 0x8D && cpu.DebugCycle != 1)
-            cpu.Tick();
-
-        Assert.Equal((byte)0x8D, cpu.DebugOpcode);
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.Equal((ushort)0x800B, cpu.PC);
-    }
+    public void StaAbsAfterTakenBcsRolA_WriteSample_ExportsNextPc() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(StaAbsAfterTakenBcsRolA_WriteSample_ExportsNextPc));
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2406425. LDA (zp),Y after an insn whose last
-    ///   CLK already exported next-PC. VICE GET_IND_Y writes A then CLK_INC,
-    ///   so the data-read CLK already has loaded A (nA=$4C). Managed kept
-    ///   pre-load A in nonOvl (mA=$1F). Distinct from LDA (zp),Y directly
-    ///   after a full-length taken branch, which still pre-loads on data-read.
-    /// Acceptance: LDA #$1F / SEC / STA zp / BCS taken / CLC / LDA ($10),Y
-    ///   of $4C: data-read CLK (cycle 1) has A=$4C.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for lda-indy-after-clc.
     /// </summary>
     [Fact]
-    public void LdaIndYAfterTakenBcsClc_DataRead_ShowsLoadedA()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0x00;
-        memory[0x0011] = 0x90;
-        memory[0x9000] = 0x4C;
-        memory[0x8000] = 0xA9; // LDA #$1F (pre-load A)
-        memory[0x8001] = 0x1F;
-        memory[0x8002] = 0x38; // SEC
-        memory[0x8003] = 0x85; // STA $02 (full-length BCS)
-        memory[0x8004] = 0x02;
-        memory[0x8005] = 0xB0; // BCS $8007
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0x18; // CLC (implied; last CLK already next-PC)
-        memory[0x8008] = 0xB1; // LDA ($10),Y
-        memory[0x8009] = 0x10;
-        memory[0x800A] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xB1);
-        while (cpu.DebugOpcode == 0xB1 && cpu.DebugCycle != 1)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xB1, cpu.DebugOpcode);
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.Equal((byte)0x4C, cpu.A);
-
-        while (cpu.DebugOpcode == 0xB1 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xB1, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x4C, cpu.A);
-        Assert.Equal((ushort)0x800A, cpu.PC);
-    }
+    public void LdaIndYAfterTakenBcsClc_DataRead_ShowsLoadedA() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(LdaIndYAfterTakenBcsClc_DataRead_ShowsLoadedA));
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
@@ -1533,10 +1317,41 @@ public sealed class CpuVisiblePcTimingTests
     ///   EOR last CLK stays at the EOR opcode; STA DebugCycle 1 (write) PC
     ///   is the STA opcode. Same prefix as Wolf64 4132742 then 4132756.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaZpAfterEorImm_WriteClk_HoldsOpcodePc()
     {
         var memory = new byte[0x10000];
+        InitializeStaZpAfterEorImm_WriteClk_HoldsOpcodePcMemory1(memory);
+        InitializeStaZpAfterEorImm_WriteClk_HoldsOpcodePcMemory2(memory);
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        cpu.Reset();
+        AdvanceToOpcode(cpu, 0x49);
+        while (cpu.DebugOpcode == 0x49 && cpu.DebugCycle != 0)
+            cpu.Tick();
+
+        Assert.Equal((byte)0x49, cpu.DebugOpcode);
+        Assert.Equal(0, cpu.DebugCycle);
+        Assert.Equal((ushort)0x9006, cpu.PC);
+
+        AdvanceToOpcode(cpu, 0x85);
+        while (cpu.DebugOpcode == 0x85 && cpu.DebugCycle != 1)
+            cpu.Tick();
+
+        Assert.Equal((byte)0x85, cpu.DebugOpcode);
+        Assert.Equal(1, cpu.DebugCycle);
+        Assert.Equal((byte)0x01, cpu.A);
+        Assert.Equal((ushort)0x9008, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaZpAfterEorImm_WriteClk_HoldsOpcodePc"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaZpAfterEorImm_WriteClk_HoldsOpcodePcMemory1(byte[] memory)
+    {
         memory[0xFFFC] = 0x00;
         memory[0xFFFD] = 0x80;
         memory[0x0011] = 0x00;
@@ -1563,28 +1378,14 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x9007] = 0x01;
         memory[0x9008] = 0x85; // STA $02
         memory[0x9009] = 0x02;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaZpAfterEorImm_WriteClk_HoldsOpcodePc"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaZpAfterEorImm_WriteClk_HoldsOpcodePcMemory2(byte[] memory)
+    {
         memory[0x900A] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0x49);
-        while (cpu.DebugOpcode == 0x49 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0x49, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((ushort)0x9006, cpu.PC);
-
-        AdvanceToOpcode(cpu, 0x85);
-        while (cpu.DebugOpcode == 0x85 && cpu.DebugCycle != 1)
-            cpu.Tick();
-
-        Assert.Equal((byte)0x85, cpu.DebugOpcode);
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.Equal((byte)0x01, cpu.A);
-        Assert.Equal((ushort)0x9008, cpu.PC);
     }
 
     /// <summary>
@@ -1680,25 +1481,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: BEQ taken / LDA $10 / STA $11, IRQ pending, OnStolenCycle
     ///   at LDA cycle 1: STA zp FETCHes and S stays $F3.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void LdaZpAfterStolenDataRead_DoesNotDispatchIrqBeforeFollowingSta()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0xF0; // BEQ $8004
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xA5; // LDA $10
-        memory[0x8005] = 0x10;
-        memory[0x8006] = 0x85; // STA $11
-        memory[0x8007] = 0x11;
-        memory[0x8008] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeLdaZpAfterStolenDataRead_DoesNotDispatchIrqBeforeFollowingStaMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -1735,6 +1523,28 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.DebugInterruptSequenceRemaining);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="LdaZpAfterStolenDataRead_DoesNotDispatchIrqBeforeFollowingSta"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeLdaZpAfterStolenDataRead_DoesNotDispatchIrqBeforeFollowingStaMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0xF0; // BEQ $8004
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0xA5; // LDA $10
+        memory[0x8005] = 0x10;
+        memory[0x8006] = 0x85; // STA $11
+        memory[0x8007] = 0x11;
+        memory[0x8008] = 0xEA;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 3899688. Wait-loop STA zp remaining apply
@@ -1744,23 +1554,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: LDA #$00 / STA $11 / STA $0400, IRQ pending, OnStolenCycle
     ///   at STA zp cycle 1: STA abs FETCHes and S stays $F3.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaZpAfterStolenApply_DoesNotDispatchIrqBeforeFollowingStaAbs()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x8000] = 0xA9; // LDA #$00
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x85; // STA $11
-        memory[0x8003] = 0x11;
-        memory[0x8004] = 0x8D; // STA $0400
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0x04;
-        memory[0x8007] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeStaZpAfterStolenApply_DoesNotDispatchIrqBeforeFollowingStaAbsMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -1795,6 +1594,26 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0xF3, sAfter);
         Assert.Equal((byte)0x8D, cpu.DebugOpcode);
         Assert.Equal(0, cpu.DebugInterruptSequenceRemaining);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaZpAfterStolenApply_DoesNotDispatchIrqBeforeFollowingStaAbs"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaZpAfterStolenApply_DoesNotDispatchIrqBeforeFollowingStaAbsMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x8000] = 0xA9; // LDA #$00
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x85; // STA $11
+        memory[0x8003] = 0x11;
+        memory[0x8004] = 0x8D; // STA $0400
+        memory[0x8005] = 0x00;
+        memory[0x8006] = 0x04;
+        memory[0x8007] = 0xEA;
+        memory[0x0900] = 0xEA;
     }
 
     /// <summary>
@@ -2332,35 +2151,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: JSR to LDA $10 of $F0 / STA $02 / LDA $11 of $04:
     ///   second LDA zp data-read CLK has A=$04.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void LdaZpAfterFusedLdaThenSta_DataRead_ShowsLoadedA()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0xF0;
-        memory[0x0011] = 0x04;
-        memory[0x9000] = 0x02;
-        memory[0x8000] = 0xA0; // LDY #$00
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x18; // CLC
-        memory[0x8003] = 0x90; // BCC taken
-        memory[0x8004] = 0x00;
-        memory[0x8005] = 0xAD; // LDA $9000 (sticky nonOvl)
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0x90;
-        memory[0x8008] = 0x84; // STY $02
-        memory[0x8009] = 0x02;
-        memory[0x800A] = 0x20; // JSR $9100
-        memory[0x800B] = 0x00;
-        memory[0x800C] = 0x91;
-        memory[0x9100] = 0xA5; // LDA $10 (A=$F0, fused after JSR)
-        memory[0x9101] = 0x10;
-        memory[0x9102] = 0x85; // STA $02
-        memory[0x9103] = 0x02;
-        memory[0x9104] = 0xA5; // LDA $11
-        memory[0x9105] = 0x11;
-        memory[0x9106] = 0xEA;
+        InitializeLdaZpAfterFusedLdaThenSta_DataRead_ShowsLoadedAMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -2386,6 +2182,38 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((byte)0x04, cpu.A);
         Assert.Equal((ushort)0x9106, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="LdaZpAfterFusedLdaThenSta_DataRead_ShowsLoadedA"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeLdaZpAfterFusedLdaThenSta_DataRead_ShowsLoadedAMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x0010] = 0xF0;
+        memory[0x0011] = 0x04;
+        memory[0x9000] = 0x02;
+        memory[0x8000] = 0xA0; // LDY #$00
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x18; // CLC
+        memory[0x8003] = 0x90; // BCC taken
+        memory[0x8004] = 0x00;
+        memory[0x8005] = 0xAD; // LDA $9000 (sticky nonOvl)
+        memory[0x8006] = 0x00;
+        memory[0x8007] = 0x90;
+        memory[0x8008] = 0x84; // STY $02
+        memory[0x8009] = 0x02;
+        memory[0x800A] = 0x20; // JSR $9100
+        memory[0x800B] = 0x00;
+        memory[0x800C] = 0x91;
+        memory[0x9100] = 0xA5; // LDA $10 (A=$F0, fused after JSR)
+        memory[0x9101] = 0x10;
+        memory[0x9102] = 0x85; // STA $02
+        memory[0x9103] = 0x02;
+        memory[0x9104] = 0xA5; // LDA $11
+        memory[0x9105] = 0x11;
+        memory[0x9106] = 0xEA;
     }
 
     /// <summary>
@@ -2426,61 +2254,13 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2865090. One KERNAL wait-loop iteration is
-    ///   VICE LDA zp (3 CLK) + STA zp (3) + STA abs (4) + BEQ dummy (3) =
-    ///   13 CLK_INC; JUMP has no CLK. Collapsed second FETCH CLK of LDA zp
-    ///   and STA zp must count (two missing CLK_INC at 2865090: nIrqDelay=6
-    ///   mIrqDelay=4). Do not count the latch CLK (2109675), do not add an
-    ///   extra LDA FETCH host tick (2123641), and do not double BEQ/STA abs
-    ///   FETCH (2175366 / 2224630).
-    /// Acceptance: After IRQ is asserted, one full wait-loop from BEQ JUMP
-    ///   to the next BEQ JUMP increases irq_delay_cycles by 11 (9 host CLK
-    ///   plus the two collapsed zp FETCHes).
+    /// 2026-11-28, FR-MOS6510-INTERRUPT-001 ac-r9-masked-wait-clock.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Observe 13 transfers per iteration and the IRQ age at all three fixed gates.
     /// </summary>
     [Fact]
-    public void WaitLoopIteration_IrqPending_CountsThirteenViceClocks()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA5; // LDA $10
-        memory[0x8001] = 0x10;
-        memory[0x8002] = 0x85; // STA $11
-        memory[0x8003] = 0x11;
-        memory[0x8004] = 0x8D; // STA $0400
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0x04;
-        memory[0x8007] = 0xF0; // BEQ $8000
-        memory[0x8008] = 0xF7;
-        memory[0x0010] = 0x00;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var irq = new InterruptLine(InterruptType.Irq);
-        var cpu = new Mos6502(bus);
-        var clock = new SystemClock(985_248, cpu, irq);
-        clock.Register(cpu);
-        cpu.Reset();
-        cpu.P = 0x26; // I set so IRQ never dispatches
-        cpu.PC = 0x8000;
-        irq.Assert(new RtsTyaIrqSource());
-
-        for (var i = 0; i < 40 && !(cpu.DebugOpcode == 0xF0 && cpu.DebugCycle == 0); i++)
-            clock.Step();
-        Assert.Equal((byte)0xF0, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-
-        var delayAtJump = clock.DebugIrqDelayCycles;
-        clock.Step();
-        for (var i = 0; i < 40 && !(cpu.DebugOpcode == 0xF0 && cpu.DebugCycle == 0); i++)
-            clock.Step();
-        Assert.Equal((byte)0xF0, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-
-        var delta = clock.DebugIrqDelayCycles - delayAtJump;
-        Assert.True(delta == 11, $"wait-loop irq_delay delta={delta} (want 11: 9 host CLK + 2 collapsed zp FETCH)");
-    }
+    public void WaitLoopIteration_IrqPending_CountsThirteenViceClocks() =>
+        C64R9ChainTimingTests.VerifyContention("pending", "c64");
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
@@ -2491,28 +2271,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: LDA #$00 / STA zp / STA abs / BEQ / LDA zp, IRQ pending,
     ///   I cleared after BEQ FETCH: S drops and LDA zp does not execute.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void WaitLoopStaAbsBeq_ElapsedIrq_DispatchesBeforeLdaZp()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x85; // STA $11
-        memory[0x8003] = 0x11;
-        memory[0x8004] = 0x8D; // STA $0400
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0x04;
-        memory[0x8007] = 0xF0; // BEQ $8009
-        memory[0x8008] = 0x00;
-        memory[0x8009] = 0xA5; // LDA $10
-        memory[0x800A] = 0x10;
-        memory[0x800B] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeWaitLoopStaAbsBeq_ElapsedIrq_DispatchesBeforeLdaZpMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -2542,6 +2306,31 @@ public sealed class CpuVisiblePcTimingTests
 
         Assert.True(sAfter < 0xF3, $"IRQ did not push before LDA zp; S=${sAfter:X2} op=${cpu.DebugOpcode:X2}");
         Assert.NotEqual((byte)0xA5, cpu.DebugOpcode);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="WaitLoopStaAbsBeq_ElapsedIrq_DispatchesBeforeLdaZp"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeWaitLoopStaAbsBeq_ElapsedIrq_DispatchesBeforeLdaZpMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x85; // STA $11
+        memory[0x8003] = 0x11;
+        memory[0x8004] = 0x8D; // STA $0400
+        memory[0x8005] = 0x00;
+        memory[0x8006] = 0x04;
+        memory[0x8007] = 0xF0; // BEQ $8009
+        memory[0x8008] = 0x00;
+        memory[0x8009] = 0xA5; // LDA $10
+        memory[0x800A] = 0x10;
+        memory[0x800B] = 0xEA;
+        memory[0x0900] = 0xEA;
     }
 
     /// <summary>
@@ -2599,197 +2388,40 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2406440. After fused CPY # whose last CLK
-    ///   already exported next-PC, VICE INY writes Y and INC_PC on the last
-    ///   CLK (nY=$2B nPC=$EACD). Managed soft-deferred in nonOvl (mY=$2A
-    ///   mPC=$EACC). Distinct from trail-0 implied hold.
-    /// Acceptance: LDY #$2A / SEC / STA zp / BCS taken / INY / CPY #$00 /
-    ///   INY, last CLK of the second INY has Y=$2C and PC=opcode+1.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for iny-after-cpy.
     /// </summary>
     [Fact]
-    public void InyAfterFusedCpyImm_LastClk_ExportsNextPcAndY()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA0; // LDY #$2A
-        memory[0x8001] = 0x2A;
-        memory[0x8002] = 0x38; // SEC
-        memory[0x8003] = 0x85; // STA $02
-        memory[0x8004] = 0x02;
-        memory[0x8005] = 0xB0; // BCS $8007
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0xC8; // INY (Y=$2B)
-        memory[0x8008] = 0xC0; // CPY #$00 (fused after INY)
-        memory[0x8009] = 0x00;
-        memory[0x800A] = 0xC8; // INY (should fuse)
-        memory[0x800B] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xC0);
-        while (cpu.DebugOpcode == 0xC0)
-            cpu.Tick();
-        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
-        while (cpu.DebugOpcode == 0xC8 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x2C, cpu.Y);
-        Assert.Equal((ushort)0x800B, cpu.PC);
-    }
+    public void InyAfterFusedCpyImm_LastClk_ExportsNextPcAndY() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(InyAfterFusedCpyImm_LastClk_ExportsNextPcAndY));
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2406440. After PLA whose last CLK already
-    ///   exported next-PC, VICE INY writes Y and INC_PC on the last CLK
-    ///   (nY=$2B nPC=$EACD). Managed soft-deferred (mY=$2A mPC=$EACC).
-    ///   PHA/PHP already fused implied at trail==1; PLA/PLP did not.
-    /// Acceptance: LDY #$2A / SEC / STA zp / BCS taken / PHA / PLA / INY,
-    ///   last CLK of INY has Y=$2B and PC=opcode+1.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for iny-after-pla.
     /// </summary>
     [Fact]
-    public void InyAfterPla_LastClk_ExportsNextPcAndY()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA0; // LDY #$2A
-        memory[0x8001] = 0x2A;
-        memory[0x8002] = 0xA9; // LDA #$1F
-        memory[0x8003] = 0x1F;
-        memory[0x8004] = 0x38; // SEC
-        memory[0x8005] = 0x85; // STA $02
-        memory[0x8006] = 0x02;
-        memory[0x8007] = 0xB0; // BCS $8009
-        memory[0x8008] = 0x00;
-        memory[0x8009] = 0x48; // PHA
-        memory[0x800A] = 0x68; // PLA
-        memory[0x800B] = 0xC8; // INY
-        memory[0x800C] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0x68);
-        while (cpu.DebugOpcode == 0x68)
-            cpu.Tick();
-        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
-        while (cpu.DebugOpcode == 0xC8 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x2B, cpu.Y);
-        Assert.Equal((ushort)0x800C, cpu.PC);
-    }
+    public void InyAfterPla_LastClk_ExportsNextPcAndY() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(InyAfterPla_LastClk_ExportsNextPcAndY));
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 sample 2142608. After CMP abs last CLK already at
-    ///   next-PC with Z set, not-taken BNE last CLK is fall-through. VICE TAX
-    ///   writes X and INC_PC on the last CLK (nPC=$F6C5 nX=$FF nP=$A5).
-    ///   Managed soft-deferred in nonOvl (mPC=$F6C4 mX=$00 mP=$27).
-    /// Acceptance: LDA #$FF / CMP #$FF / BNE not-taken / TAX, last CLK of TAX
-    ///   has X=$FF, PC=opcode+1, N set, Z clear.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for tax-after-bne.
     /// </summary>
     [Fact]
-    public void TaxAfterNotTakenBne_LastClk_ExportsNextPcAndX()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA9; // LDA #$B0
-        memory[0x8001] = 0xB0;
-        memory[0x8002] = 0x85; // STA $02 (full-length BCC, sticky nonOvl)
-        memory[0x8003] = 0x02;
-        memory[0x8004] = 0x90; // BCC taken
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0xAD; // LDA $9000
-        memory[0x8007] = 0x00;
-        memory[0x8008] = 0x90;
-        memory[0x8009] = 0xCD; // CMP $9000 (Z=1)
-        memory[0x800A] = 0x00;
-        memory[0x800B] = 0x90;
-        memory[0x800C] = 0xD0; // BNE not taken
-        memory[0x800D] = 0x00;
-        memory[0x800E] = 0xAA; // TAX
-        memory[0x800F] = 0xEA;
-        memory[0x9000] = 0xFF;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xAA);
-        while (cpu.DebugOpcode == 0xAA && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xAA, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0xFF, cpu.X);
-        Assert.Equal((ushort)0x800F, cpu.PC);
-        Assert.Equal(0x80, cpu.P & 0x80);
-        Assert.Equal(0x00, cpu.P & 0x02);
-    }
+    public void TaxAfterNotTakenBne_LastClk_ExportsNextPcAndX() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(TaxAfterNotTakenBne_LastClk_ExportsNextPcAndX));
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
-    /// Use case: Wolf64 sample 2142610. After fused TAX last CLK already at
-    ///   next-PC, taken BMI FETCH still shows the opcode (2142609 nPC=$F6C5
-    ///   cycle=2). VICE BRANCH INC_PC(2) has no extra CLK; the dummy CLK_INC
-    ///   exports fall-through (nPC=$F6C7). Managed held opcode PC.
-    /// Acceptance: Same STA/BCC/LDA/CMP/BNE/TAX chain as 2142608, then BMI
-    ///   taken; BMI DebugCycle 1 exports opcode+2.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for bmi-after-tax.
     /// </summary>
     [Fact]
-    public void TaxThenTakenBmi_Cycle1_ExportsFallthrough()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA9; // LDA #$B0
-        memory[0x8001] = 0xB0;
-        memory[0x8002] = 0x85; // STA $02 (full-length BCC)
-        memory[0x8003] = 0x02;
-        memory[0x8004] = 0x90; // BCC taken
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0xAD; // LDA $9000
-        memory[0x8007] = 0x00;
-        memory[0x8008] = 0x90;
-        memory[0x8009] = 0xCD; // CMP $9000 (Z=1)
-        memory[0x800A] = 0x00;
-        memory[0x800B] = 0x90;
-        memory[0x800C] = 0xD0; // BNE not taken
-        memory[0x800D] = 0x00;
-        memory[0x800E] = 0xAA; // TAX (fused, N set)
-        memory[0x800F] = 0x30; // BMI taken
-        memory[0x8010] = 0x02;
-        memory[0x8011] = 0xEA;
-        memory[0x8013] = 0xEA;
-        memory[0x9000] = 0xFF;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0x30);
-        while (cpu.DebugOpcode == 0x30 && cpu.DebugCycle > 1)
-            cpu.Tick();
-
-        Assert.Equal((byte)0x30, cpu.DebugOpcode);
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.True(
-            cpu.PC == 0x8011,
-            $"Wolf64 2142610 BMI dummy INC_PC; PC=${cpu.PC:X4} cyc={cpu.DebugCycle} "
-            + $"trail={cpu.DebugPriorTrailingAtNextPc} full={cpu.DebugFullLengthTakenBranch} "
-            + $"nonOvlF={cpu.DebugNonOverlappedFetchPhase} nonOvlR={cpu.DebugNonOverlappedRegion}");
-    }
+    public void TaxThenTakenBmi_Cycle1_ExportsFallthrough() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(TaxThenTakenBmi_Cycle1_ExportsFallthrough));
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
@@ -2853,22 +2485,12 @@ public sealed class CpuVisiblePcTimingTests
     ///   irqSeq=6). DELAYS is +1 cycle, not skip-all: when delay is already
     ///   elapsed, IRQ takes the following LDA #$FF so A stays 0.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void TakenSamePageBeq_JumpTick_DoesNotPushIrq()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0xF0; // BEQ $8004 (taken, same page)
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xA9; // LDA #$FF
-        memory[0x8005] = 0xFF;
-        memory[0x8006] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeTakenSamePageBeq_JumpTick_DoesNotPushIrqMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -2913,6 +2535,25 @@ public sealed class CpuVisiblePcTimingTests
         Assert.NotEqual((byte)0xA9, cpu.DebugOpcode);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenSamePageBeq_JumpTick_DoesNotPushIrq"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenSamePageBeq_JumpTick_DoesNotPushIrqMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0xF0; // BEQ $8004 (taken, same page)
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0xA9; // LDA #$FF
+        memory[0x8005] = 0xFF;
+        memory[0x8006] = 0xEA;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 14954. In the STA (zp),Y / INY / taken BNE
@@ -2922,23 +2563,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: IRQ may arm with six sequence cycles remaining, but the
     /// branch final-clock sample keeps the fall-through PC and stack pointer.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void HeldStaIndYInyTakenBne_IrqArmedOnFinalClock_KeepsFallthroughVisible()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x0011] = 0x90;
-        memory[0x8000] = 0x91; // STA ($10),Y
-        memory[0x8001] = 0x10;
-        memory[0x8002] = 0xC8; // INY
-        memory[0x8003] = 0xD0; // BNE $8000
-        memory[0x8004] = 0xFB;
-        memory[0x8005] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeHeldStaIndYInyTakenBne_IrqArmedOnFinalClock_KeepsFallthroughVisibleMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -2987,6 +2617,26 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0xF2, cpu.S);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="HeldStaIndYInyTakenBne_IrqArmedOnFinalClock_KeepsFallthroughVisible"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeHeldStaIndYInyTakenBne_IrqArmedOnFinalClock_KeepsFallthroughVisibleMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x0011] = 0x90;
+        memory[0x8000] = 0x91; // STA ($10),Y
+        memory[0x8001] = 0x10;
+        memory[0x8002] = 0xC8; // INY
+        memory[0x8003] = 0xD0; // BNE $8000
+        memory[0x8004] = 0xFB;
+        memory[0x8005] = 0xEA;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: Wolf64 sample 14977. After the branch-delayed IRQ sequence,
@@ -2995,27 +2645,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: The data-read checkpoint after handler PHA has A=$35 and
     ///   records PHA as the immediately preceding opcode.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void IrqHandlerPhaThenLdaZp_DataRead_ShowsLoadedA()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x0011] = 0x90;
-        memory[0x0012] = 0x35;
-        memory[0x8000] = 0x91; // STA ($10),Y
-        memory[0x8001] = 0x10;
-        memory[0x8002] = 0xC8; // INY
-        memory[0x8003] = 0xD0; // BNE $8000
-        memory[0x8004] = 0xFB;
-        memory[0x8005] = 0xEA;
-        memory[0x0900] = 0x48; // PHA
-        memory[0x0901] = 0xA5; // LDA $12
-        memory[0x0902] = 0x12;
-        memory[0x0903] = 0xEA;
+        InitializeIrqHandlerPhaThenLdaZp_DataRead_ShowsLoadedAMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3062,18 +2697,11 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.P & 0x80);
     }
 
-    /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
-    /// Use case: Wolf64 sample 14997. The IRQ handler's not-taken BEQ is
-    ///   followed by JSR while VIC mandatory BA is active. VICE has already
-    ///   reached INC_PC plus PUSH high, a write cycle that must proceed.
-    /// Acceptance: At JSR DebugCycle 4 the mandatory-steal predicate is false;
-    ///   the next clock exports opcode+2 and decrements S.
-    /// </summary>
-    [Fact]
-    public void IrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBa()
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="IrqHandlerPhaThenLdaZp_DataRead_ShowsLoadedA"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeIrqHandlerPhaThenLdaZp_DataRead_ShowsLoadedAMemory1(byte[] memory)
     {
-        var memory = new byte[0x10000];
         memory[0xFFFC] = 0x00;
         memory[0xFFFD] = 0x80;
         memory[0xFFFE] = 0x00;
@@ -3090,29 +2718,24 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x0900] = 0x48; // PHA
         memory[0x0901] = 0xA5; // LDA $12
         memory[0x0902] = 0x12;
-        memory[0x0903] = 0x48; // PHA
-        memory[0x0904] = 0xA9; // LDA #$35
-        memory[0x0905] = 0x35;
-        memory[0x0906] = 0x85; // STA $13
-        memory[0x0907] = 0x13;
-        memory[0x0908] = 0xAD; // LDA $9100
-        memory[0x0909] = 0x00;
-        memory[0x090A] = 0x91;
-        memory[0x090B] = 0x29; // AND #$01
-        memory[0x090C] = 0x01;
-        memory[0x090D] = 0xF0; // BEQ $0910, not taken
-        memory[0x090E] = 0x01;
-        memory[0x090F] = 0x20; // JSR $0A00
-        memory[0x0910] = 0x00;
-        memory[0x0911] = 0x0A;
-        memory[0x0014] = 0xFF;
-        memory[0x0A00] = 0xA5; // LDA $14
-        memory[0x0A01] = 0x14;
-        memory[0x0A02] = 0x30; // BMI $0A06
-        memory[0x0A03] = 0x02;
-        memory[0x0A04] = 0xEA;
-        memory[0x0A06] = 0x60; // RTS
-        memory[0x9100] = 0x81;
+        memory[0x0903] = 0xEA;
+    }
+
+    /// <summary>
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
+    /// Use case: Wolf64 sample 14997. The IRQ handler's not-taken BEQ is
+    ///   followed by JSR while VIC mandatory BA is active. VICE has already
+    ///   reached INC_PC plus PUSH high, a write cycle that must proceed.
+    /// Acceptance: At JSR DebugCycle 4 the mandatory-steal predicate is false;
+    ///   the next clock exports opcode+2 and decrements S.
+    /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
+    [Fact]
+    public void IrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBa()
+    {
+        var memory = new byte[0x10000];
+        InitializeIrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBaMemory1(memory);
+        InitializeIrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBaMemory2(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3157,6 +2780,16 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(3, cpu.DebugCycle);
         Assert.Equal((ushort)0x0911, cpu.PC);
         Assert.Equal((byte)(sBeforePush - 1), cpu.S);
+        CheckMandatoryBaBranchAndReturnPhases(cpu, stealer, clock);
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckMandatoryBaBranchAndReturnPhases sequence for IrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBa.</summary>
+    /// <param name="cpu">The original cpu fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="stealer">The original stealer fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="clock">The original clock fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckMandatoryBaBranchAndReturnPhases(Mos6502 cpu, ClockBaStealer stealer, SystemClock clock)
+    {
 
         stealer.IsCpuCycleStolen = false;
         stealer.IsCpuCycleStealMandatory = false;
@@ -3200,6 +2833,59 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(sBeforeRtsPeek, cpu.S);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="IrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBa"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeIrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBaMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x0011] = 0x90;
+        memory[0x0012] = 0x35;
+        memory[0x8000] = 0x91; // STA ($10),Y
+        memory[0x8001] = 0x10;
+        memory[0x8002] = 0xC8; // INY
+        memory[0x8003] = 0xD0; // BNE $8000
+        memory[0x8004] = 0xFB;
+        memory[0x8005] = 0xEA;
+        memory[0x0900] = 0x48; // PHA
+        memory[0x0901] = 0xA5; // LDA $12
+        memory[0x0902] = 0x12;
+        memory[0x0903] = 0x48; // PHA
+        memory[0x0904] = 0xA9; // LDA #$35
+        memory[0x0905] = 0x35;
+        memory[0x0906] = 0x85; // STA $13
+        memory[0x0907] = 0x13;
+        memory[0x0908] = 0xAD; // LDA $9100
+        memory[0x0909] = 0x00;
+        memory[0x090A] = 0x91;
+        memory[0x090B] = 0x29; // AND #$01
+        memory[0x090C] = 0x01;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="IrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBa"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeIrqHandlerNotTakenBeqThenJsr_PushCycle_ProceedsDuringMandatoryBaMemory2(byte[] memory)
+    {
+        memory[0x090D] = 0xF0; // BEQ $0910, not taken
+        memory[0x090E] = 0x01;
+        memory[0x090F] = 0x20; // JSR $0A00
+        memory[0x0910] = 0x00;
+        memory[0x0911] = 0x0A;
+        memory[0x0014] = 0xFF;
+        memory[0x0A00] = 0xA5; // LDA $14
+        memory[0x0A01] = 0x14;
+        memory[0x0A02] = 0x30; // BMI $0A06
+        memory[0x0A03] = 0x02;
+        memory[0x0A04] = 0xEA;
+        memory[0x0A06] = 0x60; // RTS
+        memory[0x9100] = 0x81;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2175368. After taken same-page BEQ, VICE LDA zp
@@ -3211,25 +2897,12 @@ public sealed class CpuVisiblePcTimingTests
     ///   still runs. LDA zp last CLK does not start IRQ; STA zp does not
     ///   execute; IRQ pushes on the next tick.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void TakenSamePageBeqThenLdaZp_LastClk_DoesNotPushIrqBeforeSta()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0xF0; // BEQ $8004 (taken, same page)
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xA5; // LDA $10
-        memory[0x8005] = 0x10;
-        memory[0x8006] = 0x85; // STA $11
-        memory[0x8007] = 0x11;
-        memory[0x8008] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeTakenSamePageBeqThenLdaZp_LastClk_DoesNotPushIrqBeforeStaMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3279,6 +2952,28 @@ public sealed class CpuVisiblePcTimingTests
         Assert.NotEqual((byte)0x85, cpu.DebugOpcode);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenSamePageBeqThenLdaZp_LastClk_DoesNotPushIrqBeforeSta"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenSamePageBeqThenLdaZp_LastClk_DoesNotPushIrqBeforeStaMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0xF0; // BEQ $8004 (taken, same page)
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0xA5; // LDA $10
+        memory[0x8005] = 0x10;
+        memory[0x8006] = 0x85; // STA $11
+        memory[0x8007] = 0x11;
+        memory[0x8008] = 0xEA;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2208208. x64sc <c>irq_delay_cycles</c> is still
@@ -3288,25 +2983,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: Same BEQ/LDA zp/STA zp chain, IRQ asserted at LDA FETCH:
     ///   STA zp still executes and S is unchanged through that STA.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void TakenSamePageBeqThenLdaZp_FreshIrq_StaZpStillRuns()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$00
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0xF0; // BEQ taken
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xA5; // LDA $10
-        memory[0x8005] = 0x10;
-        memory[0x8006] = 0x85; // STA $11
-        memory[0x8007] = 0x11;
-        memory[0x8008] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeTakenSamePageBeqThenLdaZp_FreshIrq_StaZpStillRunsMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3343,6 +3025,28 @@ public sealed class CpuVisiblePcTimingTests
 
         Assert.Equal((byte)0x85, staOpcode);
         Assert.Equal((byte)0xF3, cpu.S);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenSamePageBeqThenLdaZp_FreshIrq_StaZpStillRuns"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenSamePageBeqThenLdaZp_FreshIrq_StaZpStillRunsMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$00
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0xF0; // BEQ taken
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0xA5; // LDA $10
+        memory[0x8005] = 0x10;
+        memory[0x8006] = 0x85; // STA $11
+        memory[0x8007] = 0x11;
+        memory[0x8008] = 0xEA;
+        memory[0x0900] = 0xEA;
     }
 
     /// <summary>
@@ -3421,26 +3125,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: STA abs last CLK asserts IRQ, then taken same-page BEQ:
     ///   LDA zp still FETCHes and S stays <c>$F3</c>.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void TakenSamePageBeq_IrqRoseOnPriorStaLastClk_DoesNotDispatchBeforeLda()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x8D; // STA $0400
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0x04;
-        memory[0x8005] = 0xF0; // BEQ $8007 (taken, same page)
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0xA5; // LDA $10
-        memory[0x8008] = 0x10;
-        memory[0x8009] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeTakenSamePageBeq_IrqRoseOnPriorStaLastClk_DoesNotDispatchBeforeLdaMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3472,23 +3162,11 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.DebugInterruptSequenceRemaining);
     }
 
-    /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 2865090. CIA latches during STA abs STORE
-    ///   (cycle 1, mIrqClk=2865084, RasterX 39). VICE irq_clk is set after
-    ///   that CLK_INC's interrupt_delay, then BEQ FETCH two CLK_INC plus
-    ///   dummy reach delay 3 at DO_INTERRUPT (nS=$F2 nLastOp=$1F0). Distinct
-    ///   from 2175366, which latched on the apply tick (cycle 0) so delay
-    ///   stayed 2 and LDA ran. Do not count the latch CLK itself (2109675)
-    ///   and do not double BEQ FETCH (2175366).
-    /// Acceptance: LDA #$00 / STA abs / BEQ / LDA zp. IRQ asserted on STA
-    ///   abs cycle 2 so the next tick is the STORE CLK: apply tick counts
-    ///   that STORE for irq_delay, then IRQ pushes before LDA zp FETCHes.
-    /// </summary>
-    [Fact]
-    public void StaAbsStoreClkLatch_IrqDispatchesBeforeFollowingLda()
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenSamePageBeq_IrqRoseOnPriorStaLastClk_DoesNotDispatchBeforeLda"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenSamePageBeq_IrqRoseOnPriorStaLastClk_DoesNotDispatchBeforeLdaMemory1(byte[] memory)
     {
-        var memory = new byte[0x10000];
         memory[0xFFFC] = 0x00;
         memory[0xFFFD] = 0x80;
         memory[0xFFFE] = 0x00;
@@ -3505,6 +3183,27 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8008] = 0x10;
         memory[0x8009] = 0xEA;
         memory[0x0900] = 0xEA;
+    }
+
+    /// <summary>
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// Use case: Wolf64 sample 2865090. CIA latches during STA abs STORE
+    ///   (cycle 1, mIrqClk=2865084, RasterX 39). VICE irq_clk is set after
+    ///   that CLK_INC's interrupt_delay, then BEQ FETCH two CLK_INC plus
+    ///   dummy reach delay 3 at DO_INTERRUPT (nS=$F2 nLastOp=$1F0). Distinct
+    ///   from 2175366, which latched on the apply tick (cycle 0) so delay
+    ///   stayed 2 and LDA ran. Do not count the latch CLK itself (2109675)
+    ///   and do not double BEQ FETCH (2175366).
+    /// Acceptance: LDA #$00 / STA abs / BEQ / LDA zp. IRQ asserted on STA
+    ///   abs cycle 2 so the next tick is the STORE CLK: apply tick counts
+    ///   that STORE for irq_delay, then IRQ pushes before LDA zp FETCHes.
+    /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
+    [Fact]
+    public void StaAbsStoreClkLatch_IrqDispatchesBeforeFollowingLda()
+    {
+        var memory = new byte[0x10000];
+        InitializeStaAbsStoreClkLatch_IrqDispatchesBeforeFollowingLdaMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3551,6 +3250,29 @@ public sealed class CpuVisiblePcTimingTests
         Assert.NotEqual((byte)0xA5, cpu.DebugOpcode);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaAbsStoreClkLatch_IrqDispatchesBeforeFollowingLda"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaAbsStoreClkLatch_IrqDispatchesBeforeFollowingLdaMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x8D; // STA $0400
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0x04;
+        memory[0x8005] = 0xF0; // BEQ $8007 (taken, same page)
+        memory[0x8006] = 0x00;
+        memory[0x8007] = 0xA5; // LDA $10
+        memory[0x8008] = 0x10;
+        memory[0x8009] = 0xEA;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2224630. irq_clk latches on STA abs cycle 2
@@ -3562,28 +3284,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: LDA zp / STA zp / STA abs / BEQ taken. IRQ asserted on
     ///   STA abs cycle 2: BEQ still FETCHes and S stays $F3.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaAbs_IrqRoseOnCycle2_DoesNotDispatchBeforeFollowingBeq()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA5; // LDA $10 (Z=1)
-        memory[0x8001] = 0x10;
-        memory[0x8002] = 0x85; // STA $11
-        memory[0x8003] = 0x11;
-        memory[0x8004] = 0x8D; // STA $0400
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0x04;
-        memory[0x8007] = 0xF0; // BEQ $8009 (taken, same page)
-        memory[0x8008] = 0x00;
-        memory[0x8009] = 0xA5; // LDA $10
-        memory[0x800A] = 0x10;
-        memory[0x800B] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeStaAbs_IrqRoseOnCycle2_DoesNotDispatchBeforeFollowingBeqMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3626,6 +3332,31 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.DebugInterruptSequenceRemaining);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaAbs_IrqRoseOnCycle2_DoesNotDispatchBeforeFollowingBeq"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaAbs_IrqRoseOnCycle2_DoesNotDispatchBeforeFollowingBeqMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA5; // LDA $10 (Z=1)
+        memory[0x8001] = 0x10;
+        memory[0x8002] = 0x85; // STA $11
+        memory[0x8003] = 0x11;
+        memory[0x8004] = 0x8D; // STA $0400
+        memory[0x8005] = 0x00;
+        memory[0x8006] = 0x04;
+        memory[0x8007] = 0xF0; // BEQ $8009 (taken, same page)
+        memory[0x8008] = 0x00;
+        memory[0x8009] = 0xA5; // LDA $10
+        memory[0x800A] = 0x10;
+        memory[0x800B] = 0xEA;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2520240. STA abs at $E5D4 on a badline,
@@ -3638,24 +3369,12 @@ public sealed class CpuVisiblePcTimingTests
     ///   irqSeq=0. The following tick may start IRQ before the next
     ///   instruction executes.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaAbs_ElapsedIrq_LastClkDoesNotDispatch()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x8000] = 0xA9; // LDA #$00
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x8D; // STA $0400
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0x04;
-        memory[0x8005] = 0xA5; // LDA $10
-        memory[0x8006] = 0x10;
-        memory[0x8007] = 0xEA;
-        memory[0x0010] = 0x7F;
-        memory[0x0900] = 0xEA;
+        InitializeStaAbs_ElapsedIrq_LastClkDoesNotDispatchMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3689,6 +3408,27 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((byte)0xF3, cpu.S);
         Assert.Equal(0, cpu.DebugInterruptSequenceRemaining);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaAbs_ElapsedIrq_LastClkDoesNotDispatch"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaAbs_ElapsedIrq_LastClkDoesNotDispatchMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x8000] = 0xA9; // LDA #$00
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x8D; // STA $0400
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0x04;
+        memory[0x8005] = 0xA5; // LDA $10
+        memory[0x8006] = 0x10;
+        memory[0x8007] = 0xEA;
+        memory[0x0010] = 0x7F;
+        memory[0x0900] = 0xEA;
     }
 
     /// <summary>
@@ -3755,24 +3495,12 @@ public sealed class CpuVisiblePcTimingTests
     ///   DebugCycle 1, 15 BA-stolen clocks, unstall last CLK S=$F3.
     ///   Next tick FETCHes BEQ. Dummy CLK is fall-through, S=$F3.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaAbs_StolenWrite_FollowingBeqDummy_DoesNotDispatchIrq()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x8D; // STA $0400
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0x04;
-        memory[0x8005] = 0xF0; // BEQ $8007
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0xA5; // LDA $10
-        memory[0x8008] = 0x10;
-        memory[0x0900] = 0xEA;
+        InitializeStaAbs_StolenWrite_FollowingBeqDummy_DoesNotDispatchIrqMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3817,6 +3545,27 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0xF3, cpu.S);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaAbs_StolenWrite_FollowingBeqDummy_DoesNotDispatchIrq"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaAbs_StolenWrite_FollowingBeqDummy_DoesNotDispatchIrqMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z=1)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x8D; // STA $0400
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0x04;
+        memory[0x8005] = 0xF0; // BEQ $8007
+        memory[0x8006] = 0x00;
+        memory[0x8007] = 0xA5; // LDA $10
+        memory[0x8008] = 0x10;
+        memory[0x0900] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2520240. STA abs p2 FETCH is VICE
@@ -3829,18 +3578,12 @@ public sealed class CpuVisiblePcTimingTests
     ///   is true. Mandatory BA keeps DebugCycle 2. After unstall the next
     ///   two ticks are still STA (p2 then STORE) with S unchanged.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaAbs_P2Fetch_MandatoryBaFreezes_UnstallStillHasTwoClocks()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA9; // LDA #$00
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x8D; // STA $0400
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0x04;
-        memory[0x8005] = 0xEA;
+        InitializeStaAbs_P2Fetch_MandatoryBaFreezes_UnstallStillHasTwoClocksMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3891,6 +3634,21 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0xF3, cpu.S);
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaAbs_P2Fetch_MandatoryBaFreezes_UnstallStillHasTwoClocks"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaAbs_P2Fetch_MandatoryBaFreezes_UnstallStillHasTwoClocksMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x8000] = 0xA9; // LDA #$00
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x8D; // STA $0400
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0x04;
+        memory[0x8005] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
     /// Use case: Wolf64 sample 2323177. BEQ FETCH stalled on a badline
@@ -3902,22 +3660,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: IRQ asserted at BEQ FETCH, then 12 BA-stolen cycles:
     ///   after unstall IRQ pushes and LDA #$FF does not commit.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StolenTakenBeq_IrqPending_DispatchesBeforeTargetFetch()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        memory[0x8000] = 0xA9; // LDA #$00
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0xF0; // BEQ $8004
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xA9; // LDA #$FF
-        memory[0x8005] = 0xFF;
-        memory[0x8006] = 0xEA;
-        memory[0x0900] = 0xEA;
+        InitializeStolenTakenBeq_IrqPending_DispatchesBeforeTargetFetchMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -3952,6 +3700,25 @@ public sealed class CpuVisiblePcTimingTests
 
         Assert.True(sAfter < 0xF3, $"IRQ did not push after steal; S=${sAfter:X2} op=${cpu.DebugOpcode:X2}");
         Assert.Equal((byte)0x00, cpu.A);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenTakenBeq_IrqPending_DispatchesBeforeTargetFetch"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenTakenBeq_IrqPending_DispatchesBeforeTargetFetchMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
+        memory[0x8000] = 0xA9; // LDA #$00
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0xF0; // BEQ $8004
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0xA9; // LDA #$FF
+        memory[0x8005] = 0xFF;
+        memory[0x8006] = 0xEA;
+        memory[0x0900] = 0xEA;
     }
 
     /// <summary>
@@ -4280,42 +4047,13 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: The interrupt sequence starts before the target JSR fetch and
     /// redirects to the IRQ handler.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void HeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsr()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x90;
-        memory[0x00D0] = 0x00;
-        memory[0x00D1] = 0x04;
-        memory[0x8000] = 0x20; // JSR $8100
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0x81;
-        memory[0x8003] = 0xA9; // LDA #$00 after RTS
-        memory[0x8004] = 0x00;
-        memory[0x8005] = 0x91; // held STA ($D0),Y
-        memory[0x8006] = 0xD0;
-        memory[0x8007] = 0x88; // DEY
-        memory[0x8008] = 0x10; // BPL $800C
-        memory[0x8009] = 0x02;
-        memory[0x800A] = 0xEA;
-        memory[0x800B] = 0xEA;
-        memory[0x800C] = 0x20; // JSR $8200, must not be fetched
-        memory[0x800D] = 0x00;
-        memory[0x800E] = 0x82;
-        memory[0x8100] = 0xA8; // TAY
-        memory[0x8101] = 0xA9; // LDA #$20
-        memory[0x8102] = 0x20;
-        memory[0x8103] = 0x91; // early STA ($D0),Y
-        memory[0x8104] = 0xD0;
-        memory[0x8105] = 0xC8; // fused INY
-        memory[0x8106] = 0x91; // staged store ends the chain
-        memory[0x8107] = 0xD0;
-        memory[0x8108] = 0x60; // RTS
-        memory[0x8200] = 0x60;
-        memory[0x9000] = 0xEA;
+        InitializeHeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsrMemory1(memory);
+        InitializeHeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsrMemory2(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -4365,6 +4103,52 @@ public sealed class CpuVisiblePcTimingTests
         Assert.True(cpu.S < 0xF0, $"IRQ did not push before target JSR; S=${cpu.S:X2}");
     }
 
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="HeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsr"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeHeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsrMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x90;
+        memory[0x00D0] = 0x00;
+        memory[0x00D1] = 0x04;
+        memory[0x8000] = 0x20; // JSR $8100
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0x81;
+        memory[0x8003] = 0xA9; // LDA #$00 after RTS
+        memory[0x8004] = 0x00;
+        memory[0x8005] = 0x91; // held STA ($D0),Y
+        memory[0x8006] = 0xD0;
+        memory[0x8007] = 0x88; // DEY
+        memory[0x8008] = 0x10; // BPL $800C
+        memory[0x8009] = 0x02;
+        memory[0x800A] = 0xEA;
+        memory[0x800B] = 0xEA;
+        memory[0x800C] = 0x20; // JSR $8200, must not be fetched
+        memory[0x800D] = 0x00;
+        memory[0x800E] = 0x82;
+        memory[0x8100] = 0xA8; // TAY
+        memory[0x8101] = 0xA9; // LDA #$20
+        memory[0x8102] = 0x20;
+        memory[0x8103] = 0x91; // early STA ($D0),Y
+        memory[0x8104] = 0xD0;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="HeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsr"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeHeldStaIndY_DeyTakenBpl_IrqBetweenCpuClocks_DispatchesBeforeTargetJsrMemory2(byte[] memory)
+    {
+        memory[0x8105] = 0xC8; // fused INY
+        memory[0x8106] = 0x91; // staged store ends the chain
+        memory[0x8107] = 0xD0;
+        memory[0x8108] = 0x60; // RTS
+        memory[0x8200] = 0x60;
+        memory[0x9000] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
     /// Use case: A soft-deferred implied body commits before the following FETCH_OPCODE.
@@ -4373,31 +4157,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: The TAX result is visible, while the second LDA fetch retains the LDA
     /// opcode PC and pre-load A.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void SoftDeferredTaxThenLdaImm_SecondFetchHoldsPreOpState()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0x60; // RTS to JSR
-        memory[0x8003] = 0x20; // JSR $8100
-        memory[0x8004] = 0x00;
-        memory[0x8005] = 0x81;
-        memory[0x8006] = 0xEA;
-        memory[0x01FE] = 0x02;
-        memory[0x01FF] = 0x80;
-        memory[0x8100] = 0xA2; // LDX #$00
-        memory[0x8101] = 0x00;
-        memory[0x8102] = 0x86; // STX $10
-        memory[0x8103] = 0x10;
-        memory[0x8104] = 0x8A; // TXA
-        memory[0x8105] = 0x18; // CLC
-        memory[0x8106] = 0x69; // ADC #$01
-        memory[0x8107] = 0x01;
-        memory[0x8108] = 0xAA; // TAX
-        memory[0x8109] = 0xA9; // LDA #$08
-        memory[0x810A] = 0x08;
-        memory[0x810B] = 0x60;
+        InitializeSoftDeferredTaxThenLdaImm_SecondFetchHoldsPreOpStateMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -4436,6 +4201,34 @@ public sealed class CpuVisiblePcTimingTests
 
         Assert.Equal((byte)0x08, cpu.A);
         Assert.Equal((ushort)0x810B, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="SoftDeferredTaxThenLdaImm_SecondFetchHoldsPreOpState"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeSoftDeferredTaxThenLdaImm_SecondFetchHoldsPreOpStateMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x8000] = 0x60; // RTS to JSR
+        memory[0x8003] = 0x20; // JSR $8100
+        memory[0x8004] = 0x00;
+        memory[0x8005] = 0x81;
+        memory[0x8006] = 0xEA;
+        memory[0x01FE] = 0x02;
+        memory[0x01FF] = 0x80;
+        memory[0x8100] = 0xA2; // LDX #$00
+        memory[0x8101] = 0x00;
+        memory[0x8102] = 0x86; // STX $10
+        memory[0x8103] = 0x10;
+        memory[0x8104] = 0x8A; // TXA
+        memory[0x8105] = 0x18; // CLC
+        memory[0x8106] = 0x69; // ADC #$01
+        memory[0x8107] = 0x01;
+        memory[0x8108] = 0xAA; // TAX
+        memory[0x8109] = 0xA9; // LDA #$08
+        memory[0x810A] = 0x08;
+        memory[0x810B] = 0x60;
     }
 
     /// <summary>
@@ -4539,10 +4332,40 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: RTS has already entered the first stack pull on its cycle-3
     /// checkpoint, advancing S.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void RtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3()
     {
         var memory = new byte[0x10000];
+        InitializeRtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3Memory1(memory);
+        InitializeRtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3Memory2(memory);
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        cpu.Reset();
+
+        for (var i = 0;
+            i < 96 && !(cpu.DebugOpcode == 0x60 && cpu.DebugOpcodeAddress == 0x910C);
+            i++)
+        {
+            cpu.Tick();
+        }
+
+        Assert.Equal((ushort)0x910C, cpu.DebugOpcodeAddress);
+        Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
+        var sAtFetch = cpu.S;
+        while (cpu.DebugOpcode == 0x60 && cpu.DebugCycle != 3)
+            cpu.Tick();
+
+        Assert.Equal((byte)(sAtFetch + 1), cpu.S);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="RtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeRtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3Memory1(byte[] memory)
+    {
         memory[0xFFFC] = 0x00;
         memory[0xFFFD] = 0x80;
         memory[0x8000] = 0x20; // JSR $8200
@@ -4569,6 +4392,13 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x900D] = 0x00;
         memory[0x900E] = 0x91;
         memory[0x900F] = 0x60;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="RtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeRtsAfterStaZp_TwoTrailingCheckpointsFirstPullVisibleAtCycle3Memory2(byte[] memory)
+    {
         memory[0x9100] = 0x8D; // STA $0400
         memory[0x9101] = 0x00;
         memory[0x9102] = 0x04;
@@ -4582,26 +4412,6 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x910A] = 0x85; // STA $11
         memory[0x910B] = 0x11;
         memory[0x910C] = 0x60; // RTS
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-
-        for (var i = 0;
-            i < 96 && !(cpu.DebugOpcode == 0x60 && cpu.DebugOpcodeAddress == 0x910C);
-            i++)
-        {
-            cpu.Tick();
-        }
-
-        Assert.Equal((ushort)0x910C, cpu.DebugOpcodeAddress);
-        Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
-        var sAtFetch = cpu.S;
-        while (cpu.DebugOpcode == 0x60 && cpu.DebugCycle != 3)
-            cpu.Tick();
-
-        Assert.Equal((byte)(sAtFetch + 1), cpu.S);
     }
 
     /// <summary>
@@ -4809,10 +4619,37 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: TAX copies A to X by the second fetch checkpoint following the
     /// two-checkpoint zero-page store.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaZpThenTax_TwoTrailingCheckpointsCompletesTransfer()
     {
         var memory = new byte[0x10000];
+        InitializeStaZpThenTax_TwoTrailingCheckpointsCompletesTransferMemory1(memory);
+        InitializeStaZpThenTax_TwoTrailingCheckpointsCompletesTransferMemory2(memory);
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        cpu.Reset();
+
+        AdvanceToOpcode(cpu, 0xAA);
+
+        Assert.Equal(1, cpu.DebugCycle);
+        Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
+        Assert.Equal((byte)0x02, cpu.X);
+        Assert.Equal((ushort)0x910A, cpu.PC);
+
+        cpu.Tick();
+
+        Assert.Equal((byte)0x00, cpu.X);
+        Assert.Equal((ushort)0x910B, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaZpThenTax_TwoTrailingCheckpointsCompletesTransfer"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaZpThenTax_TwoTrailingCheckpointsCompletesTransferMemory1(byte[] memory)
+    {
         memory[0xFFFC] = 0x00;
         memory[0xFFFD] = 0x80;
         memory[0x8000] = 0x20; // JSR $8200
@@ -4839,6 +4676,13 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x900D] = 0x00;
         memory[0x900E] = 0x91;
         memory[0x900F] = 0x60;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaZpThenTax_TwoTrailingCheckpointsCompletesTransfer"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaZpThenTax_TwoTrailingCheckpointsCompletesTransferMemory2(byte[] memory)
+    {
         memory[0x9100] = 0x8D; // STA $0400
         memory[0x9101] = 0x00;
         memory[0x9102] = 0x04;
@@ -4851,68 +4695,16 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x9109] = 0x11;
         memory[0x910A] = 0xAA; // TAX
         memory[0x910B] = 0x60;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-
-        AdvanceToOpcode(cpu, 0xAA);
-
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
-        Assert.Equal((byte)0x02, cpu.X);
-        Assert.Equal((ushort)0x910A, cpu.PC);
-
-        cpu.Tick();
-
-        Assert.Equal((byte)0x00, cpu.X);
-        Assert.Equal((ushort)0x910B, cpu.PC);
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
-    /// Use case: VICE ST absolute has already exported two next-PC checkpoints when the
-    /// following immediate load reaches its second FETCH_OPCODE clock. The
-    /// clock therefore also exposes LD(GET_IMM), unlike the one-checkpoint
-    /// zero-page store path.
-    /// Acceptance: LDA's destination register already contains the operand at the second
-    /// fetch after the absolute store.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for lda-after-store.
     /// </summary>
     [Fact]
-    public void AbsoluteStoreThenImmediateLoad_SecondFetchCompletesLoad()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA2; // LDX #$02
-        memory[0x8001] = 0x02;
-        memory[0x8002] = 0x8E; // STX $0400
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0x04;
-        memory[0x8005] = 0xA9; // LDA #$00
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        cpu.A = 0x0E;
-
-        AdvanceToOpcode(cpu, 0xA9);
-
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
-        Assert.Equal((byte)0x0E, cpu.A);
-        Assert.Equal((ushort)0x8005, cpu.PC);
-
-        cpu.Tick();
-
-        Assert.Equal((byte)0x00, cpu.A);
-        Assert.Equal((ushort)0x8007, cpu.PC);
-
-    }
+    public void AbsoluteStoreThenImmediateLoad_SecondFetchCompletesLoad() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(AbsoluteStoreThenImmediateLoad_SecondFetchCompletesLoad));
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
@@ -4962,54 +4754,13 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
-    /// Use case: VICE uses the same FETCH_OPCODE then LD(GET_IMM) order at a taken
-    /// same-page branch target. The second LDA fetch exposes pre-load A and
-    /// opcode PC; the following tick commits A without a body-only clock.
-    /// Acceptance: At the taken target's second LDA fetch, the opcode PC and old A remain
-    /// visible until the next tick.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for lda-after-bcs.
     /// </summary>
     [Fact]
-    public void TakenBneThenLdaImm_SecondFetch_HoldsPreOpAAndOpcodePc()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xA9; // LDA #$4C
-        memory[0x8001] = 0x4C;
-        memory[0x8002] = 0x38; // SEC
-        memory[0x8003] = 0x85; // STA $02
-        memory[0x8004] = 0x02;
-        memory[0x8005] = 0xB0; // BCS $8007 (taken)
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0xA9; // LDA #$7F
-        memory[0x8008] = 0x7F;
-        memory[0x8009] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        for (var i = 0; i < 32 && !(cpu.DebugOpcode == 0xA9 && cpu.PC == 0x8007); i++)
-            cpu.Tick();
-        Assert.Equal((byte)0xA9, cpu.DebugOpcode);
-        Assert.Equal((byte)0xB0, cpu.DebugPreviousOpcode);
-        Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
-        Assert.True(cpu.DebugAfterFullLengthTakenBranch);
-        Assert.Equal((ushort)0x8007, cpu.PC);
-        while (cpu.DebugOpcode == 0xA9 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xA9, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x4C, cpu.A);
-        Assert.Equal((ushort)0x8007, cpu.PC);
-
-        cpu.Tick();
-
-        Assert.Equal((byte)0x7F, cpu.A);
-        Assert.Equal((byte)0xEA, cpu.DebugOpcode);
-    }
+    public void TakenBneThenLdaImm_SecondFetch_HoldsPreOpAAndOpcodePc() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(TakenBneThenLdaImm_SecondFetch_HoldsPreOpAAndOpcodePc));
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001, TEST: TEST-X64SC-LOCKSTEP-001.
@@ -5021,69 +4772,14 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: The target LDA commits on its second fetch, and the later LDY
     /// zero-page shows its new value on GET_ZERO.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void TakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZp()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0x00;
-        memory[0x8000] = 0xA9; // LDA #$0F
-        memory[0x8001] = 0x0F;
-        memory[0x8002] = 0x18; // CLC
-        memory[0x8003] = 0x69; // ADC #$00
-        memory[0x8004] = 0x00;
-        memory[0x8005] = 0x8D; // STA $0400
-        memory[0x8006] = 0x00;
-        memory[0x8007] = 0x04;
-        memory[0x8008] = 0x90; // BCC $800D
-        memory[0x8009] = 0x03;
-        memory[0x800D] = 0xA9; // LDA #$01
-        memory[0x800E] = 0x01;
-        memory[0x800F] = 0x0A; // ASL A
-        memory[0x8010] = 0x0A; // ASL A
-        memory[0x8011] = 0x0A; // ASL A
-        memory[0x8012] = 0x0A; // ASL A
-        memory[0x8013] = 0x09; // ORA #$00
-        memory[0x8014] = 0x00;
-        memory[0x8015] = 0xA4; // LDY $10
-        memory[0x8016] = 0x10;
-        memory[0x8017] = 0x91; // STA ($20),Y
-        memory[0x8018] = 0x20;
-        memory[0x8019] = 0xA6; // LDX $10
-        memory[0x801A] = 0x10;
-        memory[0x801B] = 0xE8; // INX
-        memory[0x801C] = 0xE0; // CPX #$02
-        memory[0x801D] = 0x02;
-        memory[0x801E] = 0x90; // BCC $7FE8 (page-cross)
-        memory[0x801F] = 0xC8;
-        memory[0x8020] = 0xEA; // fall-through
-        memory[0x7FE8] = 0x86; // STX $10 at target
-        memory[0x7FE9] = 0x10;
-        memory[0x7FEA] = 0xA9; // LDA #$01
-        memory[0x7FEB] = 0x01;
-        memory[0x7FEC] = 0x0A; // ASL A
-        memory[0x7FED] = 0x0A; // ASL A
-        memory[0x7FEE] = 0x0A; // ASL A
-        memory[0x7FEF] = 0x0A; // ASL A
-        memory[0x7FF0] = 0x09; // ORA #$00
-        memory[0x7FF1] = 0x00;
-        memory[0x7FF2] = 0xA4; // LDY $11
-        memory[0x7FF3] = 0x11;
-        memory[0x7FF4] = 0x91; // STA ($20),Y
-        memory[0x7FF5] = 0x20;
-        memory[0x7FF6] = 0xA6; // LDX $11
-        memory[0x7FF7] = 0x11;
-        memory[0x7FF8] = 0xE8; // INX
-        memory[0x7FF9] = 0xE0; // CPX #$00 (C set)
-        memory[0x7FFA] = 0x00;
-        memory[0x7FFB] = 0x90; // BCC $7FFD (not taken)
-        memory[0x7FFC] = 0x00;
-        memory[0x7FFD] = 0xA6; // LDX $12
-        memory[0x7FFE] = 0x12;
-        memory[0x0011] = 0x17;
-        memory[0x0020] = 0x00;
-        memory[0x0021] = 0x04;
+        InitializeTakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZpMemory1(memory);
+        InitializeTakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZpMemory2(memory);
+        InitializeTakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZpMemory3(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -5122,6 +4818,15 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(1, cpu.DebugCycle);
         Assert.Equal((byte)0x00, cpu.Y);
         Assert.Equal((ushort)0x8015, cpu.PC);
+        CheckLdxAndBccStorePhases(cpu);
+        CheckZeroTrailLdxAfterTakenBcc(cpu);
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckLdxAndBccStorePhases sequence for TakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZp.</summary>
+    /// <param name="cpu">The original cpu fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckLdxAndBccStorePhases(Mos6502 cpu)
+    {
 
         AdvanceToOpcode(cpu, 0xA6);
         Assert.Equal(2, cpu.DebugCycle);
@@ -5163,6 +4868,13 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(2, cpu.DebugPriorTrailingAtNextPc);
         Assert.True(cpu.DebugAfterFullLengthTakenBranch);
         Assert.Equal((ushort)0x7FE8, cpu.PC);
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckZeroTrailLdxAfterTakenBcc sequence for TakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZp.</summary>
+    /// <param name="cpu">The original cpu fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckZeroTrailLdxAfterTakenBcc(Mos6502 cpu)
+    {
 
         AdvanceToOpcode(cpu, 0x90);
         AdvanceToOpcode(cpu, 0xA6);
@@ -5182,6 +4894,86 @@ public sealed class CpuVisiblePcTimingTests
 
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((byte)0x00, cpu.X);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZp"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZpMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x0010] = 0x00;
+        memory[0x8000] = 0xA9; // LDA #$0F
+        memory[0x8001] = 0x0F;
+        memory[0x8002] = 0x18; // CLC
+        memory[0x8003] = 0x69; // ADC #$00
+        memory[0x8004] = 0x00;
+        memory[0x8005] = 0x8D; // STA $0400
+        memory[0x8006] = 0x00;
+        memory[0x8007] = 0x04;
+        memory[0x8008] = 0x90; // BCC $800D
+        memory[0x8009] = 0x03;
+        memory[0x800D] = 0xA9; // LDA #$01
+        memory[0x800E] = 0x01;
+        memory[0x800F] = 0x0A; // ASL A
+        memory[0x8010] = 0x0A; // ASL A
+        memory[0x8011] = 0x0A; // ASL A
+        memory[0x8012] = 0x0A; // ASL A
+        memory[0x8013] = 0x09; // ORA #$00
+        memory[0x8014] = 0x00;
+        memory[0x8015] = 0xA4; // LDY $10
+        memory[0x8016] = 0x10;
+        memory[0x8017] = 0x91; // STA ($20),Y
+        memory[0x8018] = 0x20;
+        memory[0x8019] = 0xA6; // LDX $10
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZp"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZpMemory2(byte[] memory)
+    {
+        memory[0x801A] = 0x10;
+        memory[0x801B] = 0xE8; // INX
+        memory[0x801C] = 0xE0; // CPX #$02
+        memory[0x801D] = 0x02;
+        memory[0x801E] = 0x90; // BCC $7FE8 (page-cross)
+        memory[0x801F] = 0xC8;
+        memory[0x8020] = 0xEA; // fall-through
+        memory[0x7FE8] = 0x86; // STX $10 at target
+        memory[0x7FE9] = 0x10;
+        memory[0x7FEA] = 0xA9; // LDA #$01
+        memory[0x7FEB] = 0x01;
+        memory[0x7FEC] = 0x0A; // ASL A
+        memory[0x7FED] = 0x0A; // ASL A
+        memory[0x7FEE] = 0x0A; // ASL A
+        memory[0x7FEF] = 0x0A; // ASL A
+        memory[0x7FF0] = 0x09; // ORA #$00
+        memory[0x7FF1] = 0x00;
+        memory[0x7FF2] = 0xA4; // LDY $11
+        memory[0x7FF3] = 0x11;
+        memory[0x7FF4] = 0x91; // STA ($20),Y
+        memory[0x7FF5] = 0x20;
+        memory[0x7FF6] = 0xA6; // LDX $11
+        memory[0x7FF7] = 0x11;
+        memory[0x7FF8] = 0xE8; // INX
+        memory[0x7FF9] = 0xE0; // CPX #$00 (C set)
+        memory[0x7FFA] = 0x00;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="TakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZp"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeTakenBccAfterStaAbsThenLdaImm_CompletesAndFusesFollowingLdyZpMemory3(byte[] memory)
+    {
+        memory[0x7FFB] = 0x90; // BCC $7FFD (not taken)
+        memory[0x7FFC] = 0x00;
+        memory[0x7FFD] = 0xA6; // LDX $12
+        memory[0x7FFE] = 0x12;
+        memory[0x0011] = 0x17;
+        memory[0x0020] = 0x00;
+        memory[0x0021] = 0x04;
     }
 
     /// <summary>
@@ -5580,45 +5372,13 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 4134601. Same SBC abs,Y after SEC when LDA
-    ///   abs,X was reached by fall-through (DEX/INY/INX), Y=0. VICE fuses
-    ///   GET_ABS_Y+SBC+INC_PC (nPC=$A5BF nA=$07).
-    /// Acceptance: LDA #$4C / LDX #$00 / LDY #$00 / SEC / SBC $9000,Y of
-    ///   $45: last CLK has A=$07 and PC at opcode+3.
+    /// 2026-11-28, FR-MOS6510-TIMING-001 ac-05, TR-CYCLE-001 ac-04 and TEST-VICE-001 ac-04.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Check all pinned bus and register gates for sbc-after-sec.
     /// </summary>
     [Fact]
-    public void SbcAbsYAfterSec_NoBranchLag_LastClk_FusesAluAndNextPc()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x9000] = 0x45;
-        memory[0x8000] = 0xA9; // LDA #$4C
-        memory[0x8001] = 0x4C;
-        memory[0x8002] = 0xA2; // LDX #$00
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xA0; // LDY #$00
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0x38; // SEC
-        memory[0x8007] = 0xF9; // SBC $9000,Y
-        memory[0x8008] = 0x00;
-        memory[0x8009] = 0x90;
-        memory[0x800A] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xF9);
-        while (cpu.DebugOpcode == 0xF9 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xF9, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0x07, cpu.A);
-        Assert.Equal((ushort)0x800A, cpu.PC);
-    }
+    public void SbcAbsYAfterSec_NoBranchLag_LastClk_FusesAluAndNextPc() =>
+        C64R9ChainTimingTests.VerifyHistoricalChain(nameof(SbcAbsYAfterSec_NoBranchLag_LastClk_FusesAluAndNextPc));
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
@@ -5629,10 +5389,40 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: That prefix then LDX $10 / INC $11: INC DebugCycle 2 PC is
     ///   the INC opcode address.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void IncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePc()
     {
         var memory = new byte[0x10000];
+        InitializeIncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePcMemory1(memory);
+        InitializeIncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePcMemory2(memory);
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        cpu.Reset();
+        AdvanceToOpcode(cpu, 0xA6);
+        while (cpu.DebugOpcode == 0xA6 && cpu.DebugCycle != 0)
+            cpu.Tick();
+
+        Assert.Equal((byte)0xA6, cpu.DebugOpcode);
+        Assert.Equal(0, cpu.DebugCycle);
+        Assert.Equal((ushort)0x812D, cpu.PC);
+
+        AdvanceToOpcode(cpu, 0xE6);
+        while (cpu.DebugOpcode == 0xE6 && cpu.DebugCycle != 2)
+            cpu.Tick();
+
+        Assert.Equal((byte)0xE6, cpu.DebugOpcode);
+        Assert.Equal(2, cpu.DebugCycle);
+        Assert.Equal((ushort)0x812F, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="IncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePc"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeIncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePcMemory1(byte[] memory)
+    {
         memory[0xFFFC] = 0xF0;
         memory[0xFFFD] = 0x80;
         memory[0x0010] = 0x07;
@@ -5659,6 +5449,13 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8120] = 0x00;
         memory[0x8121] = 0xC9; // CMP #$00
         memory[0x8122] = 0x00;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="IncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePc"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeIncZpAfterSbcAbsYThenNotTakenBeqCmpBneLdxZp_Cycle2_HoldsOpcodePcMemory2(byte[] memory)
+    {
         memory[0x8123] = 0xD0; // BNE $812D (same page)
         memory[0x8124] = 0x08;
         memory[0x812D] = 0xA6; // LDX $10
@@ -5666,26 +5463,6 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x812F] = 0xE6; // INC $11
         memory[0x8130] = 0x11;
         memory[0x8131] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xA6);
-        while (cpu.DebugOpcode == 0xA6 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xA6, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((ushort)0x812D, cpu.PC);
-
-        AdvanceToOpcode(cpu, 0xE6);
-        while (cpu.DebugOpcode == 0xE6 && cpu.DebugCycle != 2)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xE6, cpu.DebugOpcode);
-        Assert.Equal(2, cpu.DebugCycle);
-        Assert.Equal((ushort)0x812F, cpu.PC);
     }
 
     /// <summary>
@@ -5738,74 +5515,13 @@ public sealed class CpuVisiblePcTimingTests
     }
 
     /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 4139087. Taken BNE FETCH (cycle 2) frozen
-    ///   through bad-line BA (x=41-54). First unstall at x=55 still opcode
-    ///   PC (VICE FETCH_OPCODE). Next CLK is BRANCH dummy INC_PC
-    ///   (nPC=$A604). Managed cycle 1 kept opcode $A602.
-    /// Acceptance: LDA #$01 / BNE same page: steal DebugCycle 2, unstall,
-    ///   next Tick is DebugCycle 1 at fall-through.
+    /// 2026-11-28, FR-MOS6510-OP-BNE-REL-001 ac-r9-badline-resumed-fetch.
+    /// Use case: Replay the original R9 timing regression with pinned VICE observations.
+    /// Acceptance: Observe the held operand, fall-through dummy read and target fetch after the real VIC-II hold.
     /// </summary>
     [Fact]
-    public void TakenBne_StolenFetch_Cycle1_ExportsFallThrough()
-    {
-        var memory = new byte[0x10000];
-        memory[0xFFFC] = 0xF0;
-        memory[0xFFFD] = 0x80;
-        memory[0x9100] = 0x43;
-        memory[0x80F0] = 0xA2; // LDX #$07
-        memory[0x80F1] = 0x07;
-        memory[0x80F2] = 0xA9; // LDA #$01
-        memory[0x80F3] = 0x01;
-        memory[0x80F4] = 0xD0; // BNE $8116
-        memory[0x80F5] = 0x20;
-        memory[0x8116] = 0xAD; // LDA $9100
-        memory[0x8117] = 0x00;
-        memory[0x8118] = 0x91;
-        memory[0x8119] = 0xD0; // BNE $8120
-        memory[0x811A] = 0x05;
-        memory[0x8120] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        var stealer = new ClockBaStealer();
-        var clock = new SystemClock();
-        clock.Register(cpu);
-        clock.Register(stealer);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xAD);
-        AdvanceToOpcode(cpu, 0xD0);
-        while (cpu.DebugOpcode == 0xD0 && cpu.DebugCycle != 2)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xD0, cpu.DebugOpcode);
-        Assert.Equal(2, cpu.DebugCycle);
-        Assert.Equal((ushort)0x8119, cpu.DebugOpcodeAddress);
-
-        stealer.IsCpuCycleStolen = true;
-        for (var i = 0; i < 14; i++)
-            clock.Step();
-
-        Assert.Equal(2, cpu.DebugCycle);
-        Assert.Equal((ushort)0x8119, cpu.DebugOpcodeAddress);
-
-        stealer.IsCpuCycleStolen = false;
-        clock.Step();
-        Assert.Equal((byte)0xD0, cpu.DebugOpcode);
-        Assert.Equal(2, cpu.DebugCycle);
-        Assert.Equal((ushort)0x8119, cpu.DebugOpcodeAddress);
-
-        clock.Step();
-        Assert.Equal((byte)0xD0, cpu.DebugOpcode);
-        Assert.Equal(1, cpu.DebugCycle);
-        Assert.Equal((ushort)0x811B, cpu.PC);
-
-        clock.Step();
-        clock.Step();
-        Assert.Equal((byte)0xEA, cpu.DebugOpcode);
-        Assert.Equal((ushort)0x8120, cpu.PC);
-    }
+    public void TakenBne_StolenFetch_Cycle1_ExportsFallThrough() =>
+        C64R9ChainTimingTests.VerifyContention("pad1587", "c64");
 
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
@@ -5859,23 +5575,13 @@ public sealed class CpuVisiblePcTimingTests
     ///   accumulates, then I cleared after LDA last CLK. Next FETCH is BPL:
     ///   IRQ arms/pushes, PC stays at BPL, INY does not commit Y.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void BplAfterLdaAbsY_ElapsedIrq_PushesBeforeBplJump()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0xFFFE] = 0x00;
-        memory[0xFFFF] = 0x09;
-        for (var a = 0x9000; a < 0x9200; a++)
-            memory[a] = 0x45;
-        memory[0x8000] = 0xC8; // INY
-        memory[0x8001] = 0xB9; // LDA $90A0,Y (page-cross when Y=$CB)
-        memory[0x8002] = 0xA0;
-        memory[0x8003] = 0x90;
-        memory[0x8004] = 0x10; // BPL $8000 (taken, same page)
-        memory[0x8005] = 0xFA;
-        memory[0x0900] = 0xEA;
+        InitializeBplAfterLdaAbsY_ElapsedIrq_PushesBeforeBplJumpMemory1(memory);
+        InitializeBplPageCrossMemory(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -5919,6 +5625,33 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(yAtLda, cpu.Y);
         Assert.NotEqual((byte)0xC8, cpu.DebugOpcode);
         Assert.NotEqual((ushort)0x8000, cpu.PC);
+    }
+
+    /// <summary>Performs the unchanged contiguous InitializeBplPageCrossMemory sequence for BplAfterLdaAbsY_ElapsedIrq_PushesBeforeBplJump.</summary>
+    /// <param name="memory">The original memory fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void InitializeBplPageCrossMemory(byte[] memory)
+    {
+        for (var a = 0x9000; a < 0x9200; a++)
+            memory[a] = 0x45;
+        memory[0x8000] = 0xC8; // INY
+        memory[0x8001] = 0xB9; // LDA $90A0,Y (page-cross when Y=$CB)
+        memory[0x8002] = 0xA0;
+        memory[0x8003] = 0x90;
+        memory[0x8004] = 0x10; // BPL $8000 (taken, same page)
+        memory[0x8005] = 0xFA;
+        memory[0x0900] = 0xEA;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="BplAfterLdaAbsY_ElapsedIrq_PushesBeforeBplJump"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeBplAfterLdaAbsY_ElapsedIrq_PushesBeforeBplJumpMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0xFFFE] = 0x00;
+        memory[0xFFFF] = 0x09;
     }
 
     /// <summary>
@@ -5980,10 +5713,37 @@ public sealed class CpuVisiblePcTimingTests
     ///   INY opcode PC. Next Tick FETCHes LDA with Y already incremented
     ///   (no extra INY-only host tick).
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void InyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLda()
     {
         var memory = new byte[0x10000];
+        InitializeInyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLdaMemory1(memory);
+        InitializeInyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLdaMemory2(memory);
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        cpu.Reset();
+        AdvanceToOpcode(cpu, 0xC8);
+        while (cpu.DebugOpcode == 0xC8 && cpu.DebugCycle != 0)
+            cpu.Tick();
+
+        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
+        Assert.Equal(0, cpu.DebugCycle);
+        Assert.Equal((byte)0xCD, cpu.Y);
+        Assert.Equal((ushort)0x8131, cpu.PC);
+
+        cpu.Tick();
+        Assert.Equal((byte)0xCE, cpu.Y);
+        Assert.Equal((byte)0xB9, cpu.DebugOpcode);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="InyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLda"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeInyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLdaMemory1(byte[] memory)
+    {
         memory[0xFFFC] = 0xF0;
         memory[0xFFFD] = 0x80;
         memory[0x0010] = 0x07;
@@ -6010,6 +5770,13 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x811E] = 0x90;
         memory[0x811F] = 0xF0; // BEQ not taken
         memory[0x8120] = 0x00;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="InyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLda"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeInyAfterIncZp_LastClk_HoldsPreOpY_NextTickFetchesLdaMemory2(byte[] memory)
+    {
         memory[0x8121] = 0xC9; // CMP #$00
         memory[0x8122] = 0x00;
         memory[0x8123] = 0xD0; // BNE $812D
@@ -6023,23 +5790,6 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8133] = 0x00;
         memory[0x8134] = 0x90;
         memory[0x8135] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xC8);
-        while (cpu.DebugOpcode == 0xC8 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.Equal((byte)0xCD, cpu.Y);
-        Assert.Equal((ushort)0x8131, cpu.PC);
-
-        cpu.Tick();
-        Assert.Equal((byte)0xCE, cpu.Y);
-        Assert.Equal((byte)0xB9, cpu.DebugOpcode);
     }
 
     /// <summary>
@@ -6052,10 +5802,38 @@ public sealed class CpuVisiblePcTimingTests
     ///   CLK has Y=$CD and INY opcode PC. Next Tick FETCHes LDA with Y=$CE
     ///   (no extra INY-only host tick).
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void InyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpY()
     {
         var memory = new byte[0x10000];
+        InitializeInyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpYMemory1(memory);
+        InitializeInyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpYMemory2(memory);
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        cpu.Reset();
+        AdvanceToOpcode(cpu, 0xC8);
+        while (cpu.DebugOpcode == 0xC8 && cpu.DebugCycle != 0)
+            cpu.Tick();
+
+        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
+        Assert.Equal(0, cpu.DebugCycle);
+        Assert.True(
+            cpu.Y == 0xCD && cpu.PC == 0x8131,
+            $"INY last CLK Y=${cpu.Y:X2} PC=${cpu.PC:X4} fuseImplied={cpu.DebugFuseImpliedAfterIndyLoad} inySoft={cpu.DebugInySoftAfterHeldInc}");
+
+        cpu.Tick();
+        Assert.Equal((byte)0xCE, cpu.Y);
+        Assert.Equal((byte)0xB9, cpu.DebugOpcode);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="InyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpY"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeInyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpYMemory1(byte[] memory)
+    {
         memory[0xFFFC] = 0xE8;
         memory[0xFFFD] = 0x80;
         memory[0x0010] = 0x07;
@@ -6082,6 +5860,13 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8119] = 0x00;
         memory[0x811A] = 0x90;
         memory[0x811B] = 0x38; // SEC (fuseImplied keeps this fused, not a 1761 clear)
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="InyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpY"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeInyAfterHeldIncZp_FuseImpliedSticky_LastClk_HoldsPreOpYMemory2(byte[] memory)
+    {
         memory[0x811C] = 0xF9; // SBC $90A0,Y page-cross
         memory[0x811D] = 0xA0;
         memory[0x811E] = 0x90;
@@ -6100,24 +5885,6 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8133] = 0x00;
         memory[0x8134] = 0x90;
         memory[0x8135] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        cpu.Reset();
-        AdvanceToOpcode(cpu, 0xC8);
-        while (cpu.DebugOpcode == 0xC8 && cpu.DebugCycle != 0)
-            cpu.Tick();
-
-        Assert.Equal((byte)0xC8, cpu.DebugOpcode);
-        Assert.Equal(0, cpu.DebugCycle);
-        Assert.True(
-            cpu.Y == 0xCD && cpu.PC == 0x8131,
-            $"INY last CLK Y=${cpu.Y:X2} PC=${cpu.PC:X4} fuseImplied={cpu.DebugFuseImpliedAfterIndyLoad} inySoft={cpu.DebugInySoftAfterHeldInc}");
-
-        cpu.Tick();
-        Assert.Equal((byte)0xCE, cpu.Y);
-        Assert.Equal((byte)0xB9, cpu.DebugOpcode);
     }
 
     /// <summary>
@@ -6130,51 +5897,13 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: After INC zp / INY / BPL taken to INY, steal at cycle 2,
     ///   then BPL last CLK PC is the INY opcode, not BPL+2.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StolenTakenBplAfterHeldIny_JumpTick_ExportsTarget()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0xE8;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0x07;
-        memory[0x0011] = 0x00;
-        memory[0x0020] = 0x6D;
-        memory[0x0021] = 0x01;
-        memory[0x9007] = 0x2C;
-        memory[0x90A0] = 0x00;
-        memory[0x910D] = 0x00;
-        memory[0x80E8] = 0xA5; // LDA $21
-        memory[0x80E9] = 0x21;
-        memory[0x80EA] = 0x48; // PHA
-        memory[0x80EB] = 0x18; // CLC
-        memory[0x80EC] = 0x68; // PLA
-        memory[0x80ED] = 0xA4; // LDY $20 (Y=$6D so INY leaves N clear)
-        memory[0x80EE] = 0x20;
-        memory[0x80EF] = 0xA6; // LDX $10
-        memory[0x80F0] = 0x10;
-        memory[0x80F1] = 0xD0; // BNE $8118
-        memory[0x80F2] = 0x25;
-        memory[0x8118] = 0xBD; // LDA $9000,X
-        memory[0x8119] = 0x00;
-        memory[0x811A] = 0x90;
-        memory[0x811B] = 0x38; // SEC
-        memory[0x811C] = 0xF9; // SBC $90A0,Y page-cross
-        memory[0x811D] = 0xA0;
-        memory[0x811E] = 0x90;
-        memory[0x811F] = 0xF0; // BEQ not taken
-        memory[0x8120] = 0x00;
-        memory[0x8121] = 0xC9; // CMP #$00
-        memory[0x8122] = 0x00;
-        memory[0x8123] = 0xD0; // BNE $812D
-        memory[0x8124] = 0x08;
-        memory[0x812D] = 0xA6; // LDX $10
-        memory[0x812E] = 0x10;
-        memory[0x812F] = 0xE6; // INC $11
-        memory[0x8130] = 0x11;
-        memory[0x8131] = 0xC8; // INY
-        memory[0x8132] = 0x10; // BPL $8131
-        memory[0x8133] = 0xFD;
-        memory[0x8134] = 0xEA;
+        InitializeStolenTakenBplAfterHeldIny_JumpTick_ExportsTargetMemory1(memory);
+        InitializeStolenTakenBplAfterHeldIny_JumpTick_ExportsTargetMemory2(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -6203,21 +5932,11 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((ushort)0x8131, cpu.PC);
     }
 
-    /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 4150680. LDA abs,Y then taken same-page BPL
-    ///   frozen at DebugCycle 2. Dummy CLK exports fall-through; VICE JUMP
-    ///   has no CLK so the last host tick already shows the target
-    ///   (nPC=$A5F9 nLastOp=$C8). Managed previous is $B9 so the stolen-B9
-    ///   JUMP tick kept fall-through $A5FF. Page-cross stolen B9 still
-    ///   FETCHes on the following tick (4139089).
-    /// Acceptance: LDY #$01 / LDA $9000,Y of $45 / BPL taken to LDA: steal
-    ///   at cycle 2, then BPL last CLK PC is the LDA opcode, not BPL+2.
-    /// </summary>
-    [Fact]
-    public void StolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTarget()
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenTakenBplAfterHeldIny_JumpTick_ExportsTarget"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenTakenBplAfterHeldIny_JumpTick_ExportsTargetMemory1(byte[] memory)
     {
-        var memory = new byte[0x10000];
         memory[0xFFFC] = 0xE8;
         memory[0xFFFD] = 0x80;
         memory[0x0010] = 0x07;
@@ -6225,7 +5944,6 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x0020] = 0x6D;
         memory[0x0021] = 0x01;
         memory[0x9007] = 0x2C;
-        memory[0x906E] = 0x45;
         memory[0x90A0] = 0x00;
         memory[0x910D] = 0x00;
         memory[0x80E8] = 0xA5; // LDA $21
@@ -6233,7 +5951,7 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x80EA] = 0x48; // PHA
         memory[0x80EB] = 0x18; // CLC
         memory[0x80EC] = 0x68; // PLA
-        memory[0x80ED] = 0xA4; // LDY $20
+        memory[0x80ED] = 0xA4; // LDY $20 (Y=$6D so INY leaves N clear)
         memory[0x80EE] = 0x20;
         memory[0x80EF] = 0xA6; // LDX $10
         memory[0x80F0] = 0x10;
@@ -6243,8 +5961,15 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8119] = 0x00;
         memory[0x811A] = 0x90;
         memory[0x811B] = 0x38; // SEC
-        memory[0x811C] = 0xF9; // SBC $90A0,Y
+        memory[0x811C] = 0xF9; // SBC $90A0,Y page-cross
         memory[0x811D] = 0xA0;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenTakenBplAfterHeldIny_JumpTick_ExportsTarget"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenTakenBplAfterHeldIny_JumpTick_ExportsTargetMemory2(byte[] memory)
+    {
         memory[0x811E] = 0x90;
         memory[0x811F] = 0xF0; // BEQ not taken
         memory[0x8120] = 0x00;
@@ -6257,12 +5982,29 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x812F] = 0xE6; // INC $11
         memory[0x8130] = 0x11;
         memory[0x8131] = 0xC8; // INY
-        memory[0x8132] = 0xB9; // LDA $9000,Y
-        memory[0x8133] = 0x00;
-        memory[0x8134] = 0x90;
-        memory[0x8135] = 0x10; // BPL $8131
-        memory[0x8136] = 0xFA;
-        memory[0x8137] = 0xEA;
+        memory[0x8132] = 0x10; // BPL $8131
+        memory[0x8133] = 0xFD;
+        memory[0x8134] = 0xEA;
+    }
+
+    /// <summary>
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// Use case: Wolf64 sample 4150680. LDA abs,Y then taken same-page BPL
+    ///   frozen at DebugCycle 2. Dummy CLK exports fall-through; VICE JUMP
+    ///   has no CLK so the last host tick already shows the target
+    ///   (nPC=$A5F9 nLastOp=$C8). Managed previous is $B9 so the stolen-B9
+    ///   JUMP tick kept fall-through $A5FF. Page-cross stolen B9 still
+    ///   FETCHes on the following tick (4139089).
+    /// Acceptance: LDY #$01 / LDA $9000,Y of $45 / BPL taken to LDA: steal
+    ///   at cycle 2, then BPL last CLK PC is the LDA opcode, not BPL+2.
+    /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
+    [Fact]
+    public void StolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTarget()
+    {
+        var memory = new byte[0x10000];
+        InitializeStolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTargetMemory1(memory);
+        InitializeStolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTargetMemory2(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -6289,20 +6031,11 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((ushort)0x8131, cpu.PC);
     }
 
-    /// <summary>
-    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
-    /// Use case: Wolf64 sample 4150686. After stolen same-page BPL JUMP to
-    ///   INY then fused INY, LDA abs,Y data-read is VICE GET_ABS_Y (nA=$4E
-    ///   mA=$4F). Blanket trail>=1/implied-previous A-commit moved
-    ///   FirstMismatch back to 4138196. Following unstolen BPL dummy CLK
-    ///   is fall-through (Wolf64 4150689 nPC=$A5FF).
-    /// Acceptance: Stolen BPL JUMP to INY, then LDA $9000,Y of $4E: data-read
-    ///   CLK A is $4E. Next BPL DebugCycle 1 PC is BPL+2.
-    /// </summary>
-    [Fact]
-    public void LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA()
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTarget"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTargetMemory1(byte[] memory)
     {
-        var memory = new byte[0x10000];
         memory[0xFFFC] = 0xE8;
         memory[0xFFFD] = 0x80;
         memory[0x0010] = 0x07;
@@ -6311,11 +6044,8 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x0021] = 0x01;
         memory[0x9007] = 0x2C;
         memory[0x906E] = 0x45;
-        memory[0x906F] = 0x4E;
-        memory[0x9070] = 0xD4;
         memory[0x90A0] = 0x00;
         memory[0x910D] = 0x00;
-        memory[0x9170] = 0x4C;
         memory[0x80E8] = 0xA5; // LDA $21
         memory[0x80E9] = 0x21;
         memory[0x80EA] = 0x48; // PHA
@@ -6332,6 +6062,13 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x811A] = 0x90;
         memory[0x811B] = 0x38; // SEC
         memory[0x811C] = 0xF9; // SBC $90A0,Y
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTarget"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenTakenBplAfterLdaAbsY_SamePage_JumpTick_ExportsTargetMemory2(byte[] memory)
+    {
         memory[0x811D] = 0xA0;
         memory[0x811E] = 0x90;
         memory[0x811F] = 0xF0; // BEQ not taken
@@ -6348,15 +6085,29 @@ public sealed class CpuVisiblePcTimingTests
         memory[0x8132] = 0xB9; // LDA $9000,Y
         memory[0x8133] = 0x00;
         memory[0x8134] = 0x90;
-        memory[0x8135] = 0x10; // BPL $8131 (not taken when N set)
+        memory[0x8135] = 0x10; // BPL $8131
         memory[0x8136] = 0xFA;
-        memory[0x8137] = 0xB9; // LDA $9100,Y
-        memory[0x8138] = 0x00;
-        memory[0x8139] = 0x91;
-        memory[0x813A] = 0xD0; // BNE $80BD (page-cross $81 to $80)
-        memory[0x813B] = 0x81;
-        memory[0x813C] = 0xEA;
-        memory[0x80BD] = 0xEA;
+        memory[0x8137] = 0xEA;
+    }
+
+    /// <summary>
+    /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001 / TR-LOCKSTEP-VSF-001.
+    /// Use case: Wolf64 sample 4150686. After stolen same-page BPL JUMP to
+    ///   INY then fused INY, LDA abs,Y data-read is VICE GET_ABS_Y (nA=$4E
+    ///   mA=$4F). Blanket trail>=1/implied-previous A-commit moved
+    ///   FirstMismatch back to 4138196. Following unstolen BPL dummy CLK
+    ///   is fall-through (Wolf64 4150689 nPC=$A5FF).
+    /// Acceptance: Stolen BPL JUMP to INY, then LDA $9000,Y of $4E: data-read
+    ///   CLK A is $4E. Next BPL DebugCycle 1 PC is BPL+2.
+    /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
+    [Fact]
+    public void LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA()
+    {
+        var memory = new byte[0x10000];
+        InitializeLdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsAMemory1(memory);
+        InitializeLdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsAMemory2(memory);
+        InitializeLdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsAMemory3(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -6396,6 +6147,15 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0xB9, cpu.DebugOpcode);
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((ushort)0x8135, cpu.PC);
+        CheckSecondLdaAfterStolenBpl(cpu);
+        CheckFinalLdaAndBneAfterStolenBpl(cpu);
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckSecondLdaAfterStolenBpl sequence for LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA.</summary>
+    /// <param name="cpu">The original cpu fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckSecondLdaAfterStolenBpl(Mos6502 cpu)
+    {
 
         cpu.Tick();
         Assert.Equal((byte)0x10, cpu.DebugOpcode);
@@ -6430,6 +6190,13 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((byte)0xD4, cpu.A);
         Assert.Equal(0x80, cpu.P & 0x80);
+    }
+
+    /// <summary>Performs the unchanged contiguous CheckFinalLdaAndBneAfterStolenBpl sequence for LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA.</summary>
+    /// <param name="cpu">The original cpu fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void CheckFinalLdaAndBneAfterStolenBpl(Mos6502 cpu)
+    {
 
         cpu.Tick();
         Assert.Equal((byte)0x10, cpu.DebugOpcode);
@@ -6458,6 +6225,81 @@ public sealed class CpuVisiblePcTimingTests
         cpu.Tick();
         Assert.Equal((ushort)0x80BD, cpu.PC);
         Assert.Equal((byte)0xEA, cpu.DebugOpcode);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeLdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsAMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0xE8;
+        memory[0xFFFD] = 0x80;
+        memory[0x0010] = 0x07;
+        memory[0x0011] = 0x00;
+        memory[0x0020] = 0x6D;
+        memory[0x0021] = 0x01;
+        memory[0x9007] = 0x2C;
+        memory[0x906E] = 0x45;
+        memory[0x906F] = 0x4E;
+        memory[0x9070] = 0xD4;
+        memory[0x90A0] = 0x00;
+        memory[0x910D] = 0x00;
+        memory[0x9170] = 0x4C;
+        memory[0x80E8] = 0xA5; // LDA $21
+        memory[0x80E9] = 0x21;
+        memory[0x80EA] = 0x48; // PHA
+        memory[0x80EB] = 0x18; // CLC
+        memory[0x80EC] = 0x68; // PLA
+        memory[0x80ED] = 0xA4; // LDY $20
+        memory[0x80EE] = 0x20;
+        memory[0x80EF] = 0xA6; // LDX $10
+        memory[0x80F0] = 0x10;
+        memory[0x80F1] = 0xD0; // BNE $8118
+        memory[0x80F2] = 0x25;
+        memory[0x8118] = 0xBD; // LDA $9000,X
+        memory[0x8119] = 0x00;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeLdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsAMemory2(byte[] memory)
+    {
+        memory[0x811A] = 0x90;
+        memory[0x811B] = 0x38; // SEC
+        memory[0x811C] = 0xF9; // SBC $90A0,Y
+        memory[0x811D] = 0xA0;
+        memory[0x811E] = 0x90;
+        memory[0x811F] = 0xF0; // BEQ not taken
+        memory[0x8120] = 0x00;
+        memory[0x8121] = 0xC9; // CMP #$00
+        memory[0x8122] = 0x00;
+        memory[0x8123] = 0xD0; // BNE $812D
+        memory[0x8124] = 0x08;
+        memory[0x812D] = 0xA6; // LDX $10
+        memory[0x812E] = 0x10;
+        memory[0x812F] = 0xE6; // INC $11
+        memory[0x8130] = 0x11;
+        memory[0x8131] = 0xC8; // INY
+        memory[0x8132] = 0xB9; // LDA $9000,Y
+        memory[0x8133] = 0x00;
+        memory[0x8134] = 0x90;
+        memory[0x8135] = 0x10; // BPL $8131 (not taken when N set)
+        memory[0x8136] = 0xFA;
+        memory[0x8137] = 0xB9; // LDA $9100,Y
+        memory[0x8138] = 0x00;
+        memory[0x8139] = 0x91;
+        memory[0x813A] = 0xD0; // BNE $80BD (page-cross $81 to $80)
+        memory[0x813B] = 0x81;
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="LdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsA"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeLdaAbsYAfterStolenSamePageBplThenIny_DataRead_CommitsAMemory3(byte[] memory)
+    {
+        memory[0x813C] = 0xEA;
+        memory[0x80BD] = 0xEA;
     }
 
     /// <summary>
@@ -7043,31 +6885,13 @@ public sealed class CpuVisiblePcTimingTests
     ///   a single INC. First FETCH CLK of the following BNE exports opcode+2,
     ///   N clear, and zp=$7F.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StolenZpInc_SystemClockBaSkip_FetchesNextOpcodeAtIncPc()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0x7E;
-        memory[0x8000] = 0xA9; // LDA #$00 (Z set)
-        memory[0x8001] = 0x00;
-        memory[0x8002] = 0xD0; // BNE not taken
-        memory[0x8003] = 0x00;
-        memory[0x8004] = 0xE6; // INC $10
-        memory[0x8005] = 0x10;
-        memory[0x8006] = 0xD0; // BNE
-        memory[0x8007] = 0x00;
-        memory[0x8008] = 0xEA;
-
-        var bus = new BasicBus();
-        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
-        var cpu = new Mos6502(bus);
-        var stealer = new ClockBaStealer();
-        var clock = new SystemClock();
-        clock.Register(cpu);
-        clock.Register(stealer);
-        cpu.Reset();
+        InitializeStolenZpInc_SystemClockBaSkip_FetchesNextOpcodeAtIncPcMemory1(memory);
+        var (cpu, stealer, clock) = CreateStolenZpIncClock(memory);
 
         // Steal on the GET_ZERO CLK (managed cycle 3 -> 2), before the cycle-2
         // handler would INC_PC. VICE check_ba is on LOAD_ZERO, before INC_PC.
@@ -7119,6 +6943,43 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((byte)0x7F, memory[0x0010]);
     }
 
+    /// <summary>Performs the unchanged contiguous CreateStolenZpIncClock sequence for StolenZpInc_SystemClockBaSkip_FetchesNextOpcodeAtIncPc.</summary>
+    /// <param name="memory">The original memory fixture or observation input, passed without conversion or mutation.</param>
+    /// <returns>The unchanged result of the extracted fixture or observation sequence.</returns>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private (Mos6502 cpu, ClockBaStealer stealer, SystemClock clock) CreateStolenZpIncClock(byte[] memory)
+    {
+
+        var bus = new BasicBus();
+        bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
+        var cpu = new Mos6502(bus);
+        var stealer = new ClockBaStealer();
+        var clock = new SystemClock();
+        clock.Register(cpu);
+        clock.Register(stealer);
+        cpu.Reset();
+        return (cpu, stealer, clock);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenZpInc_SystemClockBaSkip_FetchesNextOpcodeAtIncPc"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenZpInc_SystemClockBaSkip_FetchesNextOpcodeAtIncPcMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x0010] = 0x7E;
+        memory[0x8000] = 0xA9; // LDA #$00 (Z set)
+        memory[0x8001] = 0x00;
+        memory[0x8002] = 0xD0; // BNE not taken
+        memory[0x8003] = 0x00;
+        memory[0x8004] = 0xE6; // INC $10
+        memory[0x8005] = 0x10;
+        memory[0x8006] = 0xD0; // BNE
+        memory[0x8007] = 0x00;
+        memory[0x8008] = 0xEA;
+    }
+
     /// <summary>
     /// FR: FR-MOS6510-TIMING-001, TR: TR-CYCLE-001.
     /// Use case: Wolf64 sample 2142574. KERNAL UDTIM INC $A2 at $F69D already
@@ -7165,20 +7026,12 @@ public sealed class CpuVisiblePcTimingTests
     ///   preload A=$77, the first FETCH tick of the following LDA $10 has
     ///   A=$27.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StolenZpIncThenLdaZp_FirstFetch_HasLoadedA()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0x26;
-        memory[0x8000] = 0xA9; // LDA #$77
-        memory[0x8001] = 0x77;
-        memory[0x8002] = 0xE6; // INC $10
-        memory[0x8003] = 0x10;
-        memory[0x8004] = 0xA5; // LDA $10
-        memory[0x8005] = 0x10;
-        memory[0x8006] = 0xEA;
+        InitializeStolenZpIncThenLdaZp_FirstFetch_HasLoadedAMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -7221,6 +7074,23 @@ public sealed class CpuVisiblePcTimingTests
         clock.Step();
         Assert.Equal(0, cpu.DebugCycle);
         Assert.Equal((ushort)0x8006, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StolenZpIncThenLdaZp_FirstFetch_HasLoadedA"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStolenZpIncThenLdaZp_FirstFetch_HasLoadedAMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x0010] = 0x26;
+        memory[0x8000] = 0xA9; // LDA #$77
+        memory[0x8001] = 0x77;
+        memory[0x8002] = 0xE6; // INC $10
+        memory[0x8003] = 0x10;
+        memory[0x8004] = 0xA5; // LDA $10
+        memory[0x8005] = 0x10;
+        memory[0x8006] = 0xEA;
     }
 
     /// <summary>
@@ -7373,31 +7243,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: At the last fetch checkpoint after the indexed store, INX exposes the
     /// incremented X and next PC.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void StaAbsXWithThreeTrailingCheckpointsThenInx_CompletesOnFinalFetch()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = 0xD0; // BNE $8004 (taken)
-        memory[0x8001] = 0x02;
-        memory[0x8004] = 0xBD; // LDA $9000,X
-        memory[0x8005] = 0x00;
-        memory[0x8006] = 0x90;
-        memory[0x8007] = 0x9D; // STA $9100,X
-        memory[0x8008] = 0x00;
-        memory[0x8009] = 0x91;
-        memory[0x800A] = 0xE8; // INX
-        memory[0x800B] = 0xE0; // CPX #$02
-        memory[0x800C] = 0x02;
-        memory[0x800D] = 0xD0; // BNE $800F (not taken)
-        memory[0x800E] = 0x00;
-        memory[0x800F] = 0xA2; // LDX #$00
-        memory[0x8010] = 0x00;
-        memory[0x8011] = 0xA9; // LDA #$20
-        memory[0x8012] = 0x20;
-        memory[0x8013] = 0xEA;
-        memory[0x9001] = 0x00;
+        InitializeStaAbsXWithThreeTrailingCheckpointsThenInx_CompletesOnFinalFetchMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -7435,6 +7286,34 @@ public sealed class CpuVisiblePcTimingTests
         Assert.Equal((ushort)0x8013, cpu.PC);
         Assert.Equal(0x00, cpu.P & 0x02);
         Assert.Equal(0x01, cpu.P & 0x01);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="StaAbsXWithThreeTrailingCheckpointsThenInx_CompletesOnFinalFetch"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeStaAbsXWithThreeTrailingCheckpointsThenInx_CompletesOnFinalFetchMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x8000] = 0xD0; // BNE $8004 (taken)
+        memory[0x8001] = 0x02;
+        memory[0x8004] = 0xBD; // LDA $9000,X
+        memory[0x8005] = 0x00;
+        memory[0x8006] = 0x90;
+        memory[0x8007] = 0x9D; // STA $9100,X
+        memory[0x8008] = 0x00;
+        memory[0x8009] = 0x91;
+        memory[0x800A] = 0xE8; // INX
+        memory[0x800B] = 0xE0; // CPX #$02
+        memory[0x800C] = 0x02;
+        memory[0x800D] = 0xD0; // BNE $800F (not taken)
+        memory[0x800E] = 0x00;
+        memory[0x800F] = 0xA2; // LDX #$00
+        memory[0x8010] = 0x00;
+        memory[0x8011] = 0xA9; // LDA #$20
+        memory[0x8012] = 0x20;
+        memory[0x8013] = 0xEA;
+        memory[0x9001] = 0x00;
     }
 
     /// <summary>
@@ -7501,6 +7380,9 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: After RTS, the absolute data-read checkpoint still exposes the
     /// pre-load register.
     /// </summary>
+    /// <param name="returnOpcode">The original returnOpcode test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="loadOpcode">The original loadOpcode test or fixture input; values and evaluation order are preserved.</param>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Theory]
     [InlineData((byte)0x60, (byte)0xAD)]
     [InlineData((byte)0x60, (byte)0xAE)]
@@ -7513,25 +7395,7 @@ public sealed class CpuVisiblePcTimingTests
         byte loadOpcode)
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x8000] = returnOpcode;
-        if (returnOpcode == 0x60)
-        {
-            memory[0x01FE] = 0x02;
-            memory[0x01FF] = 0x80;
-        }
-        else
-        {
-            memory[0x01FD] = 0x20;
-            memory[0x01FE] = 0x03;
-            memory[0x01FF] = 0x80;
-        }
-        memory[0x8003] = loadOpcode; // LD{A|X|Y} $9000
-        memory[0x8004] = 0x00;
-        memory[0x8005] = 0x90;
-        memory[0x8006] = 0xEA;
-        memory[0x9000] = 0x00;
+        InitializeAbsoluteLoadAfterReturnMemory(memory, returnOpcode, loadOpcode);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -7572,6 +7436,34 @@ public sealed class CpuVisiblePcTimingTests
             Assert.Equal(0x00, cpu.P & 0x02);
             Assert.Equal((ushort)0x8003, cpu.PC);
         }
+    }
+
+    /// <summary>Performs the unchanged contiguous InitializeAbsoluteLoadAfterReturnMemory sequence for AbsoluteLoadAfterReturn_DataReadKeepsPreloadRegister.</summary>
+    /// <param name="memory">The original memory fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="returnOpcode">The original returnOpcode fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="loadOpcode">The original loadOpcode fixture or observation input, passed without conversion or mutation.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private void InitializeAbsoluteLoadAfterReturnMemory(byte[] memory, byte returnOpcode, byte loadOpcode)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x8000] = returnOpcode;
+        if (returnOpcode == 0x60)
+        {
+            memory[0x01FE] = 0x02;
+            memory[0x01FF] = 0x80;
+        }
+        else
+        {
+            memory[0x01FD] = 0x20;
+            memory[0x01FE] = 0x03;
+            memory[0x01FF] = 0x80;
+        }
+        memory[0x8003] = loadOpcode; // LD{A|X|Y} $9000
+        memory[0x8004] = 0x00;
+        memory[0x8005] = 0x90;
+        memory[0x8006] = 0xEA;
+        memory[0x9000] = 0x00;
     }
 
     /// <summary>
@@ -7765,35 +7657,12 @@ public sealed class CpuVisiblePcTimingTests
     /// Acceptance: STX cycle 1 holds its opcode PC, TXA soft-completes, and the
     ///   later non-overlapped LDA abs,X / STA (zp),Y keeps cycle 4 at STA.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-MOS6510-INTERRUPT-001/ac-r9-masked-wait-clock, FR-MOS6510-OP-BNE-REL-001/ac-r9-badline-resumed-fetch, FR-MOS6510-TIMING-001/ac-05, TEST-VICE-001/ac-04, TR-CYCLE-001/ac-04. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     public void RtsLdxImmThenStxZp_WriteCheckpointHoldsOpcodePc()
     {
         var memory = new byte[0x10000];
-        memory[0xFFFC] = 0x00;
-        memory[0xFFFD] = 0x80;
-        memory[0x0010] = 0x00;
-        memory[0x0011] = 0x04;
-        memory[0x8000] = 0x60; // RTS to $8003
-        memory[0x01FE] = 0x02;
-        memory[0x01FF] = 0x80;
-        memory[0x8003] = 0xA2; // LDX #$00
-        memory[0x8004] = 0x00;
-        memory[0x8005] = 0x86; // STX $10
-        memory[0x8006] = 0x10;
-        memory[0x8007] = 0x8A; // TXA
-        memory[0x8008] = 0x0A; // ASL A
-        memory[0x8009] = 0x0A; // ASL A
-        memory[0x800A] = 0x0A; // ASL A
-        memory[0x800B] = 0xA8; // TAY
-        memory[0x800C] = 0xA2; // LDX #$00
-        memory[0x800D] = 0x00;
-        memory[0x800E] = 0xBD; // LDA $9000,X
-        memory[0x800F] = 0x00;
-        memory[0x8010] = 0x90;
-        memory[0x8011] = 0x91; // STA ($10),Y
-        memory[0x8012] = 0x10;
-        memory[0x8013] = 0xEA;
-        memory[0x9000] = 0x5A;
+        InitializeRtsLdxImmThenStxZp_WriteCheckpointHoldsOpcodePcMemory1(memory);
 
         var bus = new BasicBus();
         bus.RegisterDevice(new RamDevice(0x0000, 0xFFFF, memory));
@@ -7840,6 +7709,38 @@ public sealed class CpuVisiblePcTimingTests
 
         Assert.Equal(4, cpu.DebugCycle);
         Assert.Equal((ushort)0x8011, cpu.PC);
+    }
+
+    /// <summary>Writes the unchanged source-derived memory fixture for <see cref="RtsLdxImmThenStxZp_WriteCheckpointHoldsOpcodePc"/> in its original order.</summary>
+    /// <param name="memory">The caller-owned 64 KiB test memory; the existing allocation and lifetime remain with the test.</param>
+    /// <remarks>2026-12-12: FR-MOS6510-TIMING-001/ac-05. Extract only contiguous literal fixture stores for analyzer readability; the initializer itself performs no chip execution or assertion; separate phase helpers preserve the same ordered test sequence.</remarks>
+    private static void InitializeRtsLdxImmThenStxZp_WriteCheckpointHoldsOpcodePcMemory1(byte[] memory)
+    {
+        memory[0xFFFC] = 0x00;
+        memory[0xFFFD] = 0x80;
+        memory[0x0010] = 0x00;
+        memory[0x0011] = 0x04;
+        memory[0x8000] = 0x60; // RTS to $8003
+        memory[0x01FE] = 0x02;
+        memory[0x01FF] = 0x80;
+        memory[0x8003] = 0xA2; // LDX #$00
+        memory[0x8004] = 0x00;
+        memory[0x8005] = 0x86; // STX $10
+        memory[0x8006] = 0x10;
+        memory[0x8007] = 0x8A; // TXA
+        memory[0x8008] = 0x0A; // ASL A
+        memory[0x8009] = 0x0A; // ASL A
+        memory[0x800A] = 0x0A; // ASL A
+        memory[0x800B] = 0xA8; // TAY
+        memory[0x800C] = 0xA2; // LDX #$00
+        memory[0x800D] = 0x00;
+        memory[0x800E] = 0xBD; // LDA $9000,X
+        memory[0x800F] = 0x00;
+        memory[0x8010] = 0x90;
+        memory[0x8011] = 0x91; // STA ($10),Y
+        memory[0x8012] = 0x10;
+        memory[0x8013] = 0xEA;
+        memory[0x9000] = 0x5A;
     }
 
     /// <summary>

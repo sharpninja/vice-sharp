@@ -37,9 +37,11 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorCommandResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), string.Empty, null));
 
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new MonitorCommandResponse(rejection, string.Empty, null));
             var monitor = new ViceSharp.Monitor.Monitor(session.Machine);
             var output = monitor.ExecuteCommand(request.Command);
             return ValueTask.FromResult(new MonitorCommandResponse(RpcStatus.Ok(), output, HostProtocolMapper.ToStatusDto(session)));
@@ -57,7 +59,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorRegistersResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null, null));
 
             var state = session.Machine.GetState();
@@ -83,7 +85,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorDisassemblyResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
 
             var monitor = new ViceSharp.Monitor.Monitor(session.Machine);
@@ -114,7 +116,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorBreakpointsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
 
             return ValueTask.FromResult(new MonitorBreakpointsResponse(
@@ -139,7 +141,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorBreakpointsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
 
             session.Breakpoints.Add((ushort)request.Address);
@@ -165,7 +167,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorBreakpointsResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), [], null));
 
             session.Breakpoints.Remove((ushort)request.Address);
@@ -191,7 +193,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorMemoryResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), request.Address, [], null));
 
             var data = new byte[request.Length];
@@ -230,9 +232,11 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorMemoryWriteResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), request.Address, 0, null));
 
+            if (session.SnapshotMutationRejection is { } rejection)
+                return ValueTask.FromResult(new MonitorMemoryWriteResponse(rejection, request.Address, 0, null));
             for (var offset = 0; offset < request.Data.Length; offset++)
                 session.Machine.Bus.Write((ushort)(request.Address + offset), request.Data[offset]);
 
@@ -258,7 +262,7 @@ public sealed class MonitorServiceHost : IMonitorService
         // stays unsubscribed and emulation runs at full speed.
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new GetTickHistoryResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
 
             session.HistoryRecordingEnabled = true;
@@ -296,7 +300,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new MonitorMemoryResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), request.Address, [], null));
 
             var ticks = session.TickHistory.Snapshot();
@@ -337,7 +341,7 @@ public sealed class MonitorServiceHost : IMonitorService
 
         lock (session.SyncRoot)
         {
-            if (session.IsFaultDetached)
+            if (!_registry.IsCurrent(session))
                 return ValueTask.FromResult(new GetChipStateAtTickResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), []));
 
             var ticks = session.TickHistory.Snapshot();

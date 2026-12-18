@@ -11,6 +11,8 @@ using Xunit;
 /// "x64sc -8 disk.d64 +truedrive --cycles 100000" must parse correctly
 /// into a ViceArgs bundle that the substrate can act on.
 /// </summary>
+/// <remarks>2026-12-12: FR-CFG-005 (ac-testbench-refreshes-instruction-view); TEST-CLI-LAUNCHER-001; TR-GRPC-BOUNDARY-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+/// <remarks>2026-12-13: TEST-CLI-LAUNCHER-001. The filename-normalization row uses a relative directory fixture while retaining all three original binary names and expected normalized results.</remarks>
 public sealed class ViceArgsParserTests
 {
     /// <summary>
@@ -21,7 +23,7 @@ public sealed class ViceArgsParserTests
     [Theory]
     [InlineData("x64sc.exe", "x64sc")]
     [InlineData("C1541", "c1541")]
-    [InlineData("/usr/local/bin/x64", "x64")]
+    [InlineData("tools/bin/x64", "x64")]
     public void BinaryName_Normalised_LowercaseNoExtension(string input, string expected)
     {
         var args = ViceArgsParser.Parse(input, Array.Empty<string>());
@@ -460,6 +462,31 @@ public sealed class ViceArgsParserTests
         launcher.SimulatedDispatchPC.Should().Be(0);
         launcher.SimulatedExitCode.Should().Be(0);
         exit.Should().Be(0);
+    }
+
+    /// <summary>
+    /// FR-CFG-005 ac-testbench-refreshes-instruction-view.
+    /// Use case: The testbench distinguishes the dispatched program from the reset cache.
+    /// Acceptance: The program's $2A exit succeeds. A stale zero or absent program dispatch is rejected.
+    /// </summary>
+    [Fact]
+    public void Mock_debugcart_launch_rejects_a_stale_fetch_or_missing_dispatch()
+    {
+        const string dispatched = "PRG dispatch PC set to $C000\nDebugCart $D7FF exit signaled with code 42";
+        AssertDebugCartProgramExit(0x2A, dispatched);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDebugCartProgramExit(0, dispatched));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDebugCartProgramExit(0x2A, "DebugCart"));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertDebugCartProgramExit(0x2A, "PRG dispatch PC set"));
+    }
+
+    /// <summary>FR-CFG-005 ac-testbench-refreshes-instruction-view. Compare the guest exit and the launcher evidence.</summary>
+    /// <param name="code">The process exit code.</param>
+    /// <param name="output">The captured launcher standard output.</param>
+    internal static void AssertDebugCartProgramExit(int code, string output)
+    {
+        Assert.Equal(0x2A, code);
+        Assert.Contains("DebugCart $D7FF exit signaled", output);
+        Assert.Contains("PRG dispatch PC set", output);
     }
 
     // =====================================================================

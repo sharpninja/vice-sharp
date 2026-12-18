@@ -8,6 +8,8 @@ namespace ViceSharp.NativeClockProbe.Tests;
 /// through the real linker's --wrap=maincpu_snapshot_read_module and --wrap=machine_read_snapshot. The doubles are
 /// not VICE; no VICE sources, objects or binaries are used here. PLAN-NATIVERESTORE-001 D1 (R11 B, N02, N04).
 /// </summary>
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+[Trait("Category", "Integration")]
 public sealed class SnapshotObserverImplementationTests
 {
     [Theory]

@@ -13,6 +13,8 @@ namespace ViceSharp.Xbox.Input;
 /// <param name="RightTrigger">Right trigger travel, 0.0 (released) to 1.0 (fully pressed).</param>
 /// <param name="Buttons">The set of digital buttons currently held.</param>
 /// <param name="Timestamp">Device timestamp of the reading (monotonic, source-defined units).</param>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-GAMEPAD-009/ac-01. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public readonly record struct GamepadSnapshot(
     double LeftStickX,
     double LeftStickY,

@@ -4,6 +4,8 @@ using Xunit;
 
 namespace ViceSharp.TestHarness;
 
+/// <summary>Retains the existing VicIiValidationTests contract declaration and behavior.</summary>
+/// <remarks>2026-12-12: FR-VIC-001; TR-CYCLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class VicIiValidationTests : LockstepTestRunner<Mos6569>, IAsyncLifetime
 {
@@ -65,9 +67,13 @@ public sealed class VicIiValidationTests : LockstepTestRunner<Mos6569>, IAsyncLi
 
     protected override void StepManaged() => _fixture.StepManaged();
 
+    /// <summary>Runs the existing GetActualState contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-VIC-001; TR-CYCLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-VIC-001, TR-CYCLE-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     protected override Dictionary<string, object?> GetActualState()
     {
-        return new Dictionary<string, object?>
+        return new Dictionary<string, object?>(global::System.StringComparer.Ordinal)
         {
             ["Cycle"] = Chip.CycleCounter,
             ["RasterLine"] = Chip.CurrentRasterLine,
@@ -77,6 +83,10 @@ public sealed class VicIiValidationTests : LockstepTestRunner<Mos6569>, IAsyncLi
         };
     }
 
+    /// <summary>Runs the existing GetExpectedState contract operation while retaining its inputs and assertions.</summary>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-VIC-001; TR-CYCLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    /// <remarks>2026-12-12, FR-VIC-001, TR-CYCLE-001: Use explicit StringComparer.Ordinal in place of EqualityComparer&lt;string&gt;.Default, preserving ordinal string equality, null behavior, fixtures, assertions and ordering. Existing criterion context is retained; no new criterion or acceptance claim.</remarks>
     protected override Dictionary<string, object?> GetExpectedState()
     {
         var viceState = new ViceNativeBridge.ViceVicState();
@@ -84,7 +94,7 @@ public sealed class VicIiValidationTests : LockstepTestRunner<Mos6569>, IAsyncLi
         var relativeCycle = GetRelativeCycle(viceState);
         var registers = NormalizeRasterRegisters(viceState.Registers, viceState.RasterLine);
 
-        return new Dictionary<string, object?>
+        return new Dictionary<string, object?>(global::System.StringComparer.Ordinal)
         {
             ["Cycle"] = relativeCycle,
             ["RasterLine"] = viceState.RasterLine,

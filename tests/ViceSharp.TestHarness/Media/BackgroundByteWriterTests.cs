@@ -14,13 +14,18 @@ using Xunit;
 /// slow consumer (socket/file writes on a dedicated thread), with ArrayPool-backed
 /// payloads so there is no per-write GC churn.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults. Current effective canonical context: TR-MEDIA-001/ac-5. Scope: This is production capture-pipeline component coverage of emulation-worker isolation, not build tooling. Queue/fake-consumer checks do not establish a complete ffmpeg output or normal-hardware frame-loss acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
 public sealed class BackgroundByteWriterTests
 {
+    /// <summary>Preserves the original Enqueue_ThenComplete_WritesAllPayloadsInOrder test or fixture sequence.</summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. No current canonical requirement/criterion owner is explicit in the retained source; no traceability is invented. This source maintenance does not authorize acceptance.</para></remarks>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults. Current effective canonical context: TR-MEDIA-001/ac-5. Scope: This is production capture-pipeline component coverage of emulation-worker isolation, not build tooling. Queue/fake-consumer checks do not establish a complete ffmpeg output or normal-hardware frame-loss acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Enqueue_ThenComplete_WritesAllPayloadsInOrder()
     {
         var written = new List<byte[]>();
-        var gate = new object();
+        var gate = new global::System.Threading.Lock();
         using var writer = new BackgroundByteWriter(
             (buf, len) => { lock (gate) written.Add(buf[..len]); }, capacity: 8, name: "test");
 
@@ -37,6 +42,8 @@ public sealed class BackgroundByteWriterTests
         writer.Faulted.Should().BeFalse();
     }
 
+    /// <summary>Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults. Current effective canonical context: TR-MEDIA-001/ac-5. Scope: This is production capture-pipeline component coverage of emulation-worker isolation, not build tooling. Queue/fake-consumer checks do not establish a complete ffmpeg output or normal-hardware frame-loss acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void Enqueue_AfterComplete_IsIgnored()
     {
@@ -61,6 +68,8 @@ public sealed class BackgroundByteWriterTests
     // xUnit1051: deliberate consumer stall + wall-clock bound to prove non-blocking;
     // TestContext-driven cancellation does not apply to the simulated stall.
 #pragma warning disable xUnit1051
+    /// <returns>A task completing the original test or fixture operation with its existing context capture.</returns>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults. Current effective canonical context: TR-MEDIA-001/ac-5. Scope: This is production capture-pipeline component coverage of emulation-worker isolation, not build tooling. Queue/fake-consumer checks do not establish a complete ffmpeg output or normal-hardware frame-loss acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public async Task Enqueue_WithDropPolicy_WhenConsumerStalls_NeverBlocksProducer()
     {
@@ -91,6 +100,7 @@ public sealed class BackgroundByteWriterTests
     /// The default (blocking) policy is unchanged: with a consumer that keeps up,
     /// every payload is written and nothing is dropped.
     /// </summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults. Current effective canonical context: TR-MEDIA-001/ac-5. Scope: This is production capture-pipeline component coverage of emulation-worker isolation, not build tooling. Queue/fake-consumer checks do not establish a complete ffmpeg output or normal-hardware frame-loss acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void DefaultPolicy_WritesEverything_AndDropsNothing()
     {
@@ -106,6 +116,8 @@ public sealed class BackgroundByteWriterTests
         writer.DroppedCount.Should().Be(0);
     }
 
+    /// <summary>Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults.</summary>
+    /// <remarks><para>2026-12-12 traceability follow-up: Exercise the capture worker queue: FIFO payloads, complete/join, ignored late writes, default blocking behavior, deliberate drop-on-full without producer stall and isolated callback faults. Current effective canonical context: TR-MEDIA-001/ac-5. Scope: This is production capture-pipeline component coverage of emulation-worker isolation, not build tooling. Queue/fake-consumer checks do not establish a complete ffmpeg output or normal-hardware frame-loss acceptance result. Earlier changelog entries are retained; the earlier comment-scan limitation is not evidence of canonical absence. No acceptance state is changed.</para></remarks>
     [Fact]
     public void WriteCallbackThrows_FaultsWriter_WithoutPropagatingToProducer()
     {

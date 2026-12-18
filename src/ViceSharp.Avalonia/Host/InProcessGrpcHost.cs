@@ -14,6 +14,7 @@ using ViceSharp.Host.Startup;
 
 namespace ViceSharp.Avalonia.Host;
 
+/// <remarks>2026-12-12, FR-HOST-005 ac-06. Mechanical analyzer repair retains declarations, defaults, existing await context and operation order; no acceptance claim.</remarks>
 public sealed class InProcessGrpcHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
@@ -256,7 +257,7 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
         private readonly EmulatorRuntimeRegistry _registry;
         private readonly string _sessionId;
         private readonly Action<WarpModeEvent> _handler;
-        private readonly object _syncRoot = new();
+        private readonly System.Threading.Lock _syncRoot = new();
         private IPubSub? _pubSub;
         private SubscriptionHandle _handle = SubscriptionHandle.Invalid;
         private bool _disposed;

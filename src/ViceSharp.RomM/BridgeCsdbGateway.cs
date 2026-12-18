@@ -12,6 +12,7 @@ namespace ViceSharp.RomM;
 /// files but does NOT scan, so this gateway triggers the RomM library scan itself via
 /// <see cref="IRomMTasksClient"/>.
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: FR-CSDB-001/ac-04. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class BridgeCsdbGateway : ICsdbGateway
 {
     private static readonly JsonTypeInfo<RomMBridgeIngestRequest> RequestInfo =
@@ -150,7 +151,7 @@ public sealed class BridgeCsdbGateway : ICsdbGateway
         string text = kind.ValueKind switch
         {
             JsonValueKind.String => kind.GetString() ?? string.Empty,
-            JsonValueKind.Number => kind.GetInt32().ToString(),
+            JsonValueKind.Number => kind.GetInt32().ToString(System.Globalization.CultureInfo.CurrentCulture),
             _ => string.Empty,
         };
 

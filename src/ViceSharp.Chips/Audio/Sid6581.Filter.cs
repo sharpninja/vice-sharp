@@ -173,30 +173,7 @@ public partial class Sid6581
 
         // Sum routing: 'sum' = filt & voice_mask (filter8580new.cc:772)
         // filter8580new.h:696-761: 16-case switch over lower nibble
-        int sumMask = _filterControl & 0x0F & _voiceMask;
-        int Vi;
-        int offset;
-
-        switch (sumMask)
-        {
-            case 0x0: Vi = 0;                   offset = SummerOffset0; break;
-            case 0x1: Vi = _rv1;                offset = SummerOffset1; break;
-            case 0x2: Vi = _rv2;                offset = SummerOffset1; break;
-            case 0x3: Vi = _rv2 + _rv1;         offset = SummerOffset2; break;
-            case 0x4: Vi = _rv3;                offset = SummerOffset1; break;
-            case 0x5: Vi = _rv3 + _rv1;         offset = SummerOffset2; break;
-            case 0x6: Vi = _rv3 + _rv2;         offset = SummerOffset2; break;
-            case 0x7: Vi = _rv3 + _rv2 + _rv1; offset = SummerOffset3; break;
-            // Cases 0x8-0xF include EXT-IN (ve=0 in managed C64)
-            case 0x8: Vi = 0;                   offset = SummerOffset1; break;
-            case 0x9: Vi = _rv1;                offset = SummerOffset2; break;
-            case 0xA: Vi = _rv2;                offset = SummerOffset2; break;
-            case 0xB: Vi = _rv2 + _rv1;         offset = SummerOffset3; break;
-            case 0xC: Vi = _rv3;                offset = SummerOffset2; break;
-            case 0xD: Vi = _rv3 + _rv1;         offset = SummerOffset3; break;
-            case 0xE: Vi = _rv3 + _rv2;         offset = SummerOffset3; break;
-            default:  Vi = _rv3 + _rv2 + _rv1; offset = SummerOffset4; break;
-        }
+        SelectResidSummerInput(out int Vi, out int offset);
 
         // Two-integrator filter. 6581 uses the VCR/snake EKV integrator; 8580
         // (filter8580new.h m==1) uses the simpler DAC-gated integrator.
@@ -224,6 +201,35 @@ public partial class Sid6581
         if (sumIdx < 0) sumIdx = 0;
         else if (sumIdx >= SummerTableSize) sumIdx = SummerTableSize - 1;
         _vhp = m.Summer[sumIdx];
+    }
+
+    /// <summary>Selects the held voice sum and table offset for all sixteen routing masks.</summary>
+    /// <param name="vi">Voice sum in the original reSID addition order.</param>
+    /// <param name="offset">Summer offset including the zero-valued external input.</param>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Shares the identical single-cycle and batched routing table.</remarks>
+    private void SelectResidSummerInput(out int vi, out int offset)
+    {
+        int sumMask = _filterControl & 0x0F & _voiceMask;
+        (vi, offset) = sumMask switch
+        {
+            0x0 => (0, SummerOffset0),
+            0x1 => (_rv1, SummerOffset1),
+            0x2 => (_rv2, SummerOffset1),
+            0x3 => (_rv2 + _rv1, SummerOffset2),
+            0x4 => (_rv3, SummerOffset1),
+            0x5 => (_rv3 + _rv1, SummerOffset2),
+            0x6 => (_rv3 + _rv2, SummerOffset2),
+            0x7 => (_rv3 + _rv2 + _rv1, SummerOffset3),
+            // Cases 0x8-0xF include EXT-IN (ve=0 in managed C64).
+            0x8 => (0, SummerOffset1),
+            0x9 => (_rv1, SummerOffset2),
+            0xA => (_rv2, SummerOffset2),
+            0xB => (_rv2 + _rv1, SummerOffset3),
+            0xC => (_rv3, SummerOffset2),
+            0xD => (_rv3 + _rv1, SummerOffset3),
+            0xE => (_rv3 + _rv2, SummerOffset3),
+            _ => (_rv3 + _rv2 + _rv1, SummerOffset4),
+        };
     }
 
     // ----------------------------------------------------------------
@@ -280,8 +286,20 @@ public partial class Sid6581
             Vi += (tapSum * filterGain + dcOffset) >> 12;
         }
 
-        int mixOffset = GetMixerOffset(nDirect + nTaps);
-        int idx1 = mixOffset + Vi;
+        return LookupResidMixerOutput(m, vol, Vi, nDirect + nTaps);
+    }
+
+    /// <summary>Clamps the mixer lookup and applies the selected volume gain.</summary>
+    /// <param name="m">The model already selected for this output pass.</param>
+    /// <param name="vol">Latched volume.</param>
+    /// <param name="vi">Ordered sum of direct voices and scaled taps.</param>
+    /// <param name="inputCount">Number of direct voices plus individual taps.</param>
+    /// <returns>The original signed sixteen-bit filter output.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005, FR-SID-010. Extracts the unchanged mixer lookup tail.</remarks>
+    private static short LookupResidMixerOutput(ResidFilterModel m, int vol, int vi, int inputCount)
+    {
+        int mixOffset = GetMixerOffset(inputCount);
+        int idx1 = mixOffset + vi;
         if (idx1 < 0) idx1 = 0;
         else if (idx1 >= MixerTableSize) idx1 = MixerTableSize - 1;
         int idx2 = m.Mixer[idx1];
@@ -565,237 +583,33 @@ public partial class Sid6581
     /// </summary>
     private static ResidFilterModel BuildResidModel6581()
     {
-        // -----------------------------------------------------------
-        // MOS 6581 model_filter_init[0] (filter8580new.cc:179-202)
-        // -----------------------------------------------------------
-        const double voice_voltage_range = 1.5;
-        const double voice_DC_voltage    = 5.075;
-        const double Vdd          = 12.18;
-        const double Vth          = 1.31;
-        const double Ut           = 26.0e-3;
-        const double k            = 1.0;
-        const double uCox         = 20e-6;
-        const double WL_vcr       = 9.0;
-        const double WL_snake     = 1.0 / 115.0;
-        const double dac_zero     = 6.65;
-        const double dac_scale    = 2.63;
-        const double dac_2R_div_R = 2.20;
-        const int    dac_bits     = 11;
-
-        // opamp_voltage_6581: 35-point measured curve (filter8580new.cc:40-76)
-        // First entry (0.81,10.31) and last entry (10.31,0.81) are repeated
-        // to anchor the spline at AK and BK (see spline.h notes).
-        // Each row = [Vin, Vout] of the inverting op-amp
-        var opVin  = new double[]
-        {  0.81, 0.81, 2.40, 2.60, 2.70, 2.80, 2.90, 3.00, 3.10, 3.20,
-           3.30, 3.50, 3.70, 4.00, 4.40, 4.54, 4.60, 4.80, 4.90, 4.95,
-           5.00, 5.05, 5.10, 5.20, 5.40, 5.60, 5.80, 6.00, 6.40, 7.00,
-           7.50, 8.50,10.00,10.31,10.31 };
-        var opVout = new double[]
-        { 10.31,10.31,10.31,10.30,10.29,10.26,10.17,10.04, 9.83, 9.58,
-           9.32, 8.69, 8.00, 6.89, 5.21, 4.54, 4.19, 3.00, 2.30, 2.03,
-           1.88, 1.77, 1.69, 1.58, 1.44, 1.33, 1.26, 1.21, 1.12, 1.02,
-           0.97, 0.89, 0.81, 0.81, 0.81 };
-        int opSize = opVin.Length; // 35
-
-        // -----------------------------------------------------------
-        // Normalization constants (filter8580new.cc:269-299)
-        // -----------------------------------------------------------
-        double vmin   = opVin[0];   // 0.81
-        double vmax   = Math.Max(opVout[0], k * (Vdd - Vth)); // max(10.31, 10.87)
-        double denorm = vmax - vmin;
-        double norm   = 1.0 / denorm;
-
-        double N16 = norm * ((1u << 16) - 1);
-        double N30 = norm * ((1u << 30) - 1);
-        double N31 = norm * ((1u << 31) - 1);
-        double vo_N16 = N16;
-
-        int filterGain    = (int)(0.93 * (1 << 12));          // 3809
-        double N14        = norm * (1u << 14);
-        int voiceScaleS14 = (int)(N14 * voice_voltage_range);
-        int voiceDC       = (int)(N16 * (voice_DC_voltage - vmin));
-        int kVddt_int     = (int)(N16 * (k * (Vdd - Vth) - vmin) + 0.5);
-
-        // n_snake (filter8580new.cc:473-474)
-        double C = 470e-12;
-        double tmp_n_param = denorm * (1 << 13) * ((uCox / 2.0) * 1e-6 / C);
-        int nSnake = (int)(WL_snake * tmp_n_param + 0.5);
-
-        // -----------------------------------------------------------
-        // Build scaled opamp points (filter8580new.cc:310-337)
-        // x = N16*(Vout-Vin)/2 + 32768;  y = N31*(Vin-vmin)
-        // reversed order (last C++ row -> first C# entry)
-        // -----------------------------------------------------------
-        var scX = new double[opSize];
-        var scY = new double[opSize];
-        for (int i = 0; i < opSize; i++)
-        {
-            int ri = opSize - 1 - i;
-            scX[ri] = N16 * (opVout[i] - opVin[i]) / 2.0 + (1 << 15);
-            scY[ri] = N31 * (opVin[i] - vmin);
-        }
-        if (scX[opSize - 1] > 65535.0)
-            scX[opSize - 1] = scX[opSize - 2] = 65535.0;
-
-        // Spline interpolation -> voltages[0..65535]
-        var voltages = new uint[1 << 16];
-        SplineInterpolate(scX, scY, opSize, voltages, 1.0);
-
-        // -----------------------------------------------------------
-        // Build opamp table (filter8580new.cc:341-370)
-        // vx = f >> 15;  dvx = (f - fp) >> 4
-        // -----------------------------------------------------------
-        int ak = (int)(scX[0] + 0.5);
-        int bk = (int)(scX[opSize - 1] + 0.5);
-        var opampVx  = new int[1 << 16];
-        var opampDvx = new int[1 << 16];
-
-        uint fv = voltages[ak];
-        for (int j = ak; j < bk; j++)
-        {
-            uint fp = fv;
-            fv = voltages[j];
-            int df = (int)(fv - fp);
-            opampVx[j]  = (int)(fv > (0xFFFFu << 15) ? 0xFFFFu : fv >> 15);
-            opampDvx[j] = df >> (15 - 11);
-        }
-        opampDvx[ak] = opampDvx[ak + 1]; // fix first entry
-
-        // opamp_rev (filter8580new.cc:436-438)
-        var opampRev = new ushort[1 << 16];
-        for (int i = 0; i < (1 << 16); i++)
-            opampRev[i] = (ushort)opampVx[i];
-
-        int vcMax = (int)(N30 * (opVout[0] - opVin[0]));
-        int vcMin = (int)(N30 * (opVout[opSize - 1] - opVin[opSize - 1]));
-
-        // -----------------------------------------------------------
-        // Summer table (filter8580new.cc:382-392)
-        // 5 configs with 2-6 input resistors
-        // -----------------------------------------------------------
-        var summer = new ushort[SummerTableSize];
-        {
-            int sumOff = 0;
-            for (int kk = 0; kk < 5; kk++)
-            {
-                int idiv  = 2 + kk;
-                double nId = (double)idiv;
-                int size  = idiv << 16;
-                int x = ak;
-                for (int vi = 0; vi < size; vi++)
-                    summer[sumOff + vi] = (ushort)SolveGainD(opampVx, opampDvx, nId, vi / idiv, ref x, kVddt_int, ak, bk);
-                sumOff += size;
-            }
-        }
-
-        // -----------------------------------------------------------
-        // Mixer table (filter8580new.cc:400-418)
-        // 8 configs; divider=6.0 for 6581
-        // -----------------------------------------------------------
-        var mixer = new ushort[MixerTableSize];
-        {
-            const double divider = 6.0;
-            int mixOff = 0;
-            int size = 1; // mixer_offset<0> size = 1
-            for (int l = 0; l < 8; l++)
-            {
-                int idiv  = l;
-                double nId = (double)(idiv << 3) / divider;
-                if (idiv == 0) idiv = 1; // avoid div-by-zero; nId=0 gives correct result
-                int x = ak;
-                for (int vi = 0; vi < size; vi++)
-                    mixer[mixOff + vi] = (ushort)SolveGainD(opampVx, opampDvx, nId, vi / idiv, ref x, kVddt_int, ak, bk);
-                mixOff += size;
-                size = (l + 1) << 16;
-            }
-        }
-
-        // -----------------------------------------------------------
-        // Gain table [16][65536] divider=12 (filter8580new.cc:425-432)
-        // -----------------------------------------------------------
-        var gain = new ushort[16][];
-        for (int n8 = 0; n8 < 16; n8++)
-        {
-            gain[n8] = new ushort[1 << 16];
-            double n = (double)n8 / 12.0;
-            int x = ak;
-            for (int vi = 0; vi < (1 << 16); vi++)
-                gain[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, n, vi, ref x, kVddt_int, ak, bk);
-        }
-
-        // -----------------------------------------------------------
-        // Resonance table [16][65536] (filter8580new.cc:462-468)
-        // n = (~n8 & 0xf) / 8.0
-        // -----------------------------------------------------------
-        var resonance = new ushort[16][];
-        for (int n8 = 0; n8 < 16; n8++)
-        {
-            resonance[n8] = new ushort[1 << 16];
-            double n = (double)((~n8) & 0xF) / 8.0;
-            int x = ak;
-            for (int vi = 0; vi < (1 << 16); vi++)
-                resonance[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, n, vi, ref x, kVddt_int, ak, bk);
-        }
-
-        // -----------------------------------------------------------
-        // f0_dac[2048] (filter8580new.cc:477-480)
-        // -----------------------------------------------------------
-        var f0dacRaw = BuildEnvelopeDacTable(dac_bits, dac_2R_div_R, term: false);
-        var f0dac = new ushort[1 << dac_bits];
-        for (int n = 0; n < (1 << dac_bits); n++)
-        {
-            double sc = N16 * (dac_zero + f0dacRaw[n] * dac_scale / (1 << dac_bits) - vmin) + 0.5;
-            f0dac[n] = (ushort)(sc < 0 ? 0 : sc > 65535 ? 65535 : (ushort)sc);
-        }
-
-        // -----------------------------------------------------------
-        // vcr_kVg[65536] (filter8580new.cc:487-499)
-        // kVddt_raw = N16*k*(Vdd-Vth);  vmin_N16 = vmin*N16
-        // -----------------------------------------------------------
-        var vcrKVg = new ushort[1 << 16];
-        {
-            double kVddt_raw = N16 * k * (Vdd - Vth);
-            double vmin_N16  = vmin * N16;
-            for (int i = 0; i < (1 << 16); i++)
-            {
-                double Vg  = kVddt_raw - Math.Sqrt((double)i * (1 << 16));
-                double val = k * Vg - vmin_N16 + 0.5;
-                vcrKVg[i] = (ushort)(val < 0 ? 0 : val > 65535 ? 65535 : (ushort)val);
-            }
-        }
-
-        // -----------------------------------------------------------
-        // vcr_n_Ids_term[65536] EKV (filter8580new.cc:509-523)
-        // -----------------------------------------------------------
-        var vcrNIdsTerm = new ushort[1 << 16];
-        {
-            double kVt  = k * Vth;
-            double Is   = ((2.0 * uCox * Ut * Ut) / k) * WL_vcr;
-            double N15  = N16 / 2.0;
-            double n_Is = N15 * 1e-6 / C * Is;
-            for (int i = 0; i < (1 << 16); i++)
-            {
-                int    kVg_Vx   = i - (1 << 15);
-                double logTerm  = Log1p(Math.Exp((kVg_Vx / N16 - kVt) / (2.0 * Ut)));
-                double val      = n_Is * logTerm * logTerm;
-                vcrNIdsTerm[i]  = (ushort)(val > 65535 ? 65535 : (ushort)val);
-            }
-        }
+        var (opVin, opVout) = ReadResid6581OpampCurve();
+        int opSize = opVin.Length;
+        var s = CalculateResid6581Scalars(opVin, opVout);
+        var t = BuildResidOpampTables(opVin, opVout, opSize, s.N16, s.N31, s.Vmin);
+        int vcMax = (int)(s.N30 * (opVout[0] - opVin[0]));
+        int vcMin = (int)(s.N30 * (opVout[opSize - 1] - opVin[opSize - 1]));
+        var summer = BuildResidSummerTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK);
+        var mixer = BuildResidMixerTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK, 6.0);
+        var gain = BuildResidGainTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK, 12.0);
+        var resonance = BuildResid6581ResonanceTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK);
+        var f0dac = BuildResid6581CutoffTable(s.N16, s.Vmin);
+        var vcrKVg = BuildResidVcrGateTable(s.N16, s.Vmin);
+        var vcrNIdsTerm = BuildResidVcrCurrentTable(s.N16);
 
         return new ResidFilterModel
         {
-            FilterGain    = filterGain,
-            VoiceScaleS14 = voiceScaleS14,
-            VoiceDC       = voiceDC,
-            KVddt         = kVddt_int,
-            AK            = ak,
-            BK            = bk,
+            FilterGain    = s.FilterGain,
+            VoiceScaleS14 = s.VoiceScaleS14,
+            VoiceDC       = s.VoiceDC,
+            KVddt         = s.KVddt,
+            AK            = t.AK,
+            BK            = t.BK,
             VcMin         = vcMin,
             VcMax         = vcMax,
-            NSnake        = nSnake,
-            VoN16         = vo_N16,
-            OpampRev      = opampRev,
+            NSnake        = s.NSnake,
+            VoN16         = s.VoN16,
+            OpampRev      = t.Rev,
             Summer        = summer,
             Mixer         = mixer,
             Gain          = gain,
@@ -820,209 +634,33 @@ public partial class Sid6581
     /// </summary>
     private static ResidFilterModel BuildResidModel8580()
     {
-        // -----------------------------------------------------------
-        // MOS 8580 model_filter_init[1] (filter8580new.cc:203-224)
-        // -----------------------------------------------------------
-        const double voice_voltage_range = 0.24;    // :207 ("FIXME: Measure")
-        const double voice_DC_voltage    = 4.7975;  // :208 ("4.75V +1%")
-        const double Vdd  = 9.09;                    // :212 ("9V +1%")
-        const double Vth  = 0.80;                    // :213
-        const double k    = 1.0;                     // :215
-        const double uCox = 100e-6;                  // :216
-        const double C    = 22e-9;                   // :210 (22 nF)
-        const int    dac_bits = 11;                  // :258
-        const double Vref = 4.7975;                  // :246
-        // WL_vcr/WL_snake/dac_zero/dac_scale/dac_2R_div_R/dac_term (:217-223)
-        // are inert on the 8580 (no VCR/snake tables, no build_dac_table).
-
-        // opamp_voltage_8580: 23-point curve (filter8580new.cc:80-104).
-        // First (1.30,8.91) and last (8.91,1.30) rows are repeated to anchor
-        // the spline at AK and BK.
-        var opVin = new double[]
-        { 1.30, 1.30, 4.76, 4.77, 4.78, 4.785, 4.79, 4.795, 4.80, 4.805,
-          4.81, 4.815, 4.82, 4.825, 4.83, 4.84, 4.85, 4.87, 4.90, 5.00,
-          5.10, 8.91, 8.91 };
-        var opVout = new double[]
-        { 8.91, 8.91, 8.91, 8.90, 8.88, 8.86, 8.80, 8.60, 8.25, 7.50,
-          6.10, 4.05, 2.27, 1.65, 1.55, 1.47, 1.43, 1.37, 1.34, 1.30,
-          1.30, 1.30, 1.30 };
-        int opSize = opVin.Length; // 23 (.cc:205)
-
-        // -----------------------------------------------------------
-        // Normalization constants (filter8580new.cc:269-299)
-        // -----------------------------------------------------------
-        double vmin   = opVin[0];                             // 1.30 (:269)
-        double vmax   = Math.Max(opVout[0], k * (Vdd - Vth)); // max(8.91, 8.29)=8.91 (:270-272)
-        double denorm = vmax - vmin;                          // 7.61 (:273)
-        double norm   = 1.0 / denorm;                         // (:274)
-
-        double N16 = norm * ((1u << 16) - 1);                 // ~8611.70 (:277)
-        double N30 = norm * ((1u << 30) - 1);                 // (:278)
-        double N31 = norm * ((1u << 31) - 1);                 // (:279)
-        double vo_N16 = N16;                                  // (:280)
-
-        int filterGain    = (int)(1.0 * (1 << 12));           // 4096; scaleFactor=1.0 (:285-286)
-        double N14        = norm * (1u << 14);                // (:291)
-        int voiceScaleS14 = (int)(N14 * voice_voltage_range); // 516 (:292)
-        int voiceDC       = (int)(N16 * (voice_DC_voltage - vmin)); // 30119 (:293)
-        int kVddt_int     = (int)(N16 * (k * (Vdd - Vth) - vmin) + 0.5); // 60196 (:297)
-
-        // tmp_n_param[1] = denorm*(1<<13)*((uCox/2)*1e-6/C) (:299) -> ~141.684
-        double tmp_n_param = denorm * (1 << 13) * ((uCox / 2.0) * 1e-6 / C);
-
-        // 8580-branch scalars (filter8580new.cc:600-603)
-        int nParam = (int)(tmp_n_param * 32 + 0.5);           // 4534 (:600)
-        double Vgt = (Vref * 1.6) - Vth;                      // 6.876 (:602)
-        int nVgtDefault = (int)(N16 * (Vgt - vmin) + 0.5);    // 48019 (:603)
-
-        // -----------------------------------------------------------
-        // Scaled opamp points (filter8580new.cc:310-337), reversed order
-        // x = N16*(Vout-Vin)/2 + 32768;  y = N31*(Vin-vmin)
-        // -----------------------------------------------------------
-        var scX = new double[opSize];
-        var scY = new double[opSize];
-        for (int i = 0; i < opSize; i++)
-        {
-            int ri = opSize - 1 - i;
-            scX[ri] = N16 * (opVout[i] - opVin[i]) / 2.0 + (1 << 15);
-            scY[ri] = N31 * (opVin[i] - vmin);
-        }
-        if (scX[opSize - 1] > 65535.0)
-            scX[opSize - 1] = scX[opSize - 2] = 65535.0;
-
-        var voltages = new uint[1 << 16];
-        SplineInterpolate(scX, scY, opSize, voltages, 1.0);
-
-        // -----------------------------------------------------------
-        // opamp vx/dvx tables (filter8580new.cc:341-370)
-        // -----------------------------------------------------------
-        int ak = (int)(scX[0] + 0.5);
-        int bk = (int)(scX[opSize - 1] + 0.5);
-        var opampVx  = new int[1 << 16];
-        var opampDvx = new int[1 << 16];
-
-        uint fv = voltages[ak];
-        for (int j = ak; j < bk; j++)
-        {
-            uint fp = fv;
-            fv = voltages[j];
-            int df = (int)(fv - fp);
-            opampVx[j]  = (int)(fv > (0xFFFFu << 15) ? 0xFFFFu : fv >> 15);
-            opampDvx[j] = df >> (15 - 11);
-        }
-        opampDvx[ak] = opampDvx[ak + 1];
-
-        var opampRev = new ushort[1 << 16];
-        for (int i = 0; i < (1 << 16); i++)
-            opampRev[i] = (ushort)opampVx[i];
-
-        int vcMax = (int)(N30 * (opVout[0] - opVin[0]));                   //  1073741823 (:440)
-        int vcMin = (int)(N30 * (opVout[opSize - 1] - opVin[opSize - 1])); // -1073741823 (:441)
-
-        // -----------------------------------------------------------
-        // Summer table (filter8580new.cc:382-392) - model-independent
-        // -----------------------------------------------------------
-        var summer = new ushort[SummerTableSize];
-        {
-            int sumOff = 0;
-            for (int kk = 0; kk < 5; kk++)
-            {
-                int idiv  = 2 + kk;
-                double nId = (double)idiv;
-                int size  = idiv << 16;
-                int x = ak;
-                for (int vi = 0; vi < size; vi++)
-                    summer[sumOff + vi] = (ushort)SolveGainD(opampVx, opampDvx, nId, vi / idiv, ref x, kVddt_int, ak, bk);
-                sumOff += size;
-            }
-        }
-
-        // -----------------------------------------------------------
-        // Mixer table (filter8580new.cc:400-418) - divider = 5.0 (8580, :400)
-        // (This is the "OutputScaleFactor" mixer divider; see Sid8580 member.)
-        // -----------------------------------------------------------
-        var mixer = new ushort[MixerTableSize];
-        {
-            const double divider = 5.0;
-            int mixOff = 0;
-            int size = 1;
-            for (int l = 0; l < 8; l++)
-            {
-                int idiv  = l;
-                double nId = (double)(idiv << 3) / divider;
-                if (idiv == 0) idiv = 1;
-                int x = ak;
-                for (int vi = 0; vi < size; vi++)
-                    mixer[mixOff + vi] = (ushort)SolveGainD(opampVx, opampDvx, nId, vi / idiv, ref x, kVddt_int, ak, bk);
-                mixOff += size;
-                size = (l + 1) << 16;
-            }
-        }
-
-        // -----------------------------------------------------------
-        // Gain table [16][65536] - divider = 16.0 (8580, filter8580new.cc:425-432)
-        // -----------------------------------------------------------
-        var gain = new ushort[16][];
-        for (int n8 = 0; n8 < 16; n8++)
-        {
-            gain[n8] = new ushort[1 << 16];
-            double n = (double)n8 / 16.0;
-            int x = ak;
-            for (int vi = 0; vi < (1 << 16); vi++)
-                gain[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, n, vi, ref x, kVddt_int, ak, bk);
-        }
-
-        // -----------------------------------------------------------
-        // Resonance table [16][65536] - resGain[n8] direct index
-        // (filter8580new.cc:592-597; resGain at :135-153).
-        // Literal C++ R-ratio expressions for bit-exact doubles.
-        // -----------------------------------------------------------
-        var resGain = Resid8580ResGain;
-        var resonance = new ushort[16][];
-        for (int n8 = 0; n8 < 16; n8++)
-        {
-            resonance[n8] = new ushort[1 << 16];
-            int x = ak;
-            for (int vi = 0; vi < (1 << 16); vi++)
-                resonance[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, resGain[n8], vi, ref x, kVddt_int, ak, bk);
-        }
-
-        // -----------------------------------------------------------
-        // f0_dac[2048] parallel-NMOS W/L ladder, dacWL = 806
-        // (filter8580new.cc:605-620). NO N16/dac_zero/dac_scale normalization.
-        // -----------------------------------------------------------
-        var f0dac = new ushort[1 << dac_bits];
-        {
-            const uint dacWL = 806;                 // :608
-            f0dac[0] = (ushort)(dacWL >> 8);        // :609 -> 3
-            for (int n = 1; n < (1 << dac_bits); n++)
-            {
-                uint wl = 0;
-                for (int i = 0; i < dac_bits; i++)  // i = 0..10
-                {
-                    int bitmask = 1 << i;
-                    if ((n & bitmask) != 0)
-                        wl += dacWL * (uint)(bitmask << 1); // += 806 * 2^(i+1)  :616
-                }
-                f0dac[n] = (ushort)(wl >> 8);       // :619
-            }
-        }
+        var (opVin, opVout) = ReadResid8580OpampCurve();
+        int opSize = opVin.Length;
+        var s = CalculateResid8580Scalars(opVin, opVout);
+        var t = BuildResidOpampTables(opVin, opVout, opSize, s.N16, s.N31, s.Vmin);
+        int vcMax = (int)(s.N30 * (opVout[0] - opVin[0]));
+        int vcMin = (int)(s.N30 * (opVout[opSize - 1] - opVin[opSize - 1]));
+        var summer = BuildResidSummerTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK);
+        var mixer = BuildResidMixerTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK, 5.0);
+        var gain = BuildResidGainTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK, 16.0);
+        var resonance = BuildResid8580ResonanceTable(t.Vx, t.Dvx, s.KVddt, t.AK, t.BK);
+        var f0dac = BuildResid8580CutoffTable();
 
         return new ResidFilterModel
         {
-            FilterGain    = filterGain,
-            VoiceScaleS14 = voiceScaleS14,
-            VoiceDC       = voiceDC,
-            KVddt         = kVddt_int,
-            AK            = ak,
-            BK            = bk,
+            FilterGain    = s.FilterGain,
+            VoiceScaleS14 = s.VoiceScaleS14,
+            VoiceDC       = s.VoiceDC,
+            KVddt         = s.KVddt,
+            AK            = t.AK,
+            BK            = t.BK,
             VcMin         = vcMin,
             VcMax         = vcMax,
             NSnake        = 0,            // WL_snake = 0 (:219)
-            NParam        = nParam,       // :600
-            NVgtDefault   = nVgtDefault,  // :603
-            VoN16         = vo_N16,
-            OpampRev      = opampRev,
+            NParam        = s.NParam,       // :600
+            NVgtDefault   = s.NVgtDefault,  // :603
+            VoN16         = s.VoN16,
+            OpampRev      = t.Rev,
             Summer        = summer,
             Mixer         = mixer,
             Gain          = gain,
@@ -1200,4 +838,404 @@ public partial class Sid6581
         public ushort[]? VcrKVg      { get; init; }  // 6581 only (null for 8580; .cc:487-499)
         public ushort[]? VcrNIdsTerm { get; init; }  // 6581 only (null for 8580; .cc:509-523)
     }
+    /// <summary>Copies the measured 6581 op-amp curve in its pinned source order.</summary>
+    /// <returns>Input and output voltage arrays.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static (double[] Vin, double[] Vout) ReadResid6581OpampCurve()
+    {
+        // opamp_voltage_6581: 35-point measured curve (filter8580new.cc:40-76)
+        // First entry (0.81,10.31) and last entry (10.31,0.81) are repeated
+        // to anchor the spline at AK and BK (see spline.h notes).
+        // Each row = [Vin, Vout] of the inverting op-amp
+        var opVin  = new double[]
+        {  0.81, 0.81, 2.40, 2.60, 2.70, 2.80, 2.90, 3.00, 3.10, 3.20,
+           3.30, 3.50, 3.70, 4.00, 4.40, 4.54, 4.60, 4.80, 4.90, 4.95,
+           5.00, 5.05, 5.10, 5.20, 5.40, 5.60, 5.80, 6.00, 6.40, 7.00,
+           7.50, 8.50,10.00,10.31,10.31 };
+        var opVout = new double[]
+        { 10.31,10.31,10.31,10.30,10.29,10.26,10.17,10.04, 9.83, 9.58,
+           9.32, 8.69, 8.00, 6.89, 5.21, 4.54, 4.19, 3.00, 2.30, 2.03,
+           1.88, 1.77, 1.69, 1.58, 1.44, 1.33, 1.26, 1.21, 1.12, 1.02,
+           0.97, 0.89, 0.81, 0.81, 0.81 };
+        return (opVin, opVout);
+    }
+
+    /// <summary>Copies the measured 8580 op-amp curve in its pinned source order.</summary>
+    /// <returns>Input and output voltage arrays.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static (double[] Vin, double[] Vout) ReadResid8580OpampCurve()
+    {
+        // opamp_voltage_8580: 23-point curve (filter8580new.cc:80-104).
+        // First (1.30,8.91) and last (8.91,1.30) rows are repeated to anchor
+        // the spline at AK and BK.
+        var opVin = new double[]
+        { 1.30, 1.30, 4.76, 4.77, 4.78, 4.785, 4.79, 4.795, 4.80, 4.805,
+          4.81, 4.815, 4.82, 4.825, 4.83, 4.84, 4.85, 4.87, 4.90, 5.00,
+          5.10, 8.91, 8.91 };
+        var opVout = new double[]
+        { 8.91, 8.91, 8.91, 8.90, 8.88, 8.86, 8.80, 8.60, 8.25, 7.50,
+          6.10, 4.05, 2.27, 1.65, 1.55, 1.47, 1.43, 1.37, 1.34, 1.30,
+          1.30, 1.30, 1.30 };
+        return (opVin, opVout);
+    }
+
+    /// <summary>Calculates the 6581 normalization and physical constants in their original order.</summary>
+    /// <param name="opVin">Measured op-amp input voltages in their original order.</param>
+    /// <param name="opVout">Measured op-amp output voltages in their original order.</param>
+    /// <returns>Scalar model values without a heap allocation.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static (double Vmin, double N16, double N30, double N31, double VoN16, int FilterGain, int VoiceScaleS14, int VoiceDC, int KVddt, int NSnake) CalculateResid6581Scalars(double[] opVin, double[] opVout)
+    {
+        const double voice_voltage_range = 1.5;
+        const double voice_DC_voltage    = 5.075;
+        const double Vdd          = 12.18;
+        const double Vth          = 1.31;
+        const double k            = 1.0;
+        const double uCox         = 20e-6;
+        const double WL_snake     = 1.0 / 115.0;
+        double vmin   = opVin[0];   // 0.81
+        double vmax   = Math.Max(opVout[0], k * (Vdd - Vth)); // max(10.31, 10.87)
+        double denorm = vmax - vmin;
+        double norm   = 1.0 / denorm;
+
+        double N16 = norm * ((1u << 16) - 1);
+        double N30 = norm * ((1u << 30) - 1);
+        double N31 = norm * ((1u << 31) - 1);
+        double vo_N16 = N16;
+
+        int filterGain    = (int)(0.93 * (1 << 12));          // 3809
+        double N14        = norm * (1u << 14);
+        int voiceScaleS14 = (int)(N14 * voice_voltage_range);
+        int voiceDC       = (int)(N16 * (voice_DC_voltage - vmin));
+        int kVddt_int     = (int)(N16 * (k * (Vdd - Vth) - vmin) + 0.5);
+
+        // n_snake (filter8580new.cc:473-474)
+        double C = 470e-12;
+        double tmp_n_param = denorm * (1 << 13) * ((uCox / 2.0) * 1e-6 / C);
+        int nSnake = (int)(WL_snake * tmp_n_param + 0.5);
+        return (vmin, N16, N30, N31, vo_N16, filterGain, voiceScaleS14, voiceDC, kVddt_int, nSnake);
+    }
+
+    /// <summary>Calculates the 8580 normalization and DAC gate constants in their original order.</summary>
+    /// <param name="opVin">Measured op-amp input voltages in their original order.</param>
+    /// <param name="opVout">Measured op-amp output voltages in their original order.</param>
+    /// <returns>Scalar model values without a heap allocation.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static (double Vmin, double N16, double N30, double N31, double VoN16, int FilterGain, int VoiceScaleS14, int VoiceDC, int KVddt, int NParam, int NVgtDefault) CalculateResid8580Scalars(double[] opVin, double[] opVout)
+    {
+        const double voice_voltage_range = 0.24;    // :207 ("FIXME: Measure")
+        const double voice_DC_voltage    = 4.7975;  // :208 ("4.75V +1%")
+        const double Vdd  = 9.09;                    // :212 ("9V +1%")
+        const double Vth  = 0.80;                    // :213
+        const double k    = 1.0;                     // :215
+        const double uCox = 100e-6;                  // :216
+        const double C    = 22e-9;                   // :210 (22 nF)
+        const double Vref = 4.7975;                  // :246
+        double vmin   = opVin[0];                             // 1.30 (:269)
+        double vmax   = Math.Max(opVout[0], k * (Vdd - Vth)); // max(8.91, 8.29)=8.91 (:270-272)
+        double denorm = vmax - vmin;                          // 7.61 (:273)
+        double norm   = 1.0 / denorm;                         // (:274)
+
+        double N16 = norm * ((1u << 16) - 1);                 // ~8611.70 (:277)
+        double N30 = norm * ((1u << 30) - 1);                 // (:278)
+        double N31 = norm * ((1u << 31) - 1);                 // (:279)
+        double vo_N16 = N16;                                  // (:280)
+
+        int filterGain    = (int)(1.0 * (1 << 12));           // 4096; scaleFactor=1.0 (:285-286)
+        double N14        = norm * (1u << 14);                // (:291)
+        int voiceScaleS14 = (int)(N14 * voice_voltage_range); // 516 (:292)
+        int voiceDC       = (int)(N16 * (voice_DC_voltage - vmin)); // 30119 (:293)
+        int kVddt_int     = (int)(N16 * (k * (Vdd - Vth) - vmin) + 0.5); // 60196 (:297)
+
+        // tmp_n_param[1] = denorm*(1<<13)*((uCox/2)*1e-6/C) (:299) -> ~141.684
+        double tmp_n_param = denorm * (1 << 13) * ((uCox / 2.0) * 1e-6 / C);
+
+        // 8580-branch scalars (filter8580new.cc:600-603)
+        int nParam = (int)(tmp_n_param * 32 + 0.5);           // 4534 (:600)
+        double Vgt = (Vref * 1.6) - Vth;                      // 6.876 (:602)
+        int nVgtDefault = (int)(N16 * (Vgt - vmin) + 0.5);    // 48019 (:603)
+        return (vmin, N16, N30, N31, vo_N16, filterGain, voiceScaleS14, voiceDC, kVddt_int, nParam, nVgtDefault);
+    }
+
+    /// <summary>Builds the identical scaled op-amp and reverse tables shared by both dies.</summary>
+    /// <param name="opVin">Measured op-amp input voltages in their original order.</param>
+    /// <param name="opVout">Measured op-amp output voltages in their original order.</param>
+    /// <param name="opSize">Number of measured curve points.</param>
+    /// <param name="N16">Original sixteen-bit normalization factor.</param>
+    /// <param name="N31">Original thirty-one-bit normalization factor.</param>
+    /// <param name="vmin">Minimum measured input voltage.</param>
+    /// <returns>Original interpolation bounds, voltage, derivative, and reverse tables.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static (int AK, int BK, int[] Vx, int[] Dvx, ushort[] Rev) BuildResidOpampTables(double[] opVin, double[] opVout, int opSize, double N16, double N31, double vmin)
+    {
+        // -----------------------------------------------------------
+        // Build scaled opamp points (filter8580new.cc:310-337)
+        // x = N16*(Vout-Vin)/2 + 32768;  y = N31*(Vin-vmin)
+        // reversed order (last C++ row -> first C# entry)
+        // -----------------------------------------------------------
+        var scX = new double[opSize];
+        var scY = new double[opSize];
+        for (int i = 0; i < opSize; i++)
+        {
+            int ri = opSize - 1 - i;
+            scX[ri] = N16 * (opVout[i] - opVin[i]) / 2.0 + (1 << 15);
+            scY[ri] = N31 * (opVin[i] - vmin);
+        }
+        if (scX[opSize - 1] > 65535.0)
+            scX[opSize - 1] = scX[opSize - 2] = 65535.0;
+
+        // Spline interpolation -> voltages[0..65535]
+        var voltages = new uint[1 << 16];
+        SplineInterpolate(scX, scY, opSize, voltages, 1.0);
+
+        // -----------------------------------------------------------
+        // Build opamp table (filter8580new.cc:341-370)
+        // vx = f >> 15;  dvx = (f - fp) >> 4
+        // -----------------------------------------------------------
+        int ak = (int)(scX[0] + 0.5);
+        int bk = (int)(scX[opSize - 1] + 0.5);
+        var opampVx  = new int[1 << 16];
+        var opampDvx = new int[1 << 16];
+
+        uint fv = voltages[ak];
+        for (int j = ak; j < bk; j++)
+        {
+            uint fp = fv;
+            fv = voltages[j];
+            int df = (int)(fv - fp);
+            opampVx[j]  = (int)(fv > (0xFFFFu << 15) ? 0xFFFFu : fv >> 15);
+            opampDvx[j] = df >> (15 - 11);
+        }
+        opampDvx[ak] = opampDvx[ak + 1]; // fix first entry
+
+        // opamp_rev (filter8580new.cc:436-438)
+        var opampRev = new ushort[1 << 16];
+        for (int i = 0; i < (1 << 16); i++)
+            opampRev[i] = (ushort)opampVx[i];
+        return (ak, bk, opampVx, opampDvx, opampRev);
+    }
+
+    /// <summary>Builds all five summer configurations in their original solver order.</summary>
+    /// <param name="opampVx">Precomputed op-amp voltage table.</param>
+    /// <param name="opampDvx">Precomputed op-amp derivative table.</param>
+    /// <param name="kVddt_int">Original normalized gate voltage.</param>
+    /// <param name="ak">Lower interpolation bound and original solver warm start.</param>
+    /// <param name="bk">Upper interpolation bound.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[] BuildResidSummerTable(int[] opampVx, int[] opampDvx, int kVddt_int, int ak, int bk)
+    {
+        var summer = new ushort[SummerTableSize];
+        {
+            int sumOff = 0;
+            for (int kk = 0; kk < 5; kk++)
+            {
+                int idiv  = 2 + kk;
+                double nId = (double)idiv;
+                int size  = idiv << 16;
+                int x = ak;
+                for (int vi = 0; vi < size; vi++)
+                    summer[sumOff + vi] = (ushort)SolveGainD(opampVx, opampDvx, nId, vi / idiv, ref x, kVddt_int, ak, bk);
+                sumOff += size;
+            }
+        }
+        return summer;
+    }
+
+    /// <summary>Builds all eight mixer configurations using the die-specific divider.</summary>
+    /// <param name="opampVx">Precomputed op-amp voltage table.</param>
+    /// <param name="opampDvx">Precomputed op-amp derivative table.</param>
+    /// <param name="kVddt_int">Original normalized gate voltage.</param>
+    /// <param name="ak">Lower interpolation bound and original solver warm start.</param>
+    /// <param name="bk">Upper interpolation bound.</param>
+    /// <param name="divider">Die-specific original resistor divider.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[] BuildResidMixerTable(int[] opampVx, int[] opampDvx, int kVddt_int, int ak, int bk, double divider)
+    {
+        var mixer = new ushort[MixerTableSize];
+        {
+            int mixOff = 0;
+            int size = 1; // mixer_offset<0> size = 1
+            for (int l = 0; l < 8; l++)
+            {
+                int idiv  = l;
+                double nId = (double)(idiv << 3) / divider;
+                if (idiv == 0) idiv = 1; // avoid div-by-zero; nId=0 gives correct result
+                int x = ak;
+                for (int vi = 0; vi < size; vi++)
+                    mixer[mixOff + vi] = (ushort)SolveGainD(opampVx, opampDvx, nId, vi / idiv, ref x, kVddt_int, ak, bk);
+                mixOff += size;
+                size = (l + 1) << 16;
+            }
+        }
+        return mixer;
+    }
+
+    /// <summary>Builds the sixteen volume gain tables using the die-specific divider.</summary>
+    /// <param name="opampVx">Precomputed op-amp voltage table.</param>
+    /// <param name="opampDvx">Precomputed op-amp derivative table.</param>
+    /// <param name="kVddt_int">Original normalized gate voltage.</param>
+    /// <param name="ak">Lower interpolation bound and original solver warm start.</param>
+    /// <param name="bk">Upper interpolation bound.</param>
+    /// <param name="divider">Die-specific original resistor divider.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[][] BuildResidGainTable(int[] opampVx, int[] opampDvx, int kVddt_int, int ak, int bk, double divider)
+    {
+        var gain = new ushort[16][];
+        for (int n8 = 0; n8 < 16; n8++)
+        {
+            gain[n8] = new ushort[1 << 16];
+            double n = (double)n8 / divider;
+            int x = ak;
+            for (int vi = 0; vi < (1 << 16); vi++)
+                gain[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, n, vi, ref x, kVddt_int, ak, bk);
+        }
+        return gain;
+    }
+
+    /// <summary>Builds the sixteen 6581 resonance tables with the original complemented nibble.</summary>
+    /// <param name="opampVx">Precomputed op-amp voltage table.</param>
+    /// <param name="opampDvx">Precomputed op-amp derivative table.</param>
+    /// <param name="kVddt_int">Original normalized gate voltage.</param>
+    /// <param name="ak">Lower interpolation bound and original solver warm start.</param>
+    /// <param name="bk">Upper interpolation bound.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[][] BuildResid6581ResonanceTable(int[] opampVx, int[] opampDvx, int kVddt_int, int ak, int bk)
+    {
+        var resonance = new ushort[16][];
+        for (int n8 = 0; n8 < 16; n8++)
+        {
+            resonance[n8] = new ushort[1 << 16];
+            double n = (double)((~n8) & 0xF) / 8.0;
+            int x = ak;
+            for (int vi = 0; vi < (1 << 16); vi++)
+                resonance[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, n, vi, ref x, kVddt_int, ak, bk);
+        }
+        return resonance;
+    }
+
+    /// <summary>Builds the sixteen 8580 resonance tables using the pinned resistor ratios.</summary>
+    /// <param name="opampVx">Precomputed op-amp voltage table.</param>
+    /// <param name="opampDvx">Precomputed op-amp derivative table.</param>
+    /// <param name="kVddt_int">Original normalized gate voltage.</param>
+    /// <param name="ak">Lower interpolation bound and original solver warm start.</param>
+    /// <param name="bk">Upper interpolation bound.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[][] BuildResid8580ResonanceTable(int[] opampVx, int[] opampDvx, int kVddt_int, int ak, int bk)
+    {
+        var resGain = Resid8580ResGain;
+        var resonance = new ushort[16][];
+        for (int n8 = 0; n8 < 16; n8++)
+        {
+            resonance[n8] = new ushort[1 << 16];
+            int x = ak;
+            for (int vi = 0; vi < (1 << 16); vi++)
+                resonance[n8][vi] = (ushort)SolveGainD(opampVx, opampDvx, resGain[n8], vi, ref x, kVddt_int, ak, bk);
+        }
+        return resonance;
+    }
+
+    /// <summary>Builds the original normalized 6581 cutoff DAC ladder.</summary>
+    /// <param name="N16">Original sixteen-bit normalization factor.</param>
+    /// <param name="vmin">Minimum measured input voltage.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[] BuildResid6581CutoffTable(double N16, double vmin)
+    {
+        const int dac_bits = 11;
+        const double dac_2R_div_R = 2.20;
+        const double dac_zero = 6.65;
+        const double dac_scale = 2.63;
+        var f0dacRaw = BuildEnvelopeDacTable(dac_bits, dac_2R_div_R, term: false);
+        var f0dac = new ushort[1 << dac_bits];
+        for (int n = 0; n < (1 << dac_bits); n++)
+        {
+            double sc = N16 * (dac_zero + f0dacRaw[n] * dac_scale / (1 << dac_bits) - vmin) + 0.5;
+            f0dac[n] = (ushort)(sc < 0 ? 0 : sc > 65535 ? 65535 : (ushort)sc);
+        }
+        return f0dac;
+    }
+
+    /// <summary>Builds the unnormalized 8580 parallel-NMOS cutoff ladder.</summary>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[] BuildResid8580CutoffTable()
+    {
+        const int dac_bits = 11;
+        var f0dac = new ushort[1 << dac_bits];
+        {
+            const uint dacWL = 806;                 // :608
+            f0dac[0] = (ushort)(dacWL >> 8);        // :609 -> 3
+            for (int n = 1; n < (1 << dac_bits); n++)
+            {
+                uint wl = 0;
+                for (int i = 0; i < dac_bits; i++)  // i = 0..10
+                {
+                    int bitmask = 1 << i;
+                    if ((n & bitmask) != 0)
+                        wl += dacWL * (uint)(bitmask << 1); // += 806 * 2^(i+1)  :616
+                }
+                f0dac[n] = (ushort)(wl >> 8);       // :619
+            }
+        }
+        return f0dac;
+    }
+
+    /// <summary>Builds the 6581 VCR gate-voltage table with unchanged rounding and saturation.</summary>
+    /// <param name="N16">Original sixteen-bit normalization factor.</param>
+    /// <param name="vmin">Minimum measured input voltage.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[] BuildResidVcrGateTable(double N16, double vmin)
+    {
+        const double k = 1.0;
+        const double Vdd = 12.18;
+        const double Vth = 1.31;
+        var vcrKVg = new ushort[1 << 16];
+        {
+            double kVddt_raw = N16 * k * (Vdd - Vth);
+            double vmin_N16  = vmin * N16;
+            for (int i = 0; i < (1 << 16); i++)
+            {
+                double Vg  = kVddt_raw - Math.Sqrt((double)i * (1 << 16));
+                double val = k * Vg - vmin_N16 + 0.5;
+                vcrKVg[i] = (ushort)(val < 0 ? 0 : val > 65535 ? 65535 : (ushort)val);
+            }
+        }
+        return vcrKVg;
+    }
+
+    /// <summary>Builds the original 6581 EKV current table.</summary>
+    /// <param name="N16">Original sixteen-bit normalization factor.</param>
+    /// <returns>The original precomputed lookup table.</returns>
+    /// <remarks>2026-12-12: FR-SID-004, FR-SID-005. Preserves reSID table construction arithmetic and allocation order.</remarks>
+    private static ushort[] BuildResidVcrCurrentTable(double N16)
+    {
+        const double k = 1.0;
+        const double Vth = 1.31;
+        const double uCox = 20e-6;
+        const double Ut = 26.0e-3;
+        const double WL_vcr = 9.0;
+        const double C = 470e-12;
+        var vcrNIdsTerm = new ushort[1 << 16];
+        {
+            double kVt  = k * Vth;
+            double Is   = ((2.0 * uCox * Ut * Ut) / k) * WL_vcr;
+            double N15  = N16 / 2.0;
+            double n_Is = N15 * 1e-6 / C * Is;
+            for (int i = 0; i < (1 << 16); i++)
+            {
+                int    kVg_Vx   = i - (1 << 15);
+                double logTerm  = Log1p(Math.Exp((kVg_Vx / N16 - kVt) / (2.0 * Ut)));
+                double val      = n_Is * logTerm * logTerm;
+                vcrNIdsTerm[i]  = (ushort)(val > 65535 ? 65535 : (ushort)val);
+            }
+        }
+        return vcrNIdsTerm;
+    }
+
 }

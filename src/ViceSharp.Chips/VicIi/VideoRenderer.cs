@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 
@@ -17,7 +18,7 @@ public sealed class VideoRenderer
     // line 16 (VICII_PAL_NORMAL_FIRST_DISPLAYED_LINE = 0x10, vicii-timing.h:68,
     // applied via vicii-timing.c:131 and consumed by the frame oracle).
     public const int PalFirstVisibleRasterLine = 16;
-    
+
     /// <summary>
     /// Pixel aspect ratios by video standard (from VICE)
     /// These are the horizontal stretch factors - multiply width to get correct display aspect
@@ -47,18 +48,21 @@ public sealed class VideoRenderer
     public readonly byte[] FrameBuffer = new byte[ScreenWidth * ScreenHeight * 4];
 
     private readonly Mos6569 _vic;
+    private byte[]? _nativeCanvas;
+    private int _nativeCanvasLine;
+    private const int CanvasPaddingRows = 2;
+
+    /// <summary>
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01.
+    /// Own the stock normal-border PAL raster canvas, including its padded indexed bytes and cursor.
+    /// </summary>
+    internal sealed record RasterCanvas(int Line, int Width, int Height, int Pitch, ImmutableArray<byte> PaddedIndices);
 
     // VIC-II palette in BGRA format, per chip model (audit L7: VICE installs
     // a different generated palette per model, vicii-color.c:630-648).
     // FrameBuffer stores pixels as BGRA bytes: [0]=B, [1]=G, [2]=R, [3]=A,
     // so each uint packs B at bits 0-7, G at 8-15, R at 16-23, A at 24-31.
     private readonly uint[] Palette = new uint[16];
-
-    // PLAN-VICEPARITY-001 V3: true only during NotifyLineCompleted (clock-driven live
-    // rendering). False during RenderFullFrame (synthetic path). Controls whether
-    // RenderStandardTextLineNoSprites and RenderBackgroundPixel read from
-    // PixelSequencer.LineIndices (cycle-accurate) or the geometric fallback path.
-    private bool _isLiveRender;
 
     public VideoRenderer(Mos6569 vic)
     {
@@ -95,33 +99,99 @@ public sealed class VideoRenderer
     {
     }
 
-    // PERF-RENDER-001: called once per completed scanline from Mos6569.Tick() at line-wrap,
-    // eliminating 19,344 no-op per-cycle Tick() calls per PAL frame.
-    // BACKFILL-VIDEO-001 / FR-VIC-002 / FR-VIC-003 / FR-VIC-008 / TEST-VIC-001.
-    internal void NotifyLineCompleted(int completedLine)
+    /// <summary>
+    /// Presents one completed VIC-II scanline at line wrap.
+    /// 2026-11-26, FR-VIC-007 ac-live-frame-preserves-border-pixels.
+    /// Copy the visible window after per-cycle graphics, sprite, border and
+    /// color composition, as pinned VICE does in vicii-draw.c:71,91.
+    /// 2026-12-16, TR-LOCKSTEP-VSF-001/ac-c64-native-vic-raster-canvas; TEST-SNP-002/ac-01.
+    /// Advance the loaded stock raster cursor independently of the chip's frame phase.
+    /// </summary>
+    /// <param name="completedLine">The raster line just finished by the chip.</param>
+    /// <param name="chipFrameBoundary">Whether the chip reached the end of a frame on this line.</param>
+    internal void NotifyLineCompleted(int completedLine, bool chipFrameBoundary = false)
     {
-        _isLiveRender = true;
-        RenderRasterLine(completedLine);
-        _isLiveRender = false;
+        var canvas = _nativeCanvas;
+        int line = canvas is null ? completedLine : _nativeCanvasLine;
+        if (TryMapRasterLineToFrameY(line, out int y) && (canvas is not null || !chipFrameBoundary))
+        {
+            var source = _vic.PixelSequencer.LineIndices.AsSpan(FirstVisibleRasterX * 8, ScreenWidth);
+            RenderIndexedLine(y, source);
+            if (canvas is not null)
+                source.CopyTo(canvas.AsSpan((line + CanvasPaddingRows) * ScreenWidth, ScreenWidth));
+        }
+
+        if (canvas is not null)
+        {
+            _nativeCanvasLine = (line + 1) % PalTotalLines;
+            chipFrameBoundary = _nativeCanvasLine == 0;
+        }
+        if (chipFrameBoundary)
+            FrameCompleted?.Invoke(this, EventArgs.Empty);
     }
 
-    // PERF-RENDER-001: called once per frame at frame-wrap from Mos6569.Tick().
-    internal void NotifyFrameCompleted()
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Publish the restored canvas by replacing all visible pixels before another clock advances.</summary>
+    internal void InstallNativeRasterCanvas(RasterCanvas canvas)
     {
-        FrameCompleted?.Invoke(this, EventArgs.Empty);
+        var indices = canvas.PaddedIndices.ToArray();
+        for (int y = 0; y < ScreenHeight; y++)
+        {
+            int row = y + PalFirstVisibleRasterLine + CanvasPaddingRows;
+            RenderIndexedLine(y, indices.AsSpan(row * canvas.Pitch, ScreenWidth));
+        }
+        _nativeCanvas = indices;
+        _nativeCanvasLine = canvas.Line;
     }
 
-    private void RenderRasterLine(int lineNumber)
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Read the exact owned stock canvas and current presentation cursor.</summary>
+    internal RasterCanvas? CaptureNativeRasterCanvas() => _nativeCanvas is { } canvas
+        ? new(_nativeCanvasLine, ScreenWidth, PalTotalLines, ScreenWidth, ImmutableArray.Create(canvas))
+        : null;
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Preserve immediate frame bytes and independent raster phase for transactional rollback.</summary>
+    internal Action CaptureNativeRasterCanvasRollback()
+    {
+        var previousFrame = (byte[])FrameBuffer.Clone();
+        var previousCanvas = (byte[]?)_nativeCanvas?.Clone();
+        int previousLine = _nativeCanvasLine;
+        return () =>
+        {
+            previousFrame.CopyTo(FrameBuffer, 0);
+            _nativeCanvas = (byte[]?)previousCanvas?.Clone();
+            _nativeCanvasLine = previousLine;
+        };
+    }
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Reset presentation to normal chip synchronization.</summary>
+    internal void ResetNativeRasterCanvas()
+    {
+        _nativeCanvas = null;
+        _nativeCanvasLine = 0;
+    }
+
+    /// <summary>2026-12-16, ac-c64-native-vic-raster-canvas. Resolve indexed pixels with the receiving display palette.</summary>
+    private void RenderIndexedLine(int y, ReadOnlySpan<byte> source)
+    {
+        var pixels = MemoryMarshal.Cast<byte, uint>(FrameBuffer.AsSpan(y * ScreenWidth * 4, ScreenWidth * 4));
+        for (int x = 0; x < pixels.Length; x++)
+            pixels[x] = Palette[source[x] & 0x0f];
+    }
+
+    /// <summary>
+    /// 2026-11-26, FR-VIC-007 ac-live-frame-preserves-border-pixels.
+    /// Builds an initial frame from registers before any completed line exists.
+    /// </summary>
+    private void RenderSyntheticRasterLine(int lineNumber)
     {
         if (!TryMapRasterLineToFrameY(lineNumber, out var y))
             return;
 
         Span<byte> line = FrameBuffer.AsSpan(y * ScreenWidth * 4, ScreenWidth * 4);
-        
+
         // Get border and background colors from VIC registers
         byte borderColor = _vic.BorderColor;
         byte backgroundColor = _vic.BackgroundColor;
-        
+
         uint borderPixel = Palette[borderColor & 0x0F];
         uint bgPixel = Palette[backgroundColor & 0x0F];
 
@@ -166,41 +236,7 @@ public sealed class VideoRenderer
             return;
         }
 
-        var pixels = MemoryMarshal.Cast<byte, uint>(line);
-        for (int x = 0; x < ScreenWidth; x++)
-        {
-            var background = RenderBackgroundPixel(
-                x,
-                lineNumber,
-                leftBorderPixel,
-                rightBorderPixel,
-                leftBorderOpen,
-                rightBorderOpen,
-                screenWidth,
-                hasDisplayCell,
-                screenRow,
-                charRow,
-                columns,
-                bgPixel,
-                borderPixel,
-                displayMode);
-            uint pixel = background.Pixel;
-
-            // FIX-XSPRITEDUP-001: in LIVE rendering the PixelSequencer output read by
-            // RenderBackgroundPixel ALREADY contains the sprite layer (DrawSprites8,
-            // VICE vicii-draw-cycle.c) at the exact DBUF positions; compositing the
-            // geometric sprite lookup on top painted every sprite a SECOND time, 8 px
-            // left of true (frame x = sprite X instead of sprite X + 8, vicii-draw.c:71
-            // DBUF_OFFSET). The geometric composite therefore serves ONLY the synthetic
-            // RenderFullFrame path, which has no sequencer line to read.
-            if (!_isLiveRender
-                && TryGetSpritePixel(x, lineNumber, background.IsForeground, out var spritePixel))
-            {
-                pixel = spritePixel;
-            }
-
-            pixels[x] = pixel;
-        }
+        ApplyRenderSyntheticRasterLinePhase25(ref @bgPixel, ref @borderPixel, ref @charRow, ref @columns, ref @displayMode, ref @hasDisplayCell, ref @leftBorderOpen, ref @leftBorderPixel, ref @line, ref @lineNumber, ref @rightBorderOpen, ref @rightBorderPixel, ref @screenRow, ref @screenWidth);
     }
 
     private void RenderStandardTextLineNoSprites(
@@ -219,23 +255,6 @@ public sealed class VideoRenderer
     {
         var pixels = MemoryMarshal.Cast<byte, uint>(line);
 
-        // PLAN-VICEPARITY-001 V7 FR-VIC-BORDER: live render reads ALL visible
-        // pixels (border AND display area) from PixelSequencer.LineIndices.
-        // DrawBorder8 fills RenderBuffer with COL_D020 for border cycles;
-        // DrawColors8 resolves COL_D020 through Cregs to the live $D020 index
-        // and writes to LineIndices. Border pixels therefore include per-cycle
-        // CSEL edge transitions and mid-line $D020 colour changes automatically,
-        // eliminating the FillBorderSegmented change-log hack (finding 42).
-        if (_isLiveRender)
-        {
-            var lineIndices = _vic.PixelSequencer.LineIndices;
-            int bufOffset = FirstVisibleRasterX * 8; // = 96
-            for (int x = 0; x < ScreenWidth; x++)
-                pixels[x] = Palette[lineIndices[x + bufOffset]];
-            return;
-        }
-
-        // Synthetic path (RenderFullFrame): geometric border + display fill.
         // PLAN-VICRENDER-001: segmented border fill (mid-line $D020 changes).
         FillBorderSegmented(pixels);
 
@@ -314,18 +333,6 @@ public sealed class VideoRenderer
         if (screenX >= screenWidth)
         {
             return new PixelSample(borderPixel, false);
-        }
-
-        // PLAN-VICEPARITY-001 V3 FR-VIC-DRAW-GFX / FR-VIC-XSCROLL: during live clock-driven
-        // rendering (NotifyLineCompleted) use PixelSequencer.LineIndices for cycle-accurate
-        // color and priority. During synthetic renders (RenderFullFrame), fall through to the
-        // geometric path so RenderFullFrame-based tests continue to read VIC state on-demand.
-        if (_isLiveRender)
-        {
-            int idx = x + FirstVisibleRasterX * 8;
-            byte paletteIndex = _vic.PixelSequencer.LineIndices[idx];
-            bool isForeground  = _vic.PixelSequencer.LinePriority[idx] != 0;
-            return new PixelSample(Palette[paletteIndex], isForeground);
         }
 
         if (!hasDisplayCell)
@@ -526,48 +533,7 @@ public sealed class VideoRenderer
         int sourceY = expandedY ? localY / 2 : localY;
         byte pointer = _vic.ReadVideoMemory((ushort)(_vic.ScreenMemoryBase + 0x03F8 + sprite));
         ushort baseAddress = (ushort)(pointer * 64 + sourceY * 3);
-        byte row0 = _vic.ReadVideoMemory(baseAddress);
-        byte row1 = _vic.ReadVideoMemory((ushort)(baseAddress + 1));
-        byte row2 = _vic.ReadVideoMemory((ushort)(baseAddress + 2));
-
-        if (multicolor)
-        {
-            int evenSource = sourceX & ~1;
-            int byteIndex = evenSource / 8;
-            int bitIndex = 7 - (evenSource % 8);
-            byte source = byteIndex switch
-            {
-                0 => row0,
-                1 => row1,
-                _ => row2,
-            };
-            int pair = (source >> (bitIndex - 1)) & 0x03;
-            if (pair == 0)
-            {
-                return false;
-            }
-
-            paletteIndex = pair switch
-            {
-                1 => (byte)(_vic.Peek(0xD025) & 0x0F),
-                2 => _vic.GetSpriteColor(sprite),
-                _ => (byte)(_vic.Peek(0xD026) & 0x0F),
-            };
-            return true;
-        }
-
-        int rowByteIndex = sourceX / 8;
-        int rowBitIndex = 7 - (sourceX % 8);
-        byte rowByte = rowByteIndex switch
-        {
-            0 => row0,
-            1 => row1,
-            _ => row2,
-        };
-        if (((rowByte >> rowBitIndex) & 0x01) == 0)
-        {
-            return false;
-        }
+        { if (TryGetSpritePaletteIndexPhase30(ref @baseAddress, ref @multicolor, ref @paletteIndex, ref @sourceX, ref @sprite, out var returnedValueAtCall30)) return returnedValueAtCall30; }
 
         paletteIndex = _vic.GetSpriteColor(sprite);
         return true;
@@ -705,7 +671,7 @@ public sealed class VideoRenderer
     {
         for (int y = 0; y < PalTotalLines; y++)
         {
-            RenderRasterLine(y);
+            RenderSyntheticRasterLine(y);
         }
     }
 
@@ -722,5 +688,88 @@ public sealed class VideoRenderer
     public void Reset()
     {
         Array.Clear(FrameBuffer);
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered RenderSyntheticRasterLine operations and their original early-return boundary.</summary>
+    private void ApplyRenderSyntheticRasterLinePhase25(ref uint @bgPixel, ref uint @borderPixel, ref int @charRow, ref int @columns, ref global::ViceSharp.Chips.VicIi.Mos6569.VicIIDisplayMode @displayMode, ref bool @hasDisplayCell, ref bool @leftBorderOpen, ref int @leftBorderPixel, ref global::System.Span<byte> @line, ref int @lineNumber, ref bool @rightBorderOpen, ref int @rightBorderPixel, ref int @screenRow, ref int @screenWidth)
+    {
+        var pixels = MemoryMarshal.Cast<byte, uint>(line);
+        for (int x = 0; x < ScreenWidth; x++)
+        {
+            var background = RenderBackgroundPixel(
+                x,
+                lineNumber,
+                leftBorderPixel,
+                rightBorderPixel,
+                leftBorderOpen,
+                rightBorderOpen,
+                screenWidth,
+                hasDisplayCell,
+                screenRow,
+                charRow,
+                columns,
+                bgPixel,
+                borderPixel,
+                displayMode);
+            uint pixel = background.Pixel;
+
+            if (TryGetSpritePixel(x, lineNumber, background.IsForeground, out var spritePixel))
+            {
+                pixel = spritePixel;
+            }
+
+            pixels[x] = pixel;
+        }
+    }
+
+
+    /// <summary>2026-12-12, FR-VIC-010: preserve the ordered GetSpritePaletteIndex operations and their original early-return boundary.</summary>
+    private bool TryGetSpritePaletteIndexPhase30(ref ushort @baseAddress, ref bool @multicolor, ref byte @paletteIndex, ref int @sourceX, ref int @sprite, out bool returnedValue30)
+    {
+        returnedValue30 = default;
+        byte row0 = _vic.ReadVideoMemory(baseAddress);
+        byte row1 = _vic.ReadVideoMemory((ushort)(baseAddress + 1));
+        byte row2 = _vic.ReadVideoMemory((ushort)(baseAddress + 2));
+
+        if (multicolor)
+        {
+            int evenSource = sourceX & ~1;
+            int byteIndex = evenSource / 8;
+            int bitIndex = 7 - (evenSource % 8);
+            byte source = byteIndex switch
+            {
+                0 => row0,
+                1 => row1,
+                _ => row2,
+            };
+            int pair = (source >> (bitIndex - 1)) & 0x03;
+            if (pair == 0)
+            {
+                { returnedValue30 = false; return true; }
+            }
+
+            paletteIndex = pair switch
+            {
+                1 => (byte)(_vic.Peek(0xD025) & 0x0F),
+                2 => _vic.GetSpriteColor(sprite),
+                _ => (byte)(_vic.Peek(0xD026) & 0x0F),
+            };
+            { returnedValue30 = true; return true; }
+        }
+
+        int rowByteIndex = sourceX / 8;
+        int rowBitIndex = 7 - (sourceX % 8);
+        byte rowByte = rowByteIndex switch
+        {
+            0 => row0,
+            1 => row1,
+            _ => row2,
+        };
+        if (((rowByte >> rowBitIndex) & 0x01) == 0)
+        {
+            { returnedValue30 = false; return true; }
+        }
+        return false;
     }
 }

@@ -14,9 +14,10 @@ namespace ViceSharp.RomM;
 /// from that extension data and deserialized reflection-free via <see cref="RomMJsonContext"/>
 /// (TR-ROMM-JSON-001).
 /// </summary>
+/// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Context: TR-ROMM-SEC-001/ac-3. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public sealed class RomMLibraryGateway : IRomMLibraryGateway
 {
-    private static readonly IReadOnlyDictionary<string, int> EmptyCharIndex = new Dictionary<string, int>();
+    private static readonly IReadOnlyDictionary<string, int> EmptyCharIndex = new Dictionary<string, int>(StringComparer.Ordinal);
 
     private static readonly JsonTypeInfo<Dictionary<string, int>> CharIndexTypeInfo =
         (JsonTypeInfo<Dictionary<string, int>>)RomMJsonContext.Default.GetTypeInfo(typeof(Dictionary<string, int>))!;
@@ -146,42 +147,7 @@ public sealed class RomMLibraryGateway : IRomMLibraryGateway
         string temp = Path.Combine(dir, $".{safeFileName}.{Guid.NewGuid():N}.download");
         try
         {
-            await using Stream source = await _client.Roms
-                .DownloadContentAsync(romId, safeFileName, cancellationToken).ConfigureAwait(false);
-            await using var target = new FileStream(
-                temp,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 81920,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-
-            byte[] buffer = new byte[81920];
-            long copied = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                copied += read;
-                if (expectedSizeBytes > 0)
-                {
-                    if (copied > expectedSizeBytes)
-                    {
-                        throw new InvalidDataException($"Downloaded ROM exceeded expected size {expectedSizeBytes}.");
-                    }
-
-                    progress?.Report((double)copied / expectedSizeBytes);
-                }
-            }
-
-            await target.FlushAsync(cancellationToken).ConfigureAwait(false);
-            if (expectedSizeBytes > 0 && copied != expectedSizeBytes)
-            {
-                throw new InvalidDataException($"Downloaded ROM size {copied} did not match expected size {expectedSizeBytes}.");
-            }
-
-            target.Close();
-            File.Move(temp, dest, overwrite: true);
+            await DownloadToFileAsync(romId, safeFileName, expectedSizeBytes, temp, dest, progress, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -194,6 +160,46 @@ public sealed class RomMLibraryGateway : IRomMLibraryGateway
         progress?.Report(1.0);
         return new AcquiredGame(dest, safeFileName, kind);
     }
+
+    /// <summary>Copies and validates the download before publishing the cache file.</summary>
+    private async Task DownloadToFileAsync(int romId, string safeFileName, long expectedSizeBytes, string temp, string dest, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        Stream source = await _client.Roms.DownloadContentAsync(romId, safeFileName, cancellationToken).ConfigureAwait(false);
+        await using (source.ConfigureAwait(false))
+        {
+            var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await using (target.ConfigureAwait(false))
+            {
+                byte[] buffer = new byte[81920];
+                long copied = 0;
+                int read;
+                while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    copied += read;
+                    if (expectedSizeBytes > 0)
+                    {
+                        if (copied > expectedSizeBytes)
+                        {
+                            throw new InvalidDataException($"Downloaded ROM exceeded expected size {expectedSizeBytes}.");
+                        }
+
+                        progress?.Report((double)copied / expectedSizeBytes);
+                    }
+                }
+
+                await target.FlushAsync(cancellationToken).ConfigureAwait(false);
+                if (expectedSizeBytes > 0 && copied != expectedSizeBytes)
+                {
+                    throw new InvalidDataException($"Downloaded ROM size {copied} did not match expected size {expectedSizeBytes}.");
+                }
+
+                target.Close();
+                File.Move(temp, dest, overwrite: true);
+            }
+        }
+    }
+
 
     private static RomTile MapTile(SimpleRomSchema rom)
     {

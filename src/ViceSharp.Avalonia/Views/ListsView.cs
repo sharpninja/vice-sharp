@@ -32,7 +32,11 @@ public sealed class ListsView : UserControl
     private bool _grid;
     private Task _selectionTask = Task.CompletedTask;
 
-    /// <summary>2026-11-26: initialise the rail through its owner under TR-APP-EXCEPTION-001/observe-on-owner.</summary>
+    /// <summary>Constructs the existing desktop view and wires its controls in their established order.</summary>
+    /// <param name="host">The shared RomM host view model.</param>
+    /// <exception cref="ArgumentNullException">The host view model is null.</exception>
+    /// <remarks>2026-12-12, FR-ROMM-AVUI-001 ac-04 (AC-AUI-04): Explicitly preserve UI await capture and ordinal string equality; retain readonly initialization and shared closure cells. TR-APP-EXCEPTION-001/observe-on-owner covers initialization and detached rail tasks.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "FR-ROMM-AVUI-001 ac-04 (AC-AUI-04): Preserve cold UI composition, constructor-only readonly initialization, ordered event registration and shared closure cells.")]
     public ListsView(RomMLibraryViewModel host)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -131,14 +135,14 @@ public sealed class ListsView : UserControl
         _attach = new Button { Content = "Attach", IsEnabled = false };
         _attach.Click += async (_, _) =>
         {
-            await _host.AttachListSelectionAsync(autostart: false);
-            await RefreshRailAsync();
+            await _host.AttachListSelectionAsync(autostart: false).ConfigureAwait(true);
+            await RefreshRailAsync().ConfigureAwait(true);
         };
         _attachPlay = new Button { Content = "Attach + play", IsEnabled = false };
         _attachPlay.Click += async (_, _) =>
         {
-            await _host.AttachListSelectionAsync(autostart: true);
-            await RefreshRailAsync();
+            await _host.AttachListSelectionAsync(autostart: true).ConfigureAwait(true);
+            await RefreshRailAsync().ConfigureAwait(true);
         };
 
         _newName = new TextBox { PlaceholderText = "New list name", MinWidth = 140 };
@@ -147,9 +151,9 @@ public sealed class ListsView : UserControl
         {
             if (_host.Collections is not null && !string.IsNullOrWhiteSpace(_newName.Text))
             {
-                await _host.Collections.CreateAsync(_newName.Text!.Trim());
+                await _host.Collections.CreateAsync(_newName.Text!.Trim()).ConfigureAwait(true);
                 _newName.Text = string.Empty;
-                await RefreshRailAsync();
+                await RefreshRailAsync().ConfigureAwait(true);
             }
         };
         var refresh = new Button { Content = "Refresh" };
@@ -157,10 +161,10 @@ public sealed class ListsView : UserControl
         {
             if (_host.Collections is not null)
             {
-                await _host.Collections.RefreshAsync();
+                await _host.Collections.RefreshAsync().ConfigureAwait(true);
             }
 
-            await RefreshRailAsync();
+            await RefreshRailAsync().ConfigureAwait(true);
         };
         var delete = new Button { Content = "Delete" };
         delete.Click += async (_, _) =>
@@ -168,8 +172,8 @@ public sealed class ListsView : UserControl
             if (_collectionsList.SelectedItem is LibraryCollection { ReadOnly: false, Id: not -1 } selected
                 && _host.Collections?.SelectedCollection?.Id == selected.Id)
             {
-                await _host.Collections.DeleteAsync(selected.Id);
-                await RefreshRailAsync();
+                await _host.Collections.DeleteAsync(selected.Id).ConfigureAwait(true);
+                await RefreshRailAsync().ConfigureAwait(true);
             }
         };
 
@@ -232,8 +236,8 @@ public sealed class ListsView : UserControl
 
     private async Task InitAsync()
     {
-        await _host.TryAutoConnectAsync();
-        await RefreshRailAsync();
+        await _host.TryAutoConnectAsync().ConfigureAwait(true);
+        await RefreshRailAsync().ConfigureAwait(true);
     }
 
     private bool _refreshingRail;
@@ -244,13 +248,13 @@ public sealed class ListsView : UserControl
     /// </summary>
     public async Task SelectCollectionAsync(int collectionId)
     {
-        await RefreshRailAsync();
+        await RefreshRailAsync().ConfigureAwait(true);
         var target = _collectionsList.Items.OfType<LibraryCollection>().FirstOrDefault(c => c.Id == collectionId);
         if (ReferenceEquals(_collectionsList.SelectedItem, target))
             _selectionTask = LoadSelectedCollectionAsync();
         else
             _collectionsList.SelectedItem = target;
-        await _selectionTask;
+        await _selectionTask.ConfigureAwait(true);
     }
 
     private async Task LoadSelectedCollectionAsync()
@@ -260,7 +264,7 @@ public sealed class ListsView : UserControl
             collections.SelectedCollection = selected is { Id: not -1 } ? selected : null;
         try
         {
-            await _host.LoadListMembersAsync(selected);
+            await _host.LoadListMembersAsync(selected).ConfigureAwait(true);
             BindMembers();
         }
         catch (Exception ex) { _status.Text = $"List operation failed: {ex.Message}"; }
@@ -279,7 +283,7 @@ public sealed class ListsView : UserControl
         try
         {
             int? selectedId = (_collectionsList.SelectedItem as LibraryCollection)?.Id;
-            _collectionsList.ItemsSource = await _host.GetListsRailAsync();
+            _collectionsList.ItemsSource = await _host.GetListsRailAsync().ConfigureAwait(true);
             if (selectedId is not null)
                 _collectionsList.SelectedItem = _collectionsList.Items.OfType<LibraryCollection>().FirstOrDefault(c => c.Id == selectedId);
             BindMembers();
@@ -334,15 +338,15 @@ public sealed class ListsView : UserControl
                 _ = RunOwnedRailTaskAsync("lists-refresh", RefreshRailAsync, message => _status.Text = message,
                     AppExceptionBoundary.Process);
             }
-            else if (e.PropertyName == nameof(RomMLibraryViewModel.ListMemberTiles))
+            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.ListMemberTiles), global::System.StringComparison.Ordinal))
             {
                 BindMembers();
             }
-            else if (e.PropertyName == nameof(RomMLibraryViewModel.Status))
+            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.Status), global::System.StringComparison.Ordinal))
             {
                 _status.Text = _host.Status;
             }
-            else if (e.PropertyName == nameof(RomMLibraryViewModel.SelectedListTile))
+            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.SelectedListTile), global::System.StringComparison.Ordinal))
             {
                 UpdateSelectionChrome();
             }

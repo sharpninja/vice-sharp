@@ -1,5 +1,6 @@
 namespace ViceSharp.Core.Capture;
 
+/// <remarks>Analyzer repair context (2026-12-12): FR-MED-005 ac-03. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static class BmpFrameArtifactWriter
 {
     public static async Task WriteBgraAsync(
@@ -17,7 +18,9 @@ public static class BmpFrameArtifactWriter
         if (bgraFrame.Length != expectedLength)
             throw new ArgumentException("BGRA frame length does not match width and height.", nameof(bgraFrame));
 
-        await using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // 2026-12-12: Preserve the original captured disposal context explicitly.
+        await using var streamLifetime = stream.ConfigureAwait(continueOnCapturedContext: true);
         using var writer = new BinaryWriter(stream);
         WriteHeader(writer, width, height);
 

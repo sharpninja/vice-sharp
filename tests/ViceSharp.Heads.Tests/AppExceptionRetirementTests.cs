@@ -69,97 +69,37 @@ public sealed class AppExceptionRetirementTests
         var machine = builder.Build(architecture);
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void PauseOperation()
-        {
-            entered.TrySetResult();
-            if (!release.Wait(timeout, cancellation))
-                throw new TimeoutException("The device operation was never released.");
-        }
+        void PauseOperation() => PauseUntilReleased(entered, release, timeout, cancellation);
 
-        PausedDevice? device = null;
-        C64MemoryMap? keyboard = null;
         var keyEvents = 0;
-        if (useC64Keyboard)
-        {
-            var bus = machine.Bus;
-            var irq = new InterruptLine(InterruptType.Irq);
-            keyboard = new C64MemoryMap(new Mos6569(bus, irq), new Sid6581(bus), new Mos6526(bus, irq),
-                cia2: null, new Mos906114(bus), keyboardMap: new PausedKeyboardMap(PauseOperation),
-                cia2Connected: false);
-            Assert.IsType<DeviceRegistry>(machine.Devices).Add(keyboard);
-            keyboard.AttachKeyRecorder((_, _) => keyEvents++);
-            Assert.False(keyboard.IsStopPressed);
-        }
-        else
-        {
-            device = new PausedDevice(PauseOperation);
+        var keyboard = useC64Keyboard ? AttachPausedKeyboard(machine, PauseOperation, () => keyEvents++) : null;
+        var device = useC64Keyboard ? null : new PausedDevice(PauseOperation);
+        if (device is not null)
             Assert.IsType<DeviceRegistry>(machine.Devices).Add(device, DeviceRole.VideoChip);
-        }
 
-        var broken = new EmulatorRuntimeSession("damaged", architecture, machine)
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
-        var sibling = new EmulatorRuntimeSession("healthy", architecture, builder.Build(architecture))
-        {
-            RunState = EmulatorRunState.Running,
-            LimiterEnabled = false,
-        };
+        var broken = CreateRunningSession("damaged", machine);
+        var sibling = CreateRunningSession("healthy", builder.Build(architecture));
         if (!exerciseInput && device is not null)
-        {
-            broken.CommitFrame(device, cycle: 13);
-            device.BlockLiveVideoAccess = true;
-        }
+            CommitTestFrame(broken, device);
+
         var registry = new EmulatorRuntimeRegistry();
         registry.Add(broken);
         registry.Add(sibling);
         using var gate = EmulationGateStrategies.CreateGate(strategy);
         var siblingStart = sibling.Machine.Clock.TotalCycles;
-        var frameSource = new LocalVideoFrameSource(registry);
         if (!exerciseInput)
-        {
-            var committed = await frameSource.GetFrameAsync(broken.SessionId, cancellation).ConfigureAwait(true);
-            Assert.Equal(RpcStatusCode.Ok, committed.Status.Code);
-            Assert.Equal(13, committed.Frame?.Cycle);
-        }
+            await AssertCommittedFrame(registry, broken, cancellation).ConfigureAwait(true);
 
-        var request = Task.Run(async () =>
-        {
-            if (exerciseInput)
-            {
-                var input = await new InputServiceHost(registry)
-                    .SetKeyStateAsync(new SetKeyStateRequest(broken.SessionId, "A", true), cancellation).ConfigureAwait(true);
-                return (Input: input.Status.Code, Video: RpcStatusCode.NotFound, HasFrame: false);
-            }
-
-            var pausedSource = new LocalVideoFrameSource(registry, length =>
-            {
-                PauseOperation();
-                return new byte[length];
-            });
-            var video = await pausedSource.GetFrameAsync(broken.SessionId, cancellation).ConfigureAwait(true);
-            return (Input: RpcStatusCode.NotFound, Video: video.Status.Code, HasFrame: video.Frame is not null);
-        }, cancellation);
+        var request = Task.Run(() => RequestInputOrVideo(registry, broken, exerciseInput, PauseOperation, cancellation),
+            cancellation);
 
         bool siblingAdvanced;
         bool visibleAfterFault;
         try
         {
             await entered.Task.WaitAsync(timeout, cancellation).ConfigureAwait(true);
-            await Task.Run(() => gate.Tick(registry, (session, cycles) =>
-            {
-                if (ReferenceEquals(session, broken))
-                {
-                    // The worker can still read the actual matrix while the host
-                    // keyboard resolver is paused inside the device call.
-                    keyboard?.CaptureKeyboardRows(out _);
-                    throw new InvalidOperationException("controlled session fault");
-                }
-
-                session.Machine.Clock.Step(cycles);
-                return cycles;
-            }), cancellation).WaitAsync(timeout, cancellation).ConfigureAwait(true);
+            await Task.Run(() => TickWithSessionFault(gate, registry, broken, keyboard), cancellation)
+                .WaitAsync(timeout, cancellation).ConfigureAwait(true);
             siblingAdvanced = sibling.Machine.Clock.TotalCycles > siblingStart;
             visibleAfterFault = registry.TryGet(broken.SessionId, out _);
         }
@@ -175,10 +115,92 @@ public sealed class AppExceptionRetirementTests
         Assert.Equal(0, keyEvents);
 
         if (!exerciseInput)
+            AssertNoRetainedFrame(broken);
+    }
+
+    private static void PauseUntilReleased(
+        TaskCompletionSource entered, ManualResetEventSlim release, TimeSpan timeout, CancellationToken cancellation)
+    {
+        entered.TrySetResult();
+        if (!release.Wait(timeout, cancellation))
+            throw new TimeoutException("The device operation was never released.");
+    }
+
+    private static C64MemoryMap AttachPausedKeyboard(IMachine machine, Action pause, Action recordKey)
+    {
+        var bus = machine.Bus;
+        var irq = new InterruptLine(InterruptType.Irq);
+        var keyboard = new C64MemoryMap(new Mos6569(bus, irq), new Sid6581(bus), new Mos6526(bus, irq),
+            cia2: null, new Mos906114(bus), keyboardMap: new PausedKeyboardMap(pause),
+            cia2Connected: false);
+        Assert.IsType<DeviceRegistry>(machine.Devices).Add(keyboard);
+        keyboard.AttachKeyRecorder((_, _) => recordKey());
+        Assert.False(keyboard.IsStopPressed);
+        return keyboard;
+    }
+
+    private static EmulatorRuntimeSession CreateRunningSession(string id, IMachine machine)
+        => new(id, MinimalHostArchitectureDescriptor.Instance, machine)
         {
-            Assert.False(broken.TryCopyLatestFrameInto(new byte[4], out var width, out var height, out var cycle));
-            Assert.Equal((0, 0, 0L), (width, height, cycle));
+            RunState = EmulatorRunState.Running,
+            LimiterEnabled = false,
+        };
+
+    private static void CommitTestFrame(EmulatorRuntimeSession session, PausedDevice device)
+    {
+        session.CommitFrame(device, cycle: 13);
+        device.BlockLiveVideoAccess = true;
+    }
+
+    private static async Task AssertCommittedFrame(
+        EmulatorRuntimeRegistry registry, EmulatorRuntimeSession session, CancellationToken cancellation)
+    {
+        var committed = await new LocalVideoFrameSource(registry).GetFrameAsync(session.SessionId, cancellation)
+            .ConfigureAwait(true);
+        Assert.Equal(RpcStatusCode.Ok, committed.Status.Code);
+        Assert.Equal(13, committed.Frame?.Cycle);
+    }
+
+    private static async Task<(RpcStatusCode Input, RpcStatusCode Video, bool HasFrame)> RequestInputOrVideo(
+        EmulatorRuntimeRegistry registry, EmulatorRuntimeSession session, bool exerciseInput, Action pause,
+        CancellationToken cancellation)
+    {
+        if (exerciseInput)
+        {
+            var input = await new InputServiceHost(registry)
+                .SetKeyStateAsync(new SetKeyStateRequest(session.SessionId, "A", true), cancellation).ConfigureAwait(true);
+            return (input.Status.Code, RpcStatusCode.NotFound, false);
         }
+
+        var pausedSource = new LocalVideoFrameSource(registry, length =>
+        {
+            pause();
+            return new byte[length];
+        });
+        var video = await pausedSource.GetFrameAsync(session.SessionId, cancellation).ConfigureAwait(true);
+        return (RpcStatusCode.NotFound, video.Status.Code, video.Frame is not null);
+    }
+
+    private static bool TickWithSessionFault(
+        IEmulationGate gate, EmulatorRuntimeRegistry registry, EmulatorRuntimeSession broken, C64MemoryMap? keyboard)
+        => gate.Tick(registry, (session, cycles) =>
+        {
+            if (ReferenceEquals(session, broken))
+            {
+                // The worker can still read the actual matrix while the host
+                // keyboard resolver is paused inside the device call.
+                keyboard?.CaptureKeyboardRows(out _);
+                throw new InvalidOperationException("controlled session fault");
+            }
+
+            session.Machine.Clock.Step(cycles);
+            return cycles;
+        });
+
+    private static void AssertNoRetainedFrame(EmulatorRuntimeSession session)
+    {
+        Assert.False(session.TryCopyLatestFrameInto(new byte[4], out var width, out var height, out var cycle));
+        Assert.Equal((0, 0, 0L), (width, height, cycle));
     }
 
     private static void AssertRetirement(RetirementObservation observation)

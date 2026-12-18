@@ -19,6 +19,8 @@ namespace ViceSharp.Chips.Cia;
 /// <param name="Crb">Control register B with the live run bit.</param>
 /// <param name="InterruptFlags">Latched ICR interrupt flags (bit 7 excluded).</param>
 /// <param name="IrqMask">ICR interrupt-enable mask (bit 7 excluded).</param>
+/// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001/ac-04: explicitly retain the measured Sequential layout and all existing timer, control, interrupt, and port constructor parameters.</remarks>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 internal readonly record struct CiaSnapshotState(
     byte PortA,
     byte PortB,

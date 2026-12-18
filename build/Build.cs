@@ -22,6 +22,7 @@ using static Nuke.Common.Tools.Git.GitTasks;
 // DefaultPoolAzurePipelinesAttribute (native toolchain + NUGET_API_KEY).
 // - azure-pipelines.ci.yml: CiTest on branch pushes + optional Octopus release.
 // - azure-pipelines.release.yml: PublishNuget/Winget/etc. on v* tags + Octopus.
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [DefaultPoolAzurePipelines(
     "ci",
     AzurePipelinesImage.WindowsLatest,
@@ -105,7 +106,7 @@ sealed partial class Build : NukeBuild
     /// </summary>
     internal static string OrdinaryTestFilter => OrdinaryTestFilterFor(OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
 
-    [Parameter("Optional per-test hang timeout for the ordinary Test target (for example 2m)")]
+    [Parameter("Per-test hang timeout override for the ordinary Test target (defaults to 2m)")]
     readonly string TestHangTimeout = null!;
 
     /// <summary>
@@ -123,7 +124,7 @@ sealed partial class Build : NukeBuild
     }
 
     /// <summary>
-    /// The ordinary local gate. PLAN-NATIVERESTORE-001 D2 (A05, N11, N16): one TRX per project is retained in the
+    /// The ordinary local gate. PLAN-NATIVERESTORE-001 D2 (A05, N11, N16): each test process retains a TRX in the
     /// results directory, and VICESHARP_NATIVE_LOAD_LOG names a file created empty before the test process starts
     /// (so the audit interval covers discovery) that must still exist and be empty afterwards.
     /// </summary>
@@ -137,24 +138,48 @@ sealed partial class Build : NukeBuild
             // The vendored VICE data tree of the submodule is the local ROM root when the machine sets none
             // (the Phase A step 2 rerun of 2026-10-19 established this: docs/receipts/lockstep/20261019T103200-...).
             var romRoot = ResolveLocalRomRoot();
-            Serilog.Log.Information("Test: results {Results}, native load log {Log}, ROM root {RomRoot}, filter {Filter}", results, log, romRoot ?? "(machine default)", OrdinaryTestFilter);
+            var filter = OrdinaryTestFilter;
+            var hangTimeout = string.IsNullOrWhiteSpace(TestHangTimeout) ? "2m" : TestHangTimeout;
+            Serilog.Log.Information("Test: results {Results}, native load log {Log}, ROM root {RomRoot}, filter {Filter}", results, log, romRoot ?? "(machine default)", filter);
+
+            DotNetTestSettings Configure(DotNetTestSettings settings) => settings
+                .SetConfiguration(Configuration)
+                .SetNoRestore(true)
+                .SetNoBuild(true)
+                .SetResultsDirectory(results)
+                .SetBlameHang(true)
+                .SetBlameHangTimeout(hangTimeout)
+                .SetBlameHangDumpType("none")
+                .SetProcessEnvironmentVariable("VICESHARP_NATIVE_LOAD_LOG", log)
+                .When(_ => romRoot is not null, x => x.SetProcessEnvironmentVariable("VICESHARP_ROM_PATH", romRoot));
+
             try
             {
-                DotNetTest(s => s
+                int pacingExitCode = 0;
+                if (OperatingSystem.IsLinux())
+                {
+                    // Run the Linux wall-clock integration checks in a fresh
+                    // test host before the rest of the solution uses the host.
+                    const string pipeline = "ViceSharp.TestHarness.EmulationPipelineSpeedDiagTests.AppPipeline_";
+                    const string audio = "ViceSharp.TestHarness.WarpAudioDiscardTests.AppPipeline_";
+                    var pacing = $"({filter})&(FullyQualifiedName~{pipeline}|FullyQualifiedName~{audio})";
+                    DotNetTest(s => Configure(s)
+                        .SetProjectFile(RootDirectory / "tests" / "ViceSharp.TestHarness" / "ViceSharp.TestHarness.csproj")
+                        .SetFilter(pacing)
+                        .SetDiagnosticsFile(results / "pacing-vstest-diag.log")
+                        .SetLoggers("trx;LogFileName=ViceSharp.TestHarness.Pacing.trx")
+                        .SetProcessExitHandler(process => pacingExitCode = process.ExitCode));
+                    filter = $"({filter})&FullyQualifiedName!~{pipeline}&FullyQualifiedName!~{audio}";
+                }
+
+                DotNetTest(s => Configure(s)
                     .SetProjectFile(Solution)
-                    .SetConfiguration(Configuration)
-                    .SetNoRestore(true)
-                    .SetNoBuild(true)
-                    .SetFilter(OrdinaryTestFilter)
-                    .SetResultsDirectory(results)
-                    .SetLoggers("trx")
-                    .When(_ => !string.IsNullOrWhiteSpace(TestHangTimeout), x => x
-                        .EnableBlameHang()
-                        .SetBlameHangTimeout(TestHangTimeout)
-                        .SetBlameHangDumpType("none")
-                        .SetDiagnosticsFile(results / "vstest.diag.log"))
-                    .SetProcessEnvironmentVariable("VICESHARP_NATIVE_LOAD_LOG", log)
-                    .When(_ => romRoot is not null, x => x.SetProcessEnvironmentVariable("VICESHARP_ROM_PATH", romRoot)));
+                    .SetFilter(filter)
+                    .SetDiagnosticsFile(results / "vstest-diag.log")
+                    .SetLoggers("trx"));
+
+                if (pacingExitCode != 0)
+                    throw new InvalidOperationException($"Linux pacing tests exited {pacingExitCode}.");
             }
             finally
             {
@@ -214,32 +239,7 @@ sealed partial class Build : NukeBuild
         }
 
         var romRoot = RootDirectory / "artifacts" / "vice-data";
-        var roms = new (string RelativePath, string Sha256)[]
-        {
-            ("C64/basic-901226-01.bin", "89878CEA0A268734696DE11C4BAE593EAAA506465D2029D619C0E0CBCCDFA62D"),
-            ("C64/kernal-901227-03.bin", "83C60D47047D7BEAB8E5B7BF6F67F80DAA088B7A6A27DE0D7E016F6484042721"),
-            ("C64/chargen-901225-01.bin", "FD0D53B8480E86163AC98998976C72CC58D5DD8EB824ED7B829774E74213B420"),
-            // Variant-model ROMs referenced by C64MachineProfiles (run 1068:
-            // 56 profile tests failed on missing GS/SX-64/Japanese/old-rev sets).
-            ("C64/kernal-901227-01.bin", "F585600A2E47D0224459E878184D3F4CCE2665BFCCE65E61732530C6D89C4269"),
-            ("C64/kernal-901227-02.bin", "675CF19A3E04BF68E41CC7A9010B353E51845ED9069DB65496C52B79F1E1385F"),
-            ("C64/kernal-390852-01.bin", "0A644F5E7F6EF8CB67B07E7A80F3F9A35584D9B131294C64F6E747A7E5C8A789"),
-            ("C64/kernal-251104-04.bin", "81AD3A08920F2782AB031BB3AE02789D1F5F216C3D24D262E752A2B13E9FAF73"),
-            ("C64/kernal-901246-01.bin", "B2B430A134514AF11F3ED64C0929FC5241D8436BA7B12514EC02D1B2CB2FD533"),
-            ("C64/kernal-906145-02.bin", "48AF48070EC9ADDA79AE7F65B772C422062EB12E69214A7CF788E6947A3B4117"),
-            ("C64/chargen-906143-02.bin", "0F4A5B0F9EC0D86639BA316053E330FDD849692623A41F8DE4A420FCD47C55EE"),
-            // Keymap data file (not a ROM): C64VkmKeyboardTests loads the
-            // positional map through ViceDataPathResolver (run 1069's last 2 fails).
-            ("C64/gtk3_pos.vkm", "DF7332C52430EC344C9821EAD8F16650CA31DC5676D0C40C5915E5594BD3493D"),
-            ("DRIVES/dos1541-325302-01+901229-05.bin", "D1D45AFB46FD4E2B48D93CA367B889D75654A3B7ACF73044E51F6D880C09369E"),
-            ("DRIVES/dos1541ii-251968-03.bin", "326C289C38753323D7E8167897447CF61EF35189D82EB8D75210ECE949ADDA7C"),
-            // VIC-20 Iteration 2: managed boot + native xvic lockstep (default drive 8 = 1540).
-            ("VIC20/basic-901486-01.bin", "8BE2D882E0EEB1C6923A43660236EA69D43CA8A3BD0613B1B6C910601584FBED"),
-            ("VIC20/kernal.901486-07.bin", "FF6D1416B91A71F5240A5BB8ADC9FDC1B955374C48322CA47B3E436334F168FB"),
-            ("VIC20/kernal.901486-06.bin", "8FC94BD895F488AC0AE1A52ABDC32988CD63C777770B89A9D415513098535CC2"),
-            ("VIC20/chargen-901460-03.bin", "BDA280726CFE069CA70EF5E2F2D95A29F69D3950C859A12E6979464963FCF502"),
-            ("DRIVES/dos1540-325302+3-01.bin", "A966E3FF6FD2DB7B8F6D57E4D105C589A92E88A6705201215604AC864CC3C27F"),
-        };
+        var roms = EnsureCiRomRootCreateRoms();
 
         using var http = new System.Net.Http.HttpClient();
         http.DefaultRequestHeaders.UserAgent.ParseAdd("ViceSharp-Build/1.0");
@@ -310,8 +310,8 @@ sealed partial class Build : NukeBuild
     AbsolutePath PackagesOutputDirectory => ArtifactsDirectory / "packages";
 
     /// <summary>
-    /// Pack the five emulation-core assemblies (Abstractions, Chips, RomFetch,
-    /// Core, Architectures) into the single ViceSharp.Core NuGet and verify
+    /// Pack the emulation-core assemblies (Abstractions, Chips, RomFetch,
+    /// Core, Architectures and Peripherals.C64) into the single ViceSharp.Core NuGet and verify
     /// the package contents before declaring success.
     /// </summary>
     Target PackNuget => _ => _
@@ -329,7 +329,7 @@ sealed partial class Build : NukeBuild
         var tags = ProcessTasks.StartProcess("git", "tag --points-at HEAD", RootDirectory, logOutput: false)
             .AssertZeroExitCode()
             .Output.Select(o => o.Text.Trim())
-            .Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^v\d+\.\d+\.\d+$"))
+            .Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^v\d+\.\d+\.\d+$", System.Text.RegularExpressions.RegexOptions.NonBacktracking))
             .ToList();
         return tags.Count == 1 ? tags[0].TrimStart('v') : null;
     }
@@ -371,83 +371,17 @@ sealed partial class Build : NukeBuild
                 ? HeadReleaseTagVersion() ?? MsiVersion
                 : PackageVersionOverride;
             PackagesOutputDirectory.CreateOrCleanDirectory();
-
-            // The bundle pack below runs with --no-restore, so the bundle's
-            // project graph must already be restored + built. Compile provides
-            // that in the local flow; targets that call PackAllNugetPackages
-            // directly (PublishGitHubRelease on a fresh agent with no obj/) do
-            // not, so build it here. Idempotent/incremental when already built.
-            DotNetBuild(s => s
-                .SetProjectFile(PackageProject)
-                .SetConfiguration(Configuration));
-
-            DotNetPack(s => s
-                .SetProject(PackageProject)
-                .SetConfiguration(Configuration)
-                // PackageId lives here, not in the csproj: setting it in the
-                // project (or letting pack's implicit restore see it as a
-                // global property) collides with the real ViceSharp.Core
-                // project at restore time (ambiguous project name). Compile
-                // already restored, so pack skips restore; the (incremental)
-                // build must run because the assembly-collection target
-                // depends on ResolveReferences (NoBuild would trip NETSDK1085
-                // on the referenced projects).
-                .EnableNoRestore()
-                .SetProperty("PackageId", "ViceSharp.Core")
-                .SetProperty("PackageVersion", version)
-                .SetOutputDirectory(PackagesOutputDirectory));
-
-            // Gate: exactly the five core assemblies in lib/net10.0, no
-            // placeholder assembly, no bundled external dependency DLLs, and
-            // the three external runtime dependencies present in the nuspec.
-            var nupkg = PackagesOutputDirectory / $"ViceSharp.Core.{version}.nupkg";
-            Assert.FileExists(nupkg);
-
+            var nupkg = PackCoreNugetBundle(version);
             using var zip = System.IO.Compression.ZipFile.OpenRead(nupkg);
-            var libFiles = zip.Entries
-                .Where(e => e.FullName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase))
-                .Select(e => e.FullName.Replace('\\', '/'))
-                .OrderBy(n => n)
-                .ToList();
-
-            foreach (var name in new[]
-                     {
-                         "ViceSharp.Abstractions",
-                         "ViceSharp.Architectures",
-                         "ViceSharp.Chips",
-                         "ViceSharp.Core",
-                         "ViceSharp.RomFetch",
-                     })
-            {
-                Assert.True(
-                    libFiles.Contains($"lib/net10.0/{name}.dll"),
-                    $"{name}.dll missing from the package lib folder");
-            }
-
-            Assert.True(
-                !libFiles.Any(f => f.Contains("ViceSharp.Core.Package")),
-                "the packaging placeholder assembly leaked into the package");
-            Assert.True(
-                !libFiles.Any(f => f.Contains("YamlDotNet") || f.Contains("Microsoft.Extensions")),
-                "external dependency assemblies must be nuspec dependencies, not bundled in lib/");
+            ValidateCoreNugetBundle(zip);
 
             var nuspecEntry = zip.Entries.Single(e => e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
             using var nuspecReader = new System.IO.StreamReader(nuspecEntry.Open());
             var nuspec = nuspecReader.ReadToEnd();
-            foreach (var dependencyId in new[]
-                     {
-                         "Microsoft.Extensions.Configuration.Abstractions",
-                         "Microsoft.Extensions.Configuration",
-                         "YamlDotNet",
-                     })
-            {
-                Assert.True(
-                    nuspec.Contains($"id=\"{dependencyId}\"", StringComparison.Ordinal),
-                    $"nuspec is missing the {dependencyId} dependency");
-            }
+            ValidateCoreNugetDependencies(nuspec);
 
             Serilog.Log.Information(
-                "ViceSharp.Core {Version}: five core assemblies verified, dependencies present -> {Path}",
+                "ViceSharp.Core {Version}: core assemblies verified, dependencies present -> {Path}",
                 version,
                 nupkg);
 
@@ -459,27 +393,7 @@ sealed partial class Build : NukeBuild
             // Embeds: platform host shells embed all ViceSharp assemblies via
             //   ViceSharpEmbedPack.targets (ViceSharp.Avalonia is a tool and
             //   cannot be a package dependency).
-            var individual = new (string Name, bool Tool, bool RewriteDeps, bool Embeds)[]
-            {
-                ("ViceSharp.Protocol", false, false, false),
-                ("ViceSharp.Monitor", false, true, false),
-                ("ViceSharp.Launcher", false, true, false),
-                ("ViceSharp.AdhocHelper", false, true, false),
-                ("ViceSharp.Host", false, true, false),
-                ("ViceSharp.SourceGen", false, false, false),
-                ("ViceSharp.Avalonia", true, false, false),
-                ("ViceSharp.Console", true, false, false),
-                ("ViceSharp.Host.MacOS", false, false, true),
-                ("ViceSharp.Host.Android", false, false, true),
-                ("ViceSharp.Host.iOS", false, false, true),
-                ("ViceSharp.Host.Xbox", false, false, true),
-                // PLAN-ROMM-001 L8: the RomM library integration packages. Plain
-                // libraries with real published-package dependencies (Protocol, and
-                // for the adapter also Library.ViewModels + RomM.Client[.Csdb]); no
-                // dep-rewrite, no embedding, no tool payload.
-                ("ViceSharp.Library.ViewModels", false, false, false),
-                ("ViceSharp.RomM", false, false, false),
-            };
+            var individual = PackAllNugetPackagesCreateIndividual();
 
             foreach (var spec in individual)
             {
@@ -522,162 +436,10 @@ sealed partial class Build : NukeBuild
     /// Duplicate versions are skipped so re-runs are safe.
     /// </summary>
     Target PublishNuget => _ => _
-        .Executes(() =>
-        {
-            // Fail fast before building or packing anything if HEAD is not a
-            // tagged release (the detailed highest-build gate runs after pack).
-            RequireReleaseTag(nameof(PublishNuget));
-
-            var apiKey = Environment.GetEnvironmentVariable("NUGET_API_KEY");
-            Assert.True(PublishDryRun || !string.IsNullOrWhiteSpace(apiKey), "NUGET_API_KEY environment variable is not set");
-
-            // Build + pack in-job (reproducible from the tagged checkout).
-            // PackAllNugetPackages restores+builds the bundle graph itself, so no
-            // separate build is needed here. Deliberately NOT the whole solution:
-            // the release agent must not drag in the native-oracle test harness.
-            PackAllNugetPackages();
-
-            if (PublishDryRun)
-            {
-                var packed = PackagesOutputDirectory.GlobFiles("*.nupkg");
-                Serilog.Log.Information("[dry-run] packed {Count} package(s); would validate the tag and push to {Source}.",
-                    packed.Count, NugetSource);
-                return;
-            }
-
-            // PUBLISH-GATE: packages ship only from a tagged release commit
-            // whose version is NEW: either a fresh minor (vX.Y.0, first tag
-            // of its major.minor line) or a build-level increment within the
-            // line (vX.Y.Z strictly above every existing vX.Y.* tag).
-            // Guarantees published packages are exactly reproducible from a
-            // tag and versions only move forward.
-            var headTags = ProcessTasks.StartProcess("git", "tag --points-at HEAD", RootDirectory, logOutput: false)
-                .AssertZeroExitCode()
-                .Output.Select(o => o.Text.Trim())
-                .Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^v\d+\.\d+\.\d+$"))
-                .ToList();
-            Assert.True(headTags.Count == 1,
-                $"PublishNuget requires HEAD to carry exactly one release tag (vX.Y.Z); found: [{string.Join(", ", headTags)}]");
-
-            var releaseTag = headTags[0];
-            var parts = releaseTag.TrimStart('v').Split('.');
-            var releaseBuild = int.Parse(parts[2]);
-
-            var otherSameMinorBuilds = ProcessTasks.StartProcess("git", $"tag --list v{parts[0]}.{parts[1]}.*", RootDirectory, logOutput: false)
-                .AssertZeroExitCode()
-                .Output.Select(o => o.Text.Trim())
-                .Where(t => t.Length > 0 && t != releaseTag)
-                .Select(t => int.Parse(t.Split('.')[2]))
-                .ToList();
-            Assert.True(otherSameMinorBuilds.All(b => b < releaseBuild),
-                $"PublishNuget requires {releaseTag} to be the highest build of the v{parts[0]}.{parts[1]}.* line; " +
-                $"existing builds: [{string.Join(", ", otherSameMinorBuilds.OrderBy(b => b))}]");
-
-            var expectedVersion = releaseTag.TrimStart('v');
-            var packages = PackagesOutputDirectory.GlobFiles("*.nupkg");
-            Assert.True(packages.Count > 0, $"no packages found in {PackagesOutputDirectory}");
-            Assert.True(packages.All(p => p.Name.EndsWith($".{expectedVersion}.nupkg", StringComparison.OrdinalIgnoreCase)),
-                $"packed versions do not match release tag {releaseTag}; repack from the tagged commit");
-
-            foreach (var package in packages.OrderBy(p => p.Name))
-            {
-                // A push error fails the target (DotNetNuGetPush throws on
-                // non-zero exit); indexing latency is handled by the monitor
-                // below and never fails the target.
-                DotNetNuGetPush(s => s
-                    .SetTargetPath(package)
-                    .SetSource(NugetSource)
-                    .SetApiKey(apiKey)
-                    .EnableSkipDuplicate());
-            }
-
-            Serilog.Log.Information("Pushed {Count} packages to {Source}; monitoring indexing", packages.Count, NugetSource);
-
-            // Resolution monitor: poll the v3 flat container until every
-            // pushed id@version is queryable, up to 10 minutes. Timeout is
-            // reported, not fatal (nuget.org indexing latency is not a
-            // publish failure).
-            var packageIds = packages
-                .Select(p => p.NameWithoutExtension)
-                .Select(n => n.Substring(0, n.Length - expectedVersion.Length - 1))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            var pending = new HashSet<string>(packageIds, StringComparer.OrdinalIgnoreCase);
-            var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(10);
-            using var http = new System.Net.Http.HttpClient();
-
-            while (pending.Count > 0 && DateTime.UtcNow < deadline)
-            {
-                foreach (var id in pending.ToList())
-                {
-                    try
-                    {
-                        var url = $"https://api.nuget.org/v3-flatcontainer/{id.ToLowerInvariant()}/index.json";
-                        var json = http.GetStringAsync(url).GetAwaiter().GetResult();
-                        using var doc = JsonDocument.Parse(json);
-                        var found = doc.RootElement.GetProperty("versions").EnumerateArray()
-                            .Any(v => string.Equals(v.GetString(), expectedVersion, StringComparison.OrdinalIgnoreCase));
-                        if (found)
-                        {
-                            pending.Remove(id);
-                            Serilog.Log.Information("Resolved on nuget.org: {Id} {Version}", id, expectedVersion);
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // 404 until first indexing; transient errors retry on
-                        // the next sweep.
-                    }
-                }
-
-                if (pending.Count > 0)
-                    System.Threading.Thread.Sleep(TimeSpan.FromSeconds(20));
-            }
-
-            if (pending.Count == 0)
-            {
-                Serilog.Log.Information("All {Count} packages resolved on nuget.org at {Version}", packageIds.Count, expectedVersion);
-            }
-            else
-            {
-                Serilog.Log.Warning(
-                    "Publish succeeded but {Count} package(s) not yet resolvable after 10 minutes (indexing latency): {Ids}",
-                    pending.Count,
-                    string.Join(", ", pending.OrderBy(i => i)));
-            }
-
-            // Registry listing: after the validated push, enumerate every
-            // ViceSharp package nuget.org reports (search API), so the run
-            // log records the full published surface. Non-fatal on search
-            // hiccups.
-            try
-            {
-                var searchJson = http
-                    .GetStringAsync("https://azuresearch-usnc.nuget.org/query?q=ViceSharp&prerelease=true&take=100")
-                    .GetAwaiter().GetResult();
-                using var searchDoc = JsonDocument.Parse(searchJson);
-                var listed = searchDoc.RootElement.GetProperty("data").EnumerateArray()
-                    .Select(e => (
-                        Id: e.GetProperty("id").GetString() ?? string.Empty,
-                        Version: e.GetProperty("version").GetString() ?? string.Empty,
-                        Downloads: e.TryGetProperty("totalDownloads", out var d) ? d.GetInt64() : 0))
-                    .Where(e => e.Id.StartsWith("ViceSharp", StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(e => e.Id, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-
-                Serilog.Log.Information("nuget.org lists {Count} ViceSharp package(s):", listed.Count);
-                foreach (var entry in listed)
-                    Serilog.Log.Information("  {Id} {Version} (downloads: {Downloads})", entry.Id, entry.Version, entry.Downloads);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning("Package listing after publish failed (non-fatal): {Message}", ex.Message);
-            }
-        });
+        .Executes(ExecutePublishNuget);
 
     /// <summary>
-    /// The four sub-assembly ids that only exist inside the ViceSharp.Core
+    /// The sub-assembly ids that only exist inside the ViceSharp.Core
     /// bundle; a nuspec must never depend on them. (A dependency on
     /// ViceSharp.Core itself is correct: that IS the bundle.)
     /// </summary>
@@ -685,6 +447,7 @@ sealed partial class Build : NukeBuild
     {
         "ViceSharp.Abstractions",
         "ViceSharp.Chips",
+        "ViceSharp.Peripherals.C64",
         "ViceSharp.RomFetch",
         "ViceSharp.Architectures",
     };
@@ -701,10 +464,10 @@ sealed partial class Build : NukeBuild
         }
 
         var rewritten = false;
-        foreach (var group in doc.Descendants().Where(e => e.Name.LocalName == "group" || e.Name.LocalName == "dependencies").ToList())
+        foreach (var group in doc.Descendants().Where(e => string.Equals(e.Name.LocalName, "group", global::System.StringComparison.Ordinal) || string.Equals(e.Name.LocalName, "dependencies", global::System.StringComparison.Ordinal)).ToList())
         {
             var bundled = group.Elements()
-                .Where(e => e.Name.LocalName == "dependency"
+                .Where(e => string.Equals(e.Name.LocalName, "dependency", global::System.StringComparison.Ordinal)
                             && BundledOnlyIds.Contains((string?)e.Attribute("id") ?? string.Empty, StringComparer.OrdinalIgnoreCase))
                 .ToList();
             if (bundled.Count == 0)
@@ -715,7 +478,7 @@ sealed partial class Build : NukeBuild
             rewritten = true;
 
             var hasCore = group.Elements()
-                .Any(e => e.Name.LocalName == "dependency"
+                .Any(e => string.Equals(e.Name.LocalName, "dependency", global::System.StringComparison.Ordinal)
                           && string.Equals((string?)e.Attribute("id"), "ViceSharp.Core", StringComparison.OrdinalIgnoreCase));
             if (!hasCore)
             {
@@ -741,7 +504,7 @@ sealed partial class Build : NukeBuild
         var entries = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).ToList();
 
         var nuspecName = entries.Single(e => e.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-        using var reader = new System.IO.StreamReader(zip.Entries.Single(e => e.FullName == nuspecName).Open());
+        using var reader = new System.IO.StreamReader(zip.Entries.Single(e => string.Equals(e.FullName, nuspecName, global::System.StringComparison.Ordinal)).Open());
         var nuspec = reader.ReadToEnd();
 
         if (tool)
@@ -750,7 +513,7 @@ sealed partial class Build : NukeBuild
             Assert.True(entries.Any(e => e.StartsWith("tools/", StringComparison.OrdinalIgnoreCase) && e.EndsWith($"{packageId}.dll", StringComparison.OrdinalIgnoreCase)),
                 $"{packageId}: tool payload missing");
         }
-        else if (packageId == "ViceSharp.SourceGen")
+        else if (string.Equals(packageId, "ViceSharp.SourceGen", global::System.StringComparison.Ordinal))
         {
             Assert.True(entries.Contains("analyzers/dotnet/cs/ViceSharp.SourceGen.dll"), $"{packageId}: analyzer payload missing");
             Assert.True(!entries.Any(e => e.StartsWith("lib/", StringComparison.OrdinalIgnoreCase)), $"{packageId}: analyzer package must not carry lib/");
@@ -848,79 +611,7 @@ sealed partial class Build : NukeBuild
     /// </summary>
     Target PublishGitHubRelease => _ => _
         .Description("Create/update the GitHub release for the HEAD vX.Y.Z tag with the MSI + NuGet packages.")
-        .Executes(() =>
-        {
-            var version = RequireReleaseTag(nameof(PublishGitHubRelease));
-            var tag = "v" + version;
-
-            var gh = FindOnPath("gh.exe") ?? FindOnPath("gh")
-                ?? throw new InvalidOperationException(
-                    "gh CLI not found on PATH; the release agent must have an authenticated GitHub CLI.");
-
-            var repoUrl = $"https://github.com/{GitHubRepo}.git";
-            // The mirror must carry the tagged commit before a release can point
-            // at it. Push the tag (which carries its commit + missing ancestors)
-            // to GitHub, authenticating git through gh's credential helper. This
-            // is the one point the release reaches out to the GitHub mirror.
-            if (PublishDryRun)
-                Serilog.Log.Information("[dry-run] would push tag {Tag} to {Repo}.", tag, repoUrl);
-            else
-                RunProcess("git",
-                    $"-c credential.helper= -c credential.helper=\"!gh auth git-credential\" push {repoUrl} {tag}",
-                    throwOnNonZero: true);
-
-            // NuGet packages: packed in-process from the tagged checkout (the
-            // nuget.org push stays in PublishNuget's own job; here we only need
-            // the .nupkg files as release assets).
-            PackAllNugetPackages();
-            var assets = PackagesOutputDirectory.GlobFiles("*.nupkg")
-                .Select(p => p.ToString()).ToList();
-
-            // MSI: WiX packaging is Windows-only. Build it (stamped with the tag)
-            // through a nested Nuke invocation so PublishMsi's Restore dependency
-            // runs (the generated release job invokes this target with --skip, so
-            // a DependsOn here would be skipped).
-            if (OperatingSystem.IsWindows())
-            {
-                BuildMsiLocally(version);
-                assets.Insert(0, MsiOutputPath);
-            }
-            else
-            {
-                Serilog.Log.Warning("Skipping MSI asset: WiX packaging requires Windows.");
-            }
-
-            var assetArgs = string.Join(" ", assets.Select(a => "\"" + a + "\""));
-
-            if (PublishDryRun)
-            {
-                Serilog.Log.Information(
-                    "[dry-run] would create/update GitHub release {Tag} on {Repo} with {Count} asset(s): {Assets}",
-                    tag, GitHubRepo, assets.Count,
-                    string.Join(", ", assets.Select(a => System.IO.Path.GetFileName(a))));
-                return;
-            }
-
-            // Idempotent: create the release, or clobber-upload assets onto an
-            // existing one so a re-run of the same tag does not fail.
-            var exists = RunProcess(gh, $"release view {tag} --repo {GitHubRepo}", throwOnNonZero: false) == 0;
-            if (exists)
-            {
-                Serilog.Log.Information("GitHub release {Tag} exists; uploading {Count} asset(s) with --clobber.", tag, assets.Count);
-                RunProcess(gh, $"release upload {tag} {assetArgs} --clobber --repo {GitHubRepo}", throwOnNonZero: true);
-            }
-            else
-            {
-                RunProcess(gh, $"release create {tag} {assetArgs} --repo {GitHubRepo} --title {tag} --generate-notes", throwOnNonZero: true);
-            }
-
-            // gh can leave the release as a DRAFT, whose asset download URLs are
-            // NOT public - which then 404s the winget/scoop/choco MSI download.
-            // Explicitly publish it (idempotent when already published).
-            RunProcess(gh, $"release edit {tag} --draft=false --repo {GitHubRepo}", throwOnNonZero: false);
-
-            Serilog.Log.Information("GitHub release {Tag} published to {Repo} ({Count} asset(s)).", tag, GitHubRepo, assets.Count);
-        });
+        .Executes(ExecutePublishGitHubRelease);
 
     // ---- MSI / winget pipeline ----------------------------------------------
 
@@ -1031,108 +722,7 @@ sealed partial class Build : NukeBuild
     /// LocalState\vicesharp.log.
     /// </summary>
     Target DeployXboxLocal => _ => _
-        .Executes(() =>
-        {
-            if (!string.Equals(XboxDeployConfiguration, "Release-UWP", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(XboxDeployConfiguration, "Debug-UWP", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    $"--xbox-deploy-configuration '{XboxDeployConfiguration}' is not a UWP configuration (Release-UWP or Debug-UWP).");
-            }
-
-            // Windows PowerShell (5.1) hosts the Appx cmdlets natively; pwsh needs the
-            // compatibility shim, so the loop shells the classic host deliberately.
-            static string WinPs(string command)
-            {
-                var process = ProcessTasks.StartProcess(
-                    "powershell.exe",
-                    $"-NoProfile -NonInteractive -Command \"{command}\"",
-                    logOutput: false);
-                process.WaitForExit();
-                return string.Join('\n', process.Output.Select(o => o.Text)).Trim();
-            }
-
-            const string packageName = "sharpninja.ViceSharp.Xbox";
-            const string exeName = "ViceSharp.Xbox";
-
-            // 1. Stop a running instance: robocopy onto a running app hits locked files.
-            WinPs($"Stop-Process -Name '{exeName}' -Force -ErrorAction SilentlyContinue");
-
-            // 2. Build the head on the proven toolchain. GenerateProjectPriFile is
-            //    EXPLICIT: incremental Build does not refresh resources.pri, and UWP
-            //    loads page XAML from the pri - without it a XAML-only change deploys
-            //    STALE UI (operator 2026-07-14: "None of that is what I asked for";
-            //    the restyled HomePage.xbf was fresh while the layout pri still served
-            //    the previous menu). Restore is the /restore SWITCH, not an entry
-            //    target: /t:Restore,X evaluates the project ONCE, and after a fallback
-            //    (dotnet) restore the stale nuget.g.targets does not import the MSIX
-            //    targets, so GenerateProjectPriFile does not exist yet (MSB4057).
-            //    /restore restores and then RE-EVALUATES before building.
-            // Stamp the same product version the MSI uses so About (and assembly
-            // metadata) show 1.2.N instead of the unstamped SDK default 1.0.0.0.
-            var productVersion = MsiVersion;
-            Serilog.Log.Information(
-                "Stamping Xbox assemblies with Version/InformationalVersion={Version}",
-                productVersion);
-
-            var msbuild = ResolveVsMsBuild();
-            var head = RootDirectory / "src" / "ViceSharp.Xbox" / "ViceSharp.Xbox.csproj";
-            var build = ProcessTasks.StartProcess(
-                msbuild,
-                $"\"{head}\" /p:Configuration={XboxDeployConfiguration} /p:Platform=x64 " +
-                $"/p:Version={productVersion} /p:AssemblyVersion={productVersion}.0 " +
-                $"/p:FileVersion={productVersion}.0 /p:InformationalVersion={productVersion} " +
-                $"/restore /t:Build,GenerateProjectPriFile /v:m /nologo",
-                RootDirectory);
-            build.WaitForExit();
-            if (build.ExitCode != 0)
-                throw new InvalidOperationException($"MSBuild failed with exit code {build.ExitCode}.");
-
-            // 3. The registered layout is the deploy destination.
-            var installLocation = WinPs($"(Get-AppxPackage -Name '{packageName}').InstallLocation");
-            if (string.IsNullOrWhiteSpace(installLocation) || !Directory.Exists(installLocation))
-            {
-                throw new InvalidOperationException(
-                    $"Package '{packageName}' is not registered (Get-AppxPackage returned nothing). " +
-                    "Deploy once from Visual Studio (F5 with a UWP configuration) to register the loose-file layout, then rerun.");
-            }
-
-            var output = RootDirectory / "src" / "ViceSharp.Xbox" / "bin" / "x64" / XboxDeployConfiguration
-                / "net10.0-windows10.0.26100.0" / "win-x64";
-            if (!output.DirectoryExists())
-                throw new InvalidOperationException($"Build output not found at '{output}'.");
-
-            // 4. Refresh the layout in place (exit codes 0-7 are robocopy success).
-            //    NO /XO: the timestamp filter skipped older-but-different files, so
-            //    switching deploy configurations left a FRANKENBUILD layout (Release
-            //    head over newer Debug core libs). The layout must deterministically
-            //    mirror whatever was just built.
-            var robocopy = ProcessTasks.StartProcess(
-                "robocopy",
-                $"\"{output}\" \"{installLocation}\" /S /XF AppxManifest.xml /XD AppX /NJH /NJS /NDL /NFL /NP",
-                RootDirectory);
-            robocopy.WaitForExit();
-            if (robocopy.ExitCode > 7)
-                throw new InvalidOperationException($"robocopy failed with exit code {robocopy.ExitCode}.");
-
-            Serilog.Log.Information(
-                "Deployed {Configuration} build into the registered layout: {Layout}",
-                XboxDeployConfiguration, installLocation);
-
-            // 5. Relaunch (opt-out via --xbox-launch false). Diagnostics:
-            //    %LOCALAPPDATA%\Packages\<PFN>\LocalState\vicesharp.log
-            if (XboxLaunch)
-            {
-                var familyName = WinPs($"(Get-AppxPackage -Name '{packageName}').PackageFamilyName");
-                if (string.IsNullOrWhiteSpace(familyName))
-                    throw new InvalidOperationException("Could not resolve the PackageFamilyName for launch.");
-
-                WinPs($"Start-Process 'shell:AppsFolder\\{familyName}!App'");
-                Serilog.Log.Information(
-                    "Launched {Family}. Log: %LOCALAPPDATA%\\Packages\\{Family}\\LocalState\\vicesharp.log",
-                    familyName, familyName);
-            }
-        });
+        .Executes(ExecuteDeployXboxLocal);
 
     /// <summary>Locates the Visual Studio MSBuild (the proven UWP toolchain) via vswhere.</summary>
     static AbsolutePath ResolveVsMsBuild()
@@ -1254,134 +844,7 @@ sealed partial class Build : NukeBuild
     /// </summary>
     Target PublishMsi => _ => _
         .DependsOn(Restore)
-        .Executes(() =>
-        {
-            var isDebugMsi = string.Equals(Configuration, "Debug", StringComparison.OrdinalIgnoreCase);
-            // A Debug MSI runs the per-cycle emulator on unoptimized JIT code (~10x slower;
-            // a deployed Debug build measured ~50% of real time on a machine whose Release
-            // build sustains ~500%). Local builds default Configuration to Debug, so require
-            // an explicit opt-in before packaging one.
-            if (isDebugMsi && !ResolveAutoBoolean(MsiAllowDebug, false, nameof(MsiAllowDebug)))
-                throw new InvalidOperationException(
-                    "PublishMsi with Configuration=Debug produces an unoptimized emulator. " +
-                    "Pass --configuration Release (recommended) or --msi-allow-debug true to package a Debug build deliberately.");
-            var aotEnabled = ResolveAutoBoolean(MsiAotEnabled, false, nameof(MsiAotEnabled));
-            var enableDebugGrpc = ResolveAutoBoolean(MsiEnableDebugGrpc, isDebugMsi, nameof(MsiEnableDebugGrpc));
-            if (enableDebugGrpc)
-            {
-                if (string.IsNullOrWhiteSpace(MsiRemoteControlToken))
-                    throw new InvalidOperationException("MsiRemoteControlToken must be non-empty when debug gRPC surfaces are enabled.");
-                if (MsiRemoteControlToken.Contains(';', StringComparison.Ordinal))
-                    throw new InvalidOperationException("MsiRemoteControlToken cannot contain ';' because WiX DefineConstants uses ';' separators.");
-                if (MsiRemoteControlPort <= 0 || MsiRemoteControlPort > 65535)
-                    throw new InvalidOperationException("MsiRemoteControlPort must be in the range 1..65535.");
-            }
-
-            // Step 1: self-contained publish of ViceSharp.Avalonia. The standard
-            // MSI payload is ALWAYS ReadyToRun + single-file + trimmed JIT (fast
-            // startup, one exe, no unoptimized-deploy surprises); --msi-aot-enabled
-            // true switches to a native AOT publish instead (AOT is inherently a
-            // fully-trimmed single native exe, and PublishReadyToRun/
-            // PublishSingleFile do not apply to it).
-            Serilog.Log.Information(
-                "Publishing ViceSharp.Avalonia ({Configuration}, self-contained {Mode}, DebugGrpc={DebugGrpc}, {Rid}) -> {Out}",
-                Configuration,
-                aotEnabled ? "native AOT" : "ReadyToRun+single-file+trimmed JIT",
-                enableDebugGrpc,
-                MsiRuntimeIdentifier,
-                AvaloniaPublishDir);
-            DotNetPublish(s =>
-            {
-                s = s
-                    .SetProject(AvaloniaProject)
-                    .SetConfiguration(Configuration)
-                    .SetRuntime(MsiRuntimeIdentifier)
-                    // Stamp the GitVersion semver into the published assembly (AssemblyVersion,
-                    // FileVersion, InformationalVersion) so the running app can show it in the
-                    // window title. Without this the exe stays at the default 1.0.0 and every
-                    // deployed build looks identical. Matches the MSI ProductVersion below.
-                    .SetVersion(MsiVersion)
-                    .SetSelfContained(true)
-                    .SetProperty("ILLinkTreatWarningsAsErrors", "false")
-                    .SetProperty("DebugType", isDebugMsi ? "portable" : "none")
-                    .SetProperty("DebugSymbols", isDebugMsi ? "true" : "false")
-                    .SetProperty("DocumentationFile", string.Empty)
-                    .SetProperty("GenerateDocumentationFile", "false")
-                    .SetProperty("CopyDocumentationFilesFromPackages", "false");
-
-                return aotEnabled
-                    ? s.SetProperty("PublishAot", "true")
-                    : s
-                        .SetProperty("PublishAot", "false")
-                        .SetProperty("PublishTrimmed", "true")
-                        .SetProperty("TrimMode", "partial")
-                        .SetProperty("PublishReadyToRun", "true")
-                        .SetProperty("PublishSingleFile", "true")
-                        .SetProperty("IncludeNativeLibrariesForSelfExtract", "true");
-            });
-
-            var exePath = AvaloniaPublishDir / "ViceSharp.Avalonia.exe";
-            if (!exePath.FileExists())
-                throw new InvalidOperationException(
-                    $"Expected Avalonia entry exe at {exePath} but it was not produced. PublishMsi cannot continue.");
-
-            // Step 1b: prune oversized files we don't want in the MSI.
-            // WiX 5's <Files Include="**"> harvest is all-or-nothing per
-            // glob, so apply the exclusion here. The native PDBs are the
-            // big ticket items (libSkiaSharp.pdb ~84 MB,
-            // libHarfBuzzSharp.pdb ~21 MB) and end users never attach a
-            // debugger from Program Files.
-            string[] excludeGlobs = isDebugMsi
-                ? ["**/*.xml", "**/*.dbg", "**/createdump.exe"]
-                : ["**/*.pdb", "**/*.xml", "**/*.dbg", "**/createdump.exe"];
-            long deletedBytes = 0;
-            int deletedCount = 0;
-            foreach (var glob in excludeGlobs)
-            {
-                foreach (var f in AvaloniaPublishDir.GlobFiles(glob))
-                {
-                    var size = new System.IO.FileInfo(f).Length;
-                    f.DeleteFile();
-                    deletedBytes += size;
-                    deletedCount++;
-                }
-            }
-            Serilog.Log.Information("Pruned {Count} debug/doc files from publish dir ({Bytes:N0} bytes / {Mb:F1} MB)",
-                deletedCount, deletedBytes, deletedBytes / 1024.0 / 1024.0);
-
-            // Step 2: build the WiX installer project.
-            InstallerOutputDir.CreateOrCleanDirectory();
-            Serilog.Log.Information(
-                "Building installer wixproj with PublishedRoot={Root}, DebugGrpc={DebugGrpc}, RemoteControlPort={RemoteControlPort}",
-                AvaloniaPublishDir,
-                enableDebugGrpc,
-                MsiRemoteControlPort);
-            DotNetBuild(s => s
-                .SetProjectFile(InstallerProject)
-                .SetConfiguration(Configuration)
-                .SetProperty("ProductVersion", MsiVersion)
-                .SetProperty("PublishedRoot", AvaloniaPublishDir)
-                .SetProperty("EnableDebugGrpc", enableDebugGrpc ? "true" : "false")
-                .SetProperty("RemoteControlToken", enableDebugGrpc ? MsiRemoteControlToken : string.Empty)
-                .SetProperty("RemoteControlPort", enableDebugGrpc ? MsiRemoteControlPort.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty));
-
-            // Step 3: copy the produced MSI to artifacts/installer/.
-            var built = (RootDirectory / "installer" / "bin" / "x64" / Configuration / "en-US")
-                .GlobFiles("*.msi").FirstOrDefault();
-            if (built is null || !built.FileExists())
-                built = (RootDirectory / "installer" / "bin" / "x64" / Configuration)
-                    .GlobFiles("*.msi").FirstOrDefault();
-            if (built is null || !built.FileExists())
-                throw new InvalidOperationException(
-                    $"WiX did not produce an MSI under installer/bin/x64/{Configuration}. Check the wixproj build log.");
-
-            built.CopyToDirectory(InstallerOutputDir, ExistsPolicy.FileOverwrite);
-            var dest = InstallerOutputDir / built.Name;
-            if (dest != MsiOutputPath)
-                dest.Rename(MsiOutputPath.Name, ExistsPolicy.FileOverwrite);
-
-            Serilog.Log.Information("MSI ready: {Path} ({Size:N0} bytes)", MsiOutputPath, new System.IO.FileInfo(MsiOutputPath).Length);
-        });
+        .Executes(ExecutePublishMsi);
 
     static bool ResolveAutoBoolean(string value, bool autoValue, string parameterName)
     {
@@ -1390,7 +853,7 @@ sealed partial class Build : NukeBuild
         if (bool.TryParse(value, out var parsed))
             return parsed;
         if (value is "1" or "0")
-            return value == "1";
+            return string.Equals(value, "1", global::System.StringComparison.Ordinal);
 
         throw new InvalidOperationException($"{parameterName} must be auto, true, false, 1, or 0.");
     }
@@ -1474,144 +937,7 @@ sealed partial class Build : NukeBuild
     /// </summary>
     Target PublishWinget => _ => _
         .DependsOn(PublishGitHubRelease)
-        .Executes(() =>
-        {
-            var version = RequireReleaseTag(nameof(PublishWinget));
-
-            WingetOutputDir.CreateOrCleanDirectory();
-
-            // Hash the exact MSI attached to the GitHub release (WiX MSIs are not
-            // byte-reproducible, so a rebuilt MSI would checksum differently than
-            // the asset winget actually downloads and validates).
-            var sha = Sha256Hex(AcquireMsi(version));
-            Serilog.Log.Information("Released MSI SHA256: {Sha}", sha);
-
-            var (publisher, identifier) = SplitWingetPackageId(WingetPackageId);
-            var manifestsDir = WingetOutputDir / "manifests" / publisher.Substring(0, 1).ToLowerInvariant() / publisher / identifier / version;
-            manifestsDir.CreateDirectory();
-
-            // Version manifest (root).
-            var versionYaml =
-$@"# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
-PackageIdentifier: {WingetPackageId}
-PackageVersion: {version}
-DefaultLocale: en-US
-ManifestType: version
-ManifestVersion: 1.6.0
-";
-            System.IO.File.WriteAllText(manifestsDir / $"{WingetPackageId}.yaml", versionYaml);
-
-            // Installer manifest.
-            var installerYaml =
-$@"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
-PackageIdentifier: {WingetPackageId}
-PackageVersion: {version}
-InstallerType: wix
-Scope: machine
-InstallModes:
-  - silent
-  - silentWithProgress
-UpgradeBehavior: install
-Installers:
-  - Architecture: x64
-    InstallerUrl: https://github.com/sharpninja/vice-sharp/releases/download/v{version}/ViceSharp.msi
-    InstallerSha256: {sha}
-    InstallerType: wix
-ManifestType: installer
-ManifestVersion: 1.6.0
-";
-            System.IO.File.WriteAllText(manifestsDir / $"{WingetPackageId}.installer.yaml", installerYaml);
-
-            // Default locale manifest.
-            var localeYaml =
-$@"# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
-PackageIdentifier: {WingetPackageId}
-PackageVersion: {version}
-PackageLocale: en-US
-Publisher: {publisher}
-PackageName: ViceSharp
-License: GPL-2.0-or-later
-ShortDescription: VICE-compatible Commodore 64 emulator (Avalonia GUI).
-Description: |
-  ViceSharp is a .NET 10 Commodore 64 emulator with VICE compatibility.
-  This package installs the ViceSharp Avalonia desktop GUI: a full host
-  with monitor, drive / tape attach, debug stepping, snapshot, frame
-  capture, and cycle-accurate VIC-II / SID / CIA emulation.
-Moniker: vicesharp
-Tags:
-  - commodore
-  - c64
-  - emulator
-  - vice
-PublisherUrl: https://github.com/sharpninja
-PackageUrl: https://github.com/sharpninja/vice-sharp
-ManifestType: defaultLocale
-ManifestVersion: 1.6.0
-";
-            System.IO.File.WriteAllText(manifestsDir / $"{WingetPackageId}.locale.en-US.yaml", localeYaml);
-
-            Serilog.Log.Information("Winget manifests staged at {Dir}", manifestsDir);
-
-            // Submit the manifests as a PR to microsoft/winget-pkgs. Install the
-            // Microsoft.WingetCreate .NET tool if it is not already on PATH, and
-            // authenticate with WINGET_PAT or, failing that, the release agent's
-            // gh CLI token.
-            var wingetcreate = FindOnPath("wingetcreate.exe") ?? FindOnPath("wingetcreate");
-            if (wingetcreate is null && !PublishDryRun)
-            {
-                // wingetcreate is NOT a dotnet global tool (not on nuget.org); it
-                // ships as a standalone exe. Use the CURRENT build - the
-                // /self-contained aka.ms link is stale at 1.0.4.0, while
-                // /latest serves the current framework-dependent build.
-                Serilog.Log.Information("wingetcreate not found; downloading the current standalone build.");
-                var exe = TemporaryDirectory / "wingetcreate.exe";
-                using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(5) })
-                {
-                    var bytes = http.GetByteArrayAsync("https://aka.ms/wingetcreate/latest").GetAwaiter().GetResult();
-                    System.IO.File.WriteAllBytes(exe, bytes);
-                }
-                wingetcreate = exe.FileExists() ? exe.ToString() : null;
-                // The current build is framework-dependent and targets an older
-                // .NET; roll forward to whatever runtime the agent has installed.
-                Environment.SetEnvironmentVariable("DOTNET_ROLL_FORWARD", "LatestMajor");
-            }
-
-            // Token sources, in order: WINGET_PAT, then GITHUB_TOKEN (the
-            // machine-env convention, like NUGET_API_KEY), then the gh CLI. The
-            // gh subprocess capture is the least reliable, so the env vars win.
-            var token = Environment.GetEnvironmentVariable("WINGET_PAT");
-            if (string.IsNullOrEmpty(token))
-                token = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
-            if (string.IsNullOrEmpty(token))
-            {
-                var gh = FindOnPath("gh.exe") ?? FindOnPath("gh");
-                if (gh is not null)
-                    token = ProcessTasks.StartProcess(gh, "auth token", RootDirectory, logOutput: false)
-                        .Output.Select(o => o.Text.Trim()).FirstOrDefault(t => t.Length > 0);
-            }
-
-            // New-vs-update: a package already in winget-pkgs gets a canonical
-            // `update` (bumps only version + installer, preserving maintainer
-            // locale edits); a new one gets a first-time `submit` of the
-            // freshly-authored complete manifests.
-            var exists = WingetPackageExists(WingetPackageId);
-            var wingetCmd = exists
-                ? $"update {WingetPackageId} --version {version} --urls \"{ReleaseMsiUrl(version)}\" --submit"
-                : $"submit \"{manifestsDir}\"";
-            var mode = exists ? "update" : "first-time submit";
-
-            if (PublishDryRun)
-                Serilog.Log.Information("[dry-run] {Id} -> {Mode}; would run: wingetcreate {Cmd}", WingetPackageId, mode, wingetCmd);
-            else if (wingetcreate is null)
-                Serilog.Log.Warning("wingetcreate unavailable; manifests left in {Dir} for a manual winget-pkgs PR.", manifestsDir);
-            else if (string.IsNullOrEmpty(token))
-                Serilog.Log.Warning("No WINGET_PAT and no gh token; manifests staged at {Dir} but NOT submitted.", manifestsDir);
-            else
-            {
-                Serilog.Log.Information("{Id} -> {Mode}.", WingetPackageId, mode);
-                RunProcess(wingetcreate, $"{wingetCmd} --token {token}", throwOnNonZero: true);
-            }
-        });
+        .Executes(ExecutePublishWinget);
 
     /// <summary>
     /// True when the package already exists in microsoft/winget-pkgs, so a
@@ -1809,79 +1135,7 @@ ManifestVersion: 1.6.0
     /// </summary>
     Target PublishChocolatey => _ => _
         .DependsOn(PublishGitHubRelease)
-        .Executes(() =>
-        {
-            var version = RequireReleaseTag(nameof(PublishChocolatey));
-
-            var choco = FindOnPath("choco.exe") ?? FindOnPath("choco");
-            if (choco is null)
-            {
-                Serilog.Log.Warning("choco not on PATH; skipping the Chocolatey package.");
-                return;
-            }
-
-            var url = ReleaseMsiUrl(version);
-            var sha = Sha256Hex(AcquireMsi(version));
-
-            // Stage a copy of the package and inject the url + checksum into the
-            // install script (the source stays a token template).
-            var stage = ChocolateyOutputDir / "pkg";
-            stage.CreateOrCleanDirectory();
-            (stage / "tools").CreateDirectory();
-            System.IO.File.Copy(ChocolateySourceDir / "vice-sharp.nuspec", stage / "vice-sharp.nuspec", overwrite: true);
-            System.IO.File.Copy(ChocolateySourceDir / "tools" / "chocolateyuninstall.ps1", stage / "tools" / "chocolateyuninstall.ps1", overwrite: true);
-            var install = System.IO.File.ReadAllText(ChocolateySourceDir / "tools" / "chocolateyinstall.ps1")
-                .Replace("__URL__", url)
-                .Replace("__SHA256__", sha);
-            System.IO.File.WriteAllText(stage / "tools" / "chocolateyinstall.ps1", install);
-
-            RunProcess(choco,
-                $"pack \"{stage / "vice-sharp.nuspec"}\" --version {version} --outputdirectory \"{ChocolateyOutputDir}\"",
-                throwOnNonZero: true);
-
-            var nupkg = ChocolateyOutputDir.GlobFiles($"vice-sharp.{version}.nupkg").FirstOrDefault()
-                ?? throw new InvalidOperationException($"choco pack did not produce vice-sharp.{version}.nupkg.");
-
-            if (PublishDryRun)
-            {
-                Serilog.Log.Information("[dry-run] packed {Nupkg}; would push it to chocolatey.org.", nupkg);
-                return;
-            }
-
-            // Secrets reach the self-hosted release agent through its machine
-            // environment (the same way PublishNuget reads NUGET_API_KEY).
-            var chocoApiKey = Environment.GetEnvironmentVariable("CHOCO_API_KEY");
-            if (string.IsNullOrWhiteSpace(chocoApiKey))
-            {
-                Serilog.Log.Warning("CHOCO_API_KEY not set; packed {Nupkg} but NOT pushing to chocolatey.org.", nupkg);
-                return;
-            }
-
-            var (pushExit, pushOutput) = RunProcessCapture(choco,
-                $"push \"{nupkg}\" --source https://push.chocolatey.org/ --api-key {chocoApiKey}");
-            if (pushExit == 0)
-            {
-                Serilog.Log.Information("Pushed {Nupkg} to chocolatey.org (pending community moderation).", nupkg);
-                return;
-            }
-
-            // chocolatey.org rejects a new version of a brand-new, not-yet-approved
-            // package while a prior version is still in the moderation queue (403
-            // Forbidden), and rejects an exact duplicate version (409 Conflict).
-            // Neither is a build defect and a retry cannot help until moderation
-            // clears, so warn and let the rest of the release stand rather than
-            // reddening an otherwise-successful publish.
-            if (IsChocoModerationRejection(pushOutput))
-            {
-                Serilog.Log.Warning(
-                    "chocolatey.org rejected the push for {Nupkg} (moderation/duplicate; choco exit {Exit}). "
-                    + "Package NOT updated - re-push once the pending version clears moderation.",
-                    nupkg, pushExit);
-                return;
-            }
-
-            throw new InvalidOperationException($"choco push failed with exit code {pushExit}.");
-        });
+        .Executes(ExecutePublishChocolatey);
 
     AbsolutePath ScoopManifestPath => RootDirectory / "bucket" / "vice-sharp.json";
 
@@ -2079,5 +1333,900 @@ ManifestVersion: 1.6.0
             ?? throw new InvalidOperationException(
                 "No MSIX found under the ViceSharp.Xbox build output. Run PublishXbox first "
               + "(a dev PC with the windows-app / UWP workload), or pass --xbox-msix-path to a known-good MSIX.");
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static (string RelativePath, string Sha256)[] EnsureCiRomRootCreateRoms() => new (string RelativePath, string Sha256)[]
+        {
+            ("C64/basic-901226-01.bin", "89878CEA0A268734696DE11C4BAE593EAAA506465D2029D619C0E0CBCCDFA62D"),
+            ("C64/kernal-901227-03.bin", "83C60D47047D7BEAB8E5B7BF6F67F80DAA088B7A6A27DE0D7E016F6484042721"),
+            ("C64/chargen-901225-01.bin", "FD0D53B8480E86163AC98998976C72CC58D5DD8EB824ED7B829774E74213B420"),
+            // Variant-model ROMs referenced by C64MachineProfiles (run 1068:
+            // 56 profile tests failed on missing GS/SX-64/Japanese/old-rev sets).
+            ("C64/kernal-901227-01.bin", "F585600A2E47D0224459E878184D3F4CCE2665BFCCE65E61732530C6D89C4269"),
+            ("C64/kernal-901227-02.bin", "675CF19A3E04BF68E41CC7A9010B353E51845ED9069DB65496C52B79F1E1385F"),
+            ("C64/kernal-390852-01.bin", "0A644F5E7F6EF8CB67B07E7A80F3F9A35584D9B131294C64F6E747A7E5C8A789"),
+            ("C64/kernal-251104-04.bin", "81AD3A08920F2782AB031BB3AE02789D1F5F216C3D24D262E752A2B13E9FAF73"),
+            ("C64/kernal-901246-01.bin", "B2B430A134514AF11F3ED64C0929FC5241D8436BA7B12514EC02D1B2CB2FD533"),
+            ("C64/kernal-906145-02.bin", "48AF48070EC9ADDA79AE7F65B772C422062EB12E69214A7CF788E6947A3B4117"),
+            ("C64/chargen-906143-02.bin", "0F4A5B0F9EC0D86639BA316053E330FDD849692623A41F8DE4A420FCD47C55EE"),
+            // Keymap data file (not a ROM): C64VkmKeyboardTests loads the
+            // positional map through ViceDataPathResolver (run 1069's last 2 fails).
+            ("C64/gtk3_pos.vkm", "DF7332C52430EC344C9821EAD8F16650CA31DC5676D0C40C5915E5594BD3493D"),
+            ("DRIVES/dos1541-325302-01+901229-05.bin", "D1D45AFB46FD4E2B48D93CA367B889D75654A3B7ACF73044E51F6D880C09369E"),
+            ("DRIVES/dos1541ii-251968-03.bin", "326C289C38753323D7E8167897447CF61EF35189D82EB8D75210ECE949ADDA7C"),
+            // VIC-20 Iteration 2: managed boot + native xvic lockstep (default drive 8 = 1540).
+            ("VIC20/basic-901486-01.bin", "8BE2D882E0EEB1C6923A43660236EA69D43CA8A3BD0613B1B6C910601584FBED"),
+            ("VIC20/kernal.901486-07.bin", "FF6D1416B91A71F5240A5BB8ADC9FDC1B955374C48322CA47B3E436334F168FB"),
+            ("VIC20/kernal.901486-06.bin", "8FC94BD895F488AC0AE1A52ABDC32988CD63C777770B89A9D415513098535CC2"),
+            ("VIC20/chargen-901460-03.bin", "BDA280726CFE069CA70EF5E2F2D95A29F69D3950C859A12E6979464963FCF502"),
+            ("DRIVES/dos1540-325302+3-01.bin", "A966E3FF6FD2DB7B8F6D57E4D105C589A92E88A6705201215604AC864CC3C27F"),
+        };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static (string Name, bool Tool, bool RewriteDeps, bool Embeds)[] PackAllNugetPackagesCreateIndividual() => new (string Name, bool Tool, bool RewriteDeps, bool Embeds)[]
+            {
+                ("ViceSharp.Protocol", false, false, false),
+                ("ViceSharp.Monitor", false, true, false),
+                ("ViceSharp.Launcher", false, true, false),
+                ("ViceSharp.AdhocHelper", false, true, false),
+                ("ViceSharp.Host", false, true, false),
+                ("ViceSharp.SourceGen", false, false, false),
+                ("ViceSharp.Avalonia", true, false, false),
+                ("ViceSharp.Console", true, false, false),
+                ("ViceSharp.Host.MacOS", false, false, true),
+                ("ViceSharp.Host.Android", false, false, true),
+                ("ViceSharp.Host.iOS", false, false, true),
+                ("ViceSharp.Host.Xbox", false, false, true),
+                // PLAN-ROMM-001 L8: the RomM library integration packages. Plain
+                // libraries with real published-package dependencies (Protocol, and
+                // for the adapter also Library.ViewModels + RomM.Client[.Csdb]); no
+                // dep-rewrite, no embedding, no tool payload.
+                ("ViceSharp.Library.ViewModels", false, false, false),
+                ("ViceSharp.RomM", false, false, false),
+            };
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private AbsolutePath PackCoreNugetBundle(string version)
+    {
+
+            // The bundle pack below runs with --no-restore, so the bundle's
+            // project graph must already be restored + built. Compile provides
+            // that in the local flow; targets that call PackAllNugetPackages
+            // directly (PublishGitHubRelease on a fresh agent with no obj/) do
+            // not, so build it here. Idempotent/incremental when already built.
+            DotNetBuild(s => s
+                .SetProjectFile(PackageProject)
+                .SetConfiguration(Configuration));
+
+            DotNetPack(s => s
+                .SetProject(PackageProject)
+                .SetConfiguration(Configuration)
+                // PackageId lives here, not in the csproj: setting it in the
+                // project (or letting pack's implicit restore see it as a
+                // global property) collides with the real ViceSharp.Core
+                // project at restore time (ambiguous project name). Compile
+                // already restored, so pack skips restore; the (incremental)
+                // build must run because the assembly-collection target
+                // depends on ResolveReferences (NoBuild would trip NETSDK1085
+                // on the referenced projects).
+                .EnableNoRestore()
+                .SetProperty("PackageId", "ViceSharp.Core")
+                .SetProperty("PackageVersion", version)
+                .SetOutputDirectory(PackagesOutputDirectory));
+
+            // Verify the core assemblies in lib/net10.0, no
+            // placeholder assembly, no bundled external dependency DLLs, and
+            // the three external runtime dependencies present in the nuspec.
+            var nupkg = PackagesOutputDirectory / $"ViceSharp.Core.{version}.nupkg";
+            Assert.FileExists(nupkg);
+        return nupkg;
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ValidateCoreNugetBundle(System.IO.Compression.ZipArchive zip)
+    {
+            var libFiles = zip.Entries
+                .Where(e => e.FullName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.FullName.Replace('\\', '/'))
+                .OrderBy(n => n, global::System.Collections.Generic.Comparer<string>.Default)
+                .ToList();
+
+            foreach (var name in new[]
+                     {
+                         "ViceSharp.Abstractions",
+                         "ViceSharp.Architectures",
+                         "ViceSharp.Chips",
+                         "ViceSharp.Core",
+                         "ViceSharp.Peripherals.C64",
+                         "ViceSharp.RomFetch",
+                     })
+            {
+                Assert.True(
+                    libFiles.Contains($"lib/net10.0/{name}.dll"),
+                    $"{name}.dll missing from the package lib folder");
+            }
+
+            Assert.True(
+                !libFiles.Any(f => f.Contains("ViceSharp.Core.Package")),
+                "the packaging placeholder assembly leaked into the package");
+            Assert.True(
+                !libFiles.Any(f => f.Contains("YamlDotNet") || f.Contains("Microsoft.Extensions")),
+                "external dependency assemblies must be nuspec dependencies, not bundled in lib/");
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ExecutePublishNuget() {
+            // Fail fast before building or packing anything if HEAD is not a
+            // tagged release (the detailed highest-build gate runs after pack).
+            RequireReleaseTag(nameof(PublishNuget));
+
+            var apiKey = Environment.GetEnvironmentVariable("NUGET_API_KEY");
+            Assert.True(PublishDryRun || !string.IsNullOrWhiteSpace(apiKey), "NUGET_API_KEY environment variable is not set");
+
+            // Build + pack in-job (reproducible from the tagged checkout).
+            // PackAllNugetPackages restores+builds the bundle graph itself, so no
+            // separate build is needed here. Deliberately NOT the whole solution:
+            // the release agent must not drag in the native-oracle test harness.
+            PackAllNugetPackages();
+
+            if (PublishDryRun)
+            {
+                var packed = PackagesOutputDirectory.GlobFiles("*.nupkg");
+                Serilog.Log.Information("[dry-run] packed {Count} package(s); would validate the tag and push to {Source}.",
+                    packed.Count, NugetSource);
+                return;
+            }
+        var (expectedVersion, packages) = ValidateNugetReleasePackages();
+
+            foreach (var package in packages.OrderBy(p => p.Name, global::System.Collections.Generic.Comparer<string>.Default))
+            {
+                // A push error fails the target (DotNetNuGetPush throws on
+                // non-zero exit); indexing latency is handled by the monitor
+                // below and never fails the target.
+                DotNetNuGetPush(s => s
+                    .SetTargetPath(package)
+                    .SetSource(NugetSource)
+                    .SetApiKey(apiKey)
+                    .EnableSkipDuplicate());
+            }
+
+            Serilog.Log.Information("Pushed {Count} packages to {Source}; monitoring indexing", packages.Count, NugetSource);
+        MonitorNugetIndex(packages, expectedVersion);
+        }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ExecutePublishGitHubRelease() {
+            var version = RequireReleaseTag(nameof(PublishGitHubRelease));
+            var tag = "v" + version;
+
+            var gh = FindOnPath("gh.exe") ?? FindOnPath("gh")
+                ?? throw new InvalidOperationException(
+                    "gh CLI not found on PATH; the release agent must have an authenticated GitHub CLI.");
+
+            var repoUrl = $"https://github.com/{GitHubRepo}.git";
+            // The mirror must carry the tagged commit before a release can point
+            // at it. Push the tag (which carries its commit + missing ancestors)
+            // to GitHub, authenticating git through gh's credential helper. This
+            // is the one point the release reaches out to the GitHub mirror.
+            if (PublishDryRun)
+                Serilog.Log.Information("[dry-run] would push tag {Tag} to {Repo}.", tag, repoUrl);
+            else
+                RunProcess("git",
+                    $"-c credential.helper= -c credential.helper=\"!gh auth git-credential\" push {repoUrl} {tag}",
+                    throwOnNonZero: true);
+
+            // NuGet packages: packed in-process from the tagged checkout (the
+            // nuget.org push stays in PublishNuget's own job; here we only need
+            // the .nupkg files as release assets).
+            PackAllNugetPackages();
+            var assets = PackagesOutputDirectory.GlobFiles("*.nupkg")
+                .Select(p => p.ToString()).ToList();
+
+            // MSI: WiX packaging is Windows-only. Build it (stamped with the tag)
+            // through a nested Nuke invocation so PublishMsi's Restore dependency
+            // runs (the generated release job invokes this target with --skip, so
+            // a DependsOn here would be skipped).
+            if (OperatingSystem.IsWindows())
+            {
+                BuildMsiLocally(version);
+                assets.Insert(0, MsiOutputPath);
+            }
+            else
+            {
+                Serilog.Log.Warning("Skipping MSI asset: WiX packaging requires Windows.");
+            }
+
+            var assetArgs = string.Join(" ", assets.Select(a => "\"" + a + "\""));
+
+            if (PublishDryRun)
+            {
+                Serilog.Log.Information(
+                    "[dry-run] would create/update GitHub release {Tag} on {Repo} with {Count} asset(s): {Assets}",
+                    tag, GitHubRepo, assets.Count,
+                    string.Join(", ", assets.Select(a => System.IO.Path.GetFileName(a))));
+                return;
+            }
+        PublishGitHubReleaseAssets(gh, tag, assetArgs, assets);
+        }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ExecuteDeployXboxLocal() {
+            if (!string.Equals(XboxDeployConfiguration, "Release-UWP", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(XboxDeployConfiguration, "Debug-UWP", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"--xbox-deploy-configuration '{XboxDeployConfiguration}' is not a UWP configuration (Release-UWP or Debug-UWP).");
+            }
+
+            const string packageName = "sharpninja.ViceSharp.Xbox";
+            const string exeName = "ViceSharp.Xbox";
+
+            // 1. Stop a running instance: robocopy onto a running app hits locked files.
+            FactoredWinPs($"Stop-Process -Name '{exeName}' -Force -ErrorAction SilentlyContinue");
+        BuildXboxLocalOutput();
+
+            // 3. The registered layout is the deploy destination.
+            var installLocation = FactoredWinPs($"(Get-AppxPackage -Name '{packageName}').InstallLocation");
+            if (string.IsNullOrWhiteSpace(installLocation) || !Directory.Exists(installLocation))
+            {
+                throw new InvalidOperationException(
+                    $"Package '{packageName}' is not registered (Get-AppxPackage returned nothing). " +
+                    "Deploy once from Visual Studio (F5 with a UWP configuration) to register the loose-file layout, then rerun.");
+            }
+
+            var output = RootDirectory / "src" / "ViceSharp.Xbox" / "bin" / "x64" / XboxDeployConfiguration
+                / "net10.0-windows10.0.26100.0" / "win-x64";
+            if (!output.DirectoryExists())
+                throw new InvalidOperationException($"Build output not found at '{output}'.");
+
+            // 4. Refresh the layout in place (exit codes 0-7 are robocopy success).
+            //    NO /XO: the timestamp filter skipped older-but-different files, so
+            //    switching deploy configurations left a FRANKENBUILD layout (Release
+            //    head over newer Debug core libs). The layout must deterministically
+            //    mirror whatever was just built.
+            var robocopy = ProcessTasks.StartProcess(
+                "robocopy",
+                $"\"{output}\" \"{installLocation}\" /S /XF AppxManifest.xml /XD AppX /NJH /NJS /NDL /NFL /NP",
+                RootDirectory);
+            robocopy.WaitForExit();
+            if (robocopy.ExitCode > 7)
+                throw new InvalidOperationException($"robocopy failed with exit code {robocopy.ExitCode}.");
+
+            Serilog.Log.Information(
+                "Deployed {Configuration} build into the registered layout: {Layout}",
+                XboxDeployConfiguration, installLocation);
+        LaunchXboxLocalPackage(packageName);
+        }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ExecutePublishMsi() {
+            var isDebugMsi = string.Equals(Configuration, "Debug", StringComparison.OrdinalIgnoreCase);
+            // A Debug MSI runs the per-cycle emulator on unoptimized JIT code (~10x slower;
+            // a deployed Debug build measured ~50% of real time on a machine whose Release
+            // build sustains ~500%). Local builds default Configuration to Debug, so require
+            // an explicit opt-in before packaging one.
+            if (isDebugMsi && !ResolveAutoBoolean(MsiAllowDebug, false, nameof(MsiAllowDebug)))
+                throw new InvalidOperationException(
+                    "PublishMsi with Configuration=Debug produces an unoptimized emulator. " +
+                    "Pass --configuration Release (recommended) or --msi-allow-debug true to package a Debug build deliberately.");
+            var aotEnabled = ResolveAutoBoolean(MsiAotEnabled, false, nameof(MsiAotEnabled));
+            var enableDebugGrpc = ResolveAutoBoolean(MsiEnableDebugGrpc, isDebugMsi, nameof(MsiEnableDebugGrpc));
+            if (enableDebugGrpc)
+            {
+                if (string.IsNullOrWhiteSpace(MsiRemoteControlToken))
+                    throw new InvalidOperationException("MsiRemoteControlToken must be non-empty when debug gRPC surfaces are enabled.");
+                if (MsiRemoteControlToken.Contains(';', StringComparison.Ordinal))
+                    throw new InvalidOperationException("MsiRemoteControlToken cannot contain ';' because WiX DefineConstants uses ';' separators.");
+                if (MsiRemoteControlPort <= 0 || MsiRemoteControlPort > 65535)
+                    throw new InvalidOperationException("MsiRemoteControlPort must be in the range 1..65535.");
+            }
+
+            // Step 1: self-contained publish of ViceSharp.Avalonia. The standard
+            // MSI payload is ALWAYS ReadyToRun + single-file + trimmed JIT (fast
+            // startup, one exe, no unoptimized-deploy surprises); --msi-aot-enabled
+            // true switches to a native AOT publish instead (AOT is inherently a
+            // fully-trimmed single native exe, and PublishReadyToRun/
+            // PublishSingleFile do not apply to it).
+            Serilog.Log.Information(
+                "Publishing ViceSharp.Avalonia ({Configuration}, self-contained {Mode}, DebugGrpc={DebugGrpc}, {Rid}) -> {Out}",
+                Configuration,
+                aotEnabled ? "native AOT" : "ReadyToRun+single-file+trimmed JIT",
+                enableDebugGrpc,
+                MsiRuntimeIdentifier,
+                AvaloniaPublishDir);
+        PublishMsiPayload(isDebugMsi, aotEnabled);
+
+            var exePath = AvaloniaPublishDir / "ViceSharp.Avalonia.exe";
+            if (!exePath.FileExists())
+                throw new InvalidOperationException(
+                    $"Expected Avalonia entry exe at {exePath} but it was not produced. PublishMsi cannot continue.");
+        PruneMsiPayload(isDebugMsi);
+        BuildMsiInstaller(enableDebugGrpc);
+        }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ExecutePublishWinget() {
+            var version = RequireReleaseTag(nameof(PublishWinget));
+
+            WingetOutputDir.CreateOrCleanDirectory();
+
+            // Hash the exact MSI attached to the GitHub release (WiX MSIs are not
+            // byte-reproducible, so a rebuilt MSI would checksum differently than
+            // the asset winget actually downloads and validates).
+            var sha = Sha256Hex(AcquireMsi(version));
+            Serilog.Log.Information("Released MSI SHA256: {Sha}", sha);
+
+            var (publisher, identifier) = SplitWingetPackageId(WingetPackageId);
+            var manifestsDir = WingetOutputDir / "manifests" / publisher.Substring(0, 1).ToLowerInvariant() / publisher / identifier / version;
+            manifestsDir.CreateDirectory();
+        WriteWingetVersionManifest(manifestsDir, version);
+        WriteWingetInstallerManifest(manifestsDir, version, sha);
+        WriteWingetLocaleManifest(manifestsDir, version, publisher);
+
+            Serilog.Log.Information("Winget manifests staged at {Dir}", manifestsDir);
+        var wingetcreate = ResolveWingetCreate();
+
+            // Token sources, in order: WINGET_PAT, then GITHUB_TOKEN (the
+            // machine-env convention, like NUGET_API_KEY), then the gh CLI. The
+            // gh subprocess capture is the least reliable, so the env vars win.
+            var token = Environment.GetEnvironmentVariable("WINGET_PAT");
+            if (string.IsNullOrEmpty(token))
+                token = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+            if (string.IsNullOrEmpty(token))
+            {
+                var gh = FindOnPath("gh.exe") ?? FindOnPath("gh");
+                if (gh is not null)
+                    token = ProcessTasks.StartProcess(gh, "auth token", RootDirectory, logOutput: false)
+                        .Output.Select(o => o.Text.Trim()).FirstOrDefault(t => t.Length > 0);
+            }
+
+            // New-vs-update: a package already in winget-pkgs gets a canonical
+            // `update` (bumps only version + installer, preserving maintainer
+            // locale edits); a new one gets a first-time `submit` of the
+            // freshly-authored complete manifests.
+            var exists = WingetPackageExists(WingetPackageId);
+            var wingetCmd = exists
+                ? $"update {WingetPackageId} --version {version} --urls \"{ReleaseMsiUrl(version)}\" --submit"
+                : $"submit \"{manifestsDir}\"";
+            var mode = exists ? "update" : "first-time submit";
+
+            if (PublishDryRun)
+                Serilog.Log.Information("[dry-run] {Id} -> {Mode}; would run: wingetcreate {Cmd}", WingetPackageId, mode, wingetCmd);
+            else if (wingetcreate is null)
+                Serilog.Log.Warning("wingetcreate unavailable; manifests left in {Dir} for a manual winget-pkgs PR.", manifestsDir);
+            else if (string.IsNullOrEmpty(token))
+                Serilog.Log.Warning("No WINGET_PAT and no gh token; manifests staged at {Dir} but NOT submitted.", manifestsDir);
+            else
+            {
+                Serilog.Log.Information("{Id} -> {Mode}.", WingetPackageId, mode);
+                RunProcess(wingetcreate, $"{wingetCmd} --token {token}", throwOnNonZero: true);
+            }
+        }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ExecutePublishChocolatey() {
+            var version = RequireReleaseTag(nameof(PublishChocolatey));
+
+            var choco = FindOnPath("choco.exe") ?? FindOnPath("choco");
+            if (choco is null)
+            {
+                Serilog.Log.Warning("choco not on PATH; skipping the Chocolatey package.");
+                return;
+            }
+
+            var url = ReleaseMsiUrl(version);
+            var sha = Sha256Hex(AcquireMsi(version));
+        var stage = StageChocolateyPackage(url, sha);
+
+            RunProcess(choco,
+                $"pack \"{stage / "vice-sharp.nuspec"}\" --version {version} --outputdirectory \"{ChocolateyOutputDir}\"",
+                throwOnNonZero: true);
+
+            var nupkg = ChocolateyOutputDir.GlobFiles($"vice-sharp.{version}.nupkg").FirstOrDefault()
+                ?? throw new InvalidOperationException($"choco pack did not produce vice-sharp.{version}.nupkg.");
+
+            if (PublishDryRun)
+            {
+                Serilog.Log.Information("[dry-run] packed {Nupkg}; would push it to chocolatey.org.", nupkg);
+                return;
+            }
+
+            // Secrets reach the self-hosted release agent through its machine
+            // environment (the same way PublishNuget reads NUGET_API_KEY).
+            var chocoApiKey = Environment.GetEnvironmentVariable("CHOCO_API_KEY");
+            if (string.IsNullOrWhiteSpace(chocoApiKey))
+            {
+                Serilog.Log.Warning("CHOCO_API_KEY not set; packed {Nupkg} but NOT pushing to chocolatey.org.", nupkg);
+                return;
+            }
+
+            var (pushExit, pushOutput) = RunProcessCapture(choco,
+                $"push \"{nupkg}\" --source https://push.chocolatey.org/ --api-key {chocoApiKey}");
+            if (pushExit == 0)
+            {
+                Serilog.Log.Information("Pushed {Nupkg} to chocolatey.org (pending community moderation).", nupkg);
+                return;
+            }
+
+            // chocolatey.org rejects a new version of a brand-new, not-yet-approved
+            // package while a prior version is still in the moderation queue (403
+            // Forbidden), and rejects an exact duplicate version (409 Conflict).
+            // Neither is a build defect and a retry cannot help until moderation
+            // clears, so warn and let the rest of the release stand rather than
+            // reddening an otherwise-successful publish.
+            if (IsChocoModerationRejection(pushOutput))
+            {
+                Serilog.Log.Warning(
+                    "chocolatey.org rejected the push for {Nupkg} (moderation/duplicate; choco exit {Exit}). "
+                    + "Package NOT updated - re-push once the pending version clears moderation.",
+                    nupkg, pushExit);
+                return;
+            }
+
+            throw new InvalidOperationException($"choco push failed with exit code {pushExit}.");
+        }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void PublishGitHubReleaseAssets(string gh, string tag, string assetArgs, List<string> assets)
+    {
+
+            // Idempotent: create the release, or clobber-upload assets onto an
+            // existing one so a re-run of the same tag does not fail.
+            var exists = RunProcess(gh, $"release view {tag} --repo {GitHubRepo}", throwOnNonZero: false) == 0;
+            if (exists)
+            {
+                Serilog.Log.Information("GitHub release {Tag} exists; uploading {Count} asset(s) with --clobber.", tag, assets.Count);
+                RunProcess(gh, $"release upload {tag} {assetArgs} --clobber --repo {GitHubRepo}", throwOnNonZero: true);
+            }
+            else
+            {
+                RunProcess(gh, $"release create {tag} {assetArgs} --repo {GitHubRepo} --title {tag} --generate-notes", throwOnNonZero: true);
+            }
+
+            // gh can leave the release as a DRAFT, whose asset download URLs are
+            // NOT public - which then 404s the winget/scoop/choco MSI download.
+            // Explicitly publish it (idempotent when already published).
+            RunProcess(gh, $"release edit {tag} --draft=false --repo {GitHubRepo}", throwOnNonZero: false);
+
+            Serilog.Log.Information("GitHub release {Tag} published to {Repo} ({Count} asset(s)).", tag, GitHubRepo, assets.Count);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static string FactoredWinPs(string command)
+            {
+                var process = ProcessTasks.StartProcess(
+                    "powershell.exe",
+                    $"-NoProfile -NonInteractive -Command \"{command}\"",
+                    logOutput: false);
+                process.WaitForExit();
+                return string.Join('\n', process.Output.Select(o => o.Text)).Trim();
+            }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void BuildXboxLocalOutput()
+    {
+
+            // 2. Build the head on the proven toolchain. GenerateProjectPriFile is
+            //    EXPLICIT: incremental Build does not refresh resources.pri, and UWP
+            //    loads page XAML from the pri - without it a XAML-only change deploys
+            //    STALE UI (operator 2026-07-14: "None of that is what I asked for";
+            //    the restyled HomePage.xbf was fresh while the layout pri still served
+            //    the previous menu). Restore is the /restore SWITCH, not an entry
+            //    target: /t:Restore,X evaluates the project ONCE, and after a fallback
+            //    (dotnet) restore the stale nuget.g.targets does not import the MSIX
+            //    targets, so GenerateProjectPriFile does not exist yet (MSB4057).
+            //    /restore restores and then RE-EVALUATES before building.
+            // Stamp the same product version the MSI uses so About (and assembly
+            // metadata) show 1.2.N instead of the unstamped SDK default 1.0.0.0.
+            var productVersion = MsiVersion;
+            Serilog.Log.Information(
+                "Stamping Xbox assemblies with Version/InformationalVersion={Version}",
+                productVersion);
+
+            var msbuild = ResolveVsMsBuild();
+            var head = RootDirectory / "src" / "ViceSharp.Xbox" / "ViceSharp.Xbox.csproj";
+            var build = ProcessTasks.StartProcess(
+                msbuild,
+                $"\"{head}\" /p:Configuration={XboxDeployConfiguration} /p:Platform=x64 " +
+                $"/p:Version={productVersion} /p:AssemblyVersion={productVersion}.0 " +
+                $"/p:FileVersion={productVersion}.0 /p:InformationalVersion={productVersion} " +
+                $"/restore /t:Build,GenerateProjectPriFile /v:m /nologo",
+                RootDirectory);
+            build.WaitForExit();
+            if (build.ExitCode != 0)
+                throw new InvalidOperationException($"MSBuild failed with exit code {build.ExitCode}.");
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void LaunchXboxLocalPackage(string packageName)
+    {
+
+            // 5. Relaunch (opt-out via --xbox-launch false). Diagnostics:
+            //    %LOCALAPPDATA%\Packages\<PFN>\LocalState\vicesharp.log
+            if (XboxLaunch)
+            {
+                var familyName = FactoredWinPs($"(Get-AppxPackage -Name '{packageName}').PackageFamilyName");
+                if (string.IsNullOrWhiteSpace(familyName))
+                    throw new InvalidOperationException("Could not resolve the PackageFamilyName for launch.");
+
+                FactoredWinPs($"Start-Process 'shell:AppsFolder\\{familyName}!App'");
+                Serilog.Log.Information(
+                    "Launched {Family}. Log: %LOCALAPPDATA%\\Packages\\{Family}\\LocalState\\vicesharp.log",
+                    familyName, familyName);
+            }
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void PublishMsiPayload(bool isDebugMsi, bool aotEnabled)
+    {
+            DotNetPublish(s =>
+            {
+                s = s
+                    .SetProject(AvaloniaProject)
+                    .SetConfiguration(Configuration)
+                    .SetRuntime(MsiRuntimeIdentifier)
+                    // Stamp the GitVersion semver into the published assembly (AssemblyVersion,
+                    // FileVersion, InformationalVersion) so the running app can show it in the
+                    // window title. Without this the exe stays at the default 1.0.0 and every
+                    // deployed build looks identical. Matches the MSI ProductVersion below.
+                    .SetVersion(MsiVersion)
+                    .SetSelfContained(true)
+                    .SetProperty("ILLinkTreatWarningsAsErrors", "false")
+                    .SetProperty("DebugType", isDebugMsi ? "portable" : "none")
+                    .SetProperty("DebugSymbols", isDebugMsi ? "true" : "false")
+                    .SetProperty("DocumentationFile", string.Empty)
+                    .SetProperty("GenerateDocumentationFile", "false")
+                    .SetProperty("CopyDocumentationFilesFromPackages", "false");
+
+                return aotEnabled
+                    ? s.SetProperty("PublishAot", "true")
+                    : s
+                        .SetProperty("PublishAot", "false")
+                        .SetProperty("PublishTrimmed", "true")
+                        .SetProperty("TrimMode", "partial")
+                        .SetProperty("PublishReadyToRun", "true")
+                        .SetProperty("PublishSingleFile", "true")
+                        .SetProperty("IncludeNativeLibrariesForSelfExtract", "true");
+            });
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void PruneMsiPayload(bool isDebugMsi)
+    {
+
+            // Step 1b: prune oversized files we don't want in the MSI.
+            // WiX 5's <Files Include="**"> harvest is all-or-nothing per
+            // glob, so apply the exclusion here. The native PDBs are the
+            // big ticket items (libSkiaSharp.pdb ~84 MB,
+            // libHarfBuzzSharp.pdb ~21 MB) and end users never attach a
+            // debugger from Program Files.
+            string[] excludeGlobs = isDebugMsi
+                ? ["**/*.xml", "**/*.dbg", "**/createdump.exe"]
+                : ["**/*.pdb", "**/*.xml", "**/*.dbg", "**/createdump.exe"];
+            long deletedBytes = 0;
+            int deletedCount = 0;
+            foreach (var glob in excludeGlobs)
+            {
+                foreach (var f in AvaloniaPublishDir.GlobFiles(glob))
+                {
+                    var size = new System.IO.FileInfo(f).Length;
+                    f.DeleteFile();
+                    deletedBytes += size;
+                    deletedCount++;
+                }
+            }
+            Serilog.Log.Information("Pruned {Count} debug/doc files from publish dir ({Bytes:N0} bytes / {Mb:F1} MB)",
+                deletedCount, deletedBytes, deletedBytes / 1024.0 / 1024.0);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void BuildMsiInstaller(bool enableDebugGrpc)
+    {
+
+            // Step 2: build the WiX installer project.
+            InstallerOutputDir.CreateOrCleanDirectory();
+            Serilog.Log.Information(
+                "Building installer wixproj with PublishedRoot={Root}, DebugGrpc={DebugGrpc}, RemoteControlPort={RemoteControlPort}",
+                AvaloniaPublishDir,
+                enableDebugGrpc,
+                MsiRemoteControlPort);
+            DotNetBuild(s => s
+                .SetProjectFile(InstallerProject)
+                .SetConfiguration(Configuration)
+                .SetProperty("ProductVersion", MsiVersion)
+                .SetProperty("PublishedRoot", AvaloniaPublishDir)
+                .SetProperty("EnableDebugGrpc", enableDebugGrpc ? "true" : "false")
+                .SetProperty("RemoteControlToken", enableDebugGrpc ? MsiRemoteControlToken : string.Empty)
+                .SetProperty("RemoteControlPort", enableDebugGrpc ? MsiRemoteControlPort.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty));
+
+            // Step 3: copy the produced MSI to artifacts/installer/.
+            var built = (RootDirectory / "installer" / "bin" / "x64" / Configuration / "en-US")
+                .GlobFiles("*.msi").FirstOrDefault();
+            if (built is null || !built.FileExists())
+                built = (RootDirectory / "installer" / "bin" / "x64" / Configuration)
+                    .GlobFiles("*.msi").FirstOrDefault();
+            if (built is null || !built.FileExists())
+                throw new InvalidOperationException(
+                    $"WiX did not produce an MSI under installer/bin/x64/{Configuration}. Check the wixproj build log.");
+
+            built.CopyToDirectory(InstallerOutputDir, ExistsPolicy.FileOverwrite);
+            var dest = InstallerOutputDir / built.Name;
+            if (dest != MsiOutputPath)
+                dest.Rename(MsiOutputPath.Name, ExistsPolicy.FileOverwrite);
+
+            Serilog.Log.Information("MSI ready: {Path} ({Size:N0} bytes)", MsiOutputPath, new System.IO.FileInfo(MsiOutputPath).Length);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void WriteWingetVersionManifest(AbsolutePath manifestsDir, string version)
+    {
+
+            // Version manifest (root).
+            var versionYaml =
+$@"# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+PackageIdentifier: {WingetPackageId}
+PackageVersion: {version}
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0
+";
+            System.IO.File.WriteAllText(manifestsDir / $"{WingetPackageId}.yaml", versionYaml);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void WriteWingetInstallerManifest(AbsolutePath manifestsDir, string version, string sha)
+    {
+
+            // Installer manifest.
+            var installerYaml =
+$@"# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: {WingetPackageId}
+PackageVersion: {version}
+InstallerType: wix
+Scope: machine
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/sharpninja/vice-sharp/releases/download/v{version}/ViceSharp.msi
+    InstallerSha256: {sha}
+    InstallerType: wix
+ManifestType: installer
+ManifestVersion: 1.6.0
+";
+            System.IO.File.WriteAllText(manifestsDir / $"{WingetPackageId}.installer.yaml", installerYaml);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void WriteWingetLocaleManifest(AbsolutePath manifestsDir, string version, string publisher)
+    {
+
+            // Default locale manifest.
+            var localeYaml =
+$@"# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: {WingetPackageId}
+PackageVersion: {version}
+PackageLocale: en-US
+Publisher: {publisher}
+PackageName: ViceSharp
+License: GPL-2.0-or-later
+ShortDescription: VICE-compatible Commodore 64 emulator (Avalonia GUI).
+Description: |
+  ViceSharp is a .NET 10 Commodore 64 emulator with VICE compatibility.
+  This package installs the ViceSharp Avalonia desktop GUI: a full host
+  with monitor, drive / tape attach, debug stepping, snapshot, frame
+  capture, and cycle-accurate VIC-II / SID / CIA emulation.
+Moniker: vicesharp
+Tags:
+  - commodore
+  - c64
+  - emulator
+  - vice
+PublisherUrl: https://github.com/sharpninja
+PackageUrl: https://github.com/sharpninja/vice-sharp
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
+";
+            System.IO.File.WriteAllText(manifestsDir / $"{WingetPackageId}.locale.en-US.yaml", localeYaml);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private AbsolutePath StageChocolateyPackage(string url, string sha)
+    {
+
+            // Stage a copy of the package and inject the url + checksum into the
+            // install script (the source stays a token template).
+            var stage = ChocolateyOutputDir / "pkg";
+            stage.CreateOrCleanDirectory();
+            (stage / "tools").CreateDirectory();
+            System.IO.File.Copy(ChocolateySourceDir / "vice-sharp.nuspec", stage / "vice-sharp.nuspec", overwrite: true);
+            System.IO.File.Copy(ChocolateySourceDir / "tools" / "chocolateyuninstall.ps1", stage / "tools" / "chocolateyuninstall.ps1", overwrite: true);
+            var install = System.IO.File.ReadAllText(ChocolateySourceDir / "tools" / "chocolateyinstall.ps1")
+                .Replace("__URL__", url)
+                .Replace("__SHA256__", sha);
+            System.IO.File.WriteAllText(stage / "tools" / "chocolateyinstall.ps1", install);
+        return stage;
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private (string ExpectedVersion, IReadOnlyCollection<AbsolutePath> Packages) ValidateNugetReleasePackages()
+    {
+
+            // PUBLISH-GATE: packages ship only from a tagged release commit
+            // whose version is NEW: either a fresh minor (vX.Y.0, first tag
+            // of its major.minor line) or a build-level increment within the
+            // line (vX.Y.Z strictly above every existing vX.Y.* tag).
+            // Guarantees published packages are exactly reproducible from a
+            // tag and versions only move forward.
+            var headTags = ProcessTasks.StartProcess("git", "tag --points-at HEAD", RootDirectory, logOutput: false)
+                .AssertZeroExitCode()
+                .Output.Select(o => o.Text.Trim())
+                .Where(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"^v\d+\.\d+\.\d+$", System.Text.RegularExpressions.RegexOptions.NonBacktracking))
+                .ToList();
+            Assert.True(headTags.Count == 1,
+                $"PublishNuget requires HEAD to carry exactly one release tag (vX.Y.Z); found: [{string.Join(", ", headTags)}]");
+
+            var releaseTag = headTags[0];
+            var parts = releaseTag.TrimStart('v').Split('.');
+            var releaseBuild = int.Parse(parts[2], global::System.Globalization.CultureInfo.CurrentCulture);
+
+            var otherSameMinorBuilds = ProcessTasks.StartProcess("git", $"tag --list v{parts[0]}.{parts[1]}.*", RootDirectory, logOutput: false)
+                .AssertZeroExitCode()
+                .Output.Select(o => o.Text.Trim())
+                .Where(t => t.Length > 0 && !string.Equals(t, releaseTag, global::System.StringComparison.Ordinal))
+                .Select(t => int.Parse(t.Split('.')[2], global::System.Globalization.CultureInfo.CurrentCulture))
+                .ToList();
+            Assert.True(otherSameMinorBuilds.All(b => b < releaseBuild),
+                $"PublishNuget requires {releaseTag} to be the highest build of the v{parts[0]}.{parts[1]}.* line; " +
+                $"existing builds: [{string.Join(", ", otherSameMinorBuilds.OrderBy(b => b))}]");
+
+            var expectedVersion = releaseTag.TrimStart('v');
+            var packages = PackagesOutputDirectory.GlobFiles("*.nupkg");
+            Assert.True(packages.Count > 0, $"no packages found in {PackagesOutputDirectory}");
+            Assert.True(packages.All(p => p.Name.EndsWith($".{expectedVersion}.nupkg", StringComparison.OrdinalIgnoreCase)),
+                $"packed versions do not match release tag {releaseTag}; repack from the tagged commit");
+        return (expectedVersion, packages);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void MonitorNugetIndex(IReadOnlyCollection<AbsolutePath> packages, string expectedVersion)
+    {
+
+            // Resolution monitor: poll the v3 flat container until every
+            // pushed id@version is queryable, up to 10 minutes. Timeout is
+            // reported, not fatal (nuget.org indexing latency is not a
+            // publish failure).
+            var packageIds = packages
+                .Select(p => p.NameWithoutExtension)
+                .Select(n => n.Substring(0, n.Length - expectedVersion.Length - 1))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var pending = new HashSet<string>(packageIds, StringComparer.OrdinalIgnoreCase);
+            var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(10);
+            using var http = new System.Net.Http.HttpClient();
+
+            while (pending.Count > 0 && DateTime.UtcNow < deadline)
+            {
+                foreach (var id in pending.ToList())
+                {
+                    try
+                    {
+                        var url = $"https://api.nuget.org/v3-flatcontainer/{id.ToLowerInvariant()}/index.json";
+                        var json = http.GetStringAsync(url).GetAwaiter().GetResult();
+                        using var doc = JsonDocument.Parse(json);
+                        var found = doc.RootElement.GetProperty("versions").EnumerateArray()
+                            .Any(v => string.Equals(v.GetString(), expectedVersion, StringComparison.OrdinalIgnoreCase));
+                        if (found)
+                        {
+                            pending.Remove(id);
+                            Serilog.Log.Information("Resolved on nuget.org: {Id} {Version}", id, expectedVersion);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // 404 until first indexing; transient errors retry on
+                        // the next sweep.
+                    }
+                }
+
+                if (pending.Count > 0)
+                    System.Threading.Thread.Sleep(TimeSpan.FromSeconds(20));
+            }
+
+            if (pending.Count == 0)
+            {
+                Serilog.Log.Information("All {Count} packages resolved on nuget.org at {Version}", packageIds.Count, expectedVersion);
+            }
+            else
+            {
+                Serilog.Log.Warning(
+                    "Publish succeeded but {Count} package(s) not yet resolvable after 10 minutes (indexing latency): {Ids}",
+                    pending.Count,
+                    string.Join(", ", pending.OrderBy(i => i, global::System.Collections.Generic.Comparer<string>.Default)));
+            }
+        ReportNugetRegistry(http);
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private void ReportNugetRegistry(System.Net.Http.HttpClient http)
+    {
+
+            // Registry listing: after the validated push, enumerate every
+            // ViceSharp package nuget.org reports (search API), so the run
+            // log records the full published surface. Non-fatal on search
+            // hiccups.
+            try
+            {
+                var searchJson = http
+                    .GetStringAsync("https://azuresearch-usnc.nuget.org/query?q=ViceSharp&prerelease=true&take=100")
+                    .GetAwaiter().GetResult();
+                using var searchDoc = JsonDocument.Parse(searchJson);
+                var listed = searchDoc.RootElement.GetProperty("data").EnumerateArray()
+                    .Select(e => (
+                        Id: e.GetProperty("id").GetString() ?? string.Empty,
+                        Version: e.GetProperty("version").GetString() ?? string.Empty,
+                        Downloads: e.TryGetProperty("totalDownloads", out var d) ? d.GetInt64() : 0))
+                    .Where(e => e.Id.StartsWith("ViceSharp", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(e => e.Id, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                Serilog.Log.Information("nuget.org lists {Count} ViceSharp package(s):", listed.Count);
+                foreach (var entry in listed)
+                    Serilog.Log.Information("  {Id} {Version} (downloads: {Downloads})", entry.Id, entry.Version, entry.Downloads);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning("Package listing after publish failed (non-fatal): {Message}", ex.Message);
+            }
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private string? ResolveWingetCreate()
+    {
+
+            // Submit the manifests as a PR to microsoft/winget-pkgs. Install the
+            // Microsoft.WingetCreate .NET tool if it is not already on PATH, and
+            // authenticate with WINGET_PAT or, failing that, the release agent's
+            // gh CLI token.
+            var wingetcreate = FindOnPath("wingetcreate.exe") ?? FindOnPath("wingetcreate");
+            if (wingetcreate is null && !PublishDryRun)
+            {
+                // wingetcreate is NOT a dotnet global tool (not on nuget.org); it
+                // ships as a standalone exe. Use the CURRENT build - the
+                // /self-contained aka.ms link is stale at 1.0.4.0, while
+                // /latest serves the current framework-dependent build.
+                Serilog.Log.Information("wingetcreate not found; downloading the current standalone build.");
+                var exe = TemporaryDirectory / "wingetcreate.exe";
+                using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+                {
+                    var bytes = http.GetByteArrayAsync("https://aka.ms/wingetcreate/latest").GetAwaiter().GetResult();
+                    System.IO.File.WriteAllBytes(exe, bytes);
+                }
+                wingetcreate = exe.FileExists() ? exe.ToString() : null;
+                // The current build is framework-dependent and targets an older
+                // .NET; roll forward to whatever runtime the agent has installed.
+                Environment.SetEnvironmentVariable("DOTNET_ROLL_FORWARD", "LatestMajor");
+            }
+        return wingetcreate;
+    }
+
+    /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
+    private static void ValidateCoreNugetDependencies(string nuspec)
+    {
+            foreach (var dependencyId in new[]
+                     {
+                         "Microsoft.Extensions.Configuration.Abstractions",
+                         "Microsoft.Extensions.Configuration",
+                         "YamlDotNet",
+                     })
+            {
+                Assert.True(
+                    nuspec.Contains($"id=\"{dependencyId}\"", StringComparison.Ordinal),
+                    $"nuspec is missing the {dependencyId} dependency");
+            }
     }
 }

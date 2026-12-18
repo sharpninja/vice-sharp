@@ -6,12 +6,15 @@ namespace ViceSharp.OracleContract.Tests;
 /// REAL-C64-PHI2-AEC-001 (PLAN-NATIVERESTORE-001 D5, F10; PLAN-VICE-IMMUTABLE-001 deferred real gate): trace-level
 /// reference evidence from the oracle side over retained x64sc VICE_OBS traces (the committed resume windows of the
 /// D5 receipt and any committed equivalence head sample). Asserts that every CPU read, write and dummy access occurs
-/// on PHI2 with AEC high, and that the recorded AEC equals the approved A2 derivation (OBSERVATION-RECORD-SLICE.md:
+/// on PHI2 with AEC high, and that the recorded AEC equals the historical A2 derivation (OBSERVATION-RECORD-SLICE.md:
 /// low on every PHI1; low on PHI2 once BA has been low for three consecutive cycles including the current one)
 /// wherever three cycles of BA history exist in the trace. A negative control trace proves the assertion rejects a
 /// PHI1 access, an AEC-low access and a derivation mismatch. TR-CYCLE-001 AC4 itself concerns the managed core and
 /// stays pending with PLAN-VICEORACLE-001 task 5 until Phase E; this test does not claim it.
+/// 2026-11-24, Phase E A2: these committed Phase D captures predate the pinned
+/// VIC-II prefetch amendment. Verify their recorded formula as historical evidence.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class RealC64Phi2AecTraceTests
 {
     /// <summary>One VICE_OBS record: VICE_OBS,1,halfCycle,phase,aec,ba,access,address,data,mask,stolen,clock.</summary>
@@ -20,9 +23,9 @@ public sealed class RealC64Phi2AecTraceTests
     internal static Obs Parse(string line)
     {
         var c = line.Split(',');
-        if (c.Length != 12 || c[0] != "VICE_OBS" || c[1] != "1") throw new FormatException("not a step 1 record: " + line);
-        return new Obs(long.Parse(c[2], System.Globalization.CultureInfo.InvariantCulture), c[3], c[4] == "1", c[5] == "1", c[6],
-            int.Parse(c[7], System.Globalization.CultureInfo.InvariantCulture), c[8], int.Parse(c[9], System.Globalization.CultureInfo.InvariantCulture), c[10] == "1",
+        if (c.Length != 12 || !string.Equals(c[0], "VICE_OBS", global::System.StringComparison.Ordinal) || !string.Equals(c[1], "1", global::System.StringComparison.Ordinal)) throw new FormatException("not a step 1 record: " + line);
+        return new Obs(long.Parse(c[2], System.Globalization.CultureInfo.InvariantCulture), c[3], string.Equals(c[4], "1", global::System.StringComparison.Ordinal), string.Equals(c[5], "1", global::System.StringComparison.Ordinal), c[6],
+            int.Parse(c[7], System.Globalization.CultureInfo.InvariantCulture), c[8], int.Parse(c[9], System.Globalization.CultureInfo.InvariantCulture), string.Equals(c[10], "1", global::System.StringComparison.Ordinal),
             ulong.Parse(c[11], System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -43,10 +46,10 @@ public sealed class RealC64Phi2AecTraceTests
             if (r.Access is "read" or "write" or "dummy")
             {
                 accesses++;
-                Assert.True(r.Phase == "PHI2", $"half-cycle {r.HalfCycle} (clock {r.Clock}): CPU {r.Access} on {r.Phase}");
+                Assert.True(string.Equals(r.Phase, "PHI2", global::System.StringComparison.Ordinal), $"half-cycle {r.HalfCycle} (clock {r.Clock}): CPU {r.Access} on {r.Phase}");
                 Assert.True(r.Aec, $"half-cycle {r.HalfCycle} (clock {r.Clock}): CPU {r.Access} with AEC low");
             }
-            if (r.Phase == "PHI1")
+            if (string.Equals(r.Phase, "PHI1", global::System.StringComparison.Ordinal))
             {
                 Assert.False(r.Aec, $"half-cycle {r.HalfCycle} (clock {r.Clock}): AEC high on PHI1 (A2: the VIC-II owns PHI1)");
                 continue;

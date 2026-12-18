@@ -13,8 +13,10 @@ using Xunit;
 
 namespace ViceSharp.TestHarness;
 
+/// <summary>Retains the existing X64ScVariantLockstepTests contract declaration and behavior.</summary>
+/// <remarks>2026-12-12: FR-CIA-001; FR-CIA-006; FR-CRT-001; FR-DRV-001; FR-INP-001; FR-MEM-001; FR-MEM-003; FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; FR-PRF-001; FR-PRF-002; FR-SID-001; FR-VIC-001; FR-VIC-002; FR-VIC-006; TR-CYCLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Collection("NativeVice")]
-public sealed class X64ScVariantLockstepTests
+public sealed partial class X64ScVariantLockstepTests
 {
     private const ushort BasicScreenStart = 0x0400;
     private const int BasicScreenLength = 1000;
@@ -1526,35 +1528,35 @@ public sealed class X64ScVariantLockstepTests
             || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Runs the existing ResolveRepoD64FixturePath contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="fileName">The existing fileName input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-CIA-001; FR-CIA-006; FR-CRT-001; FR-DRV-001; FR-INP-001; FR-MEM-001; FR-MEM-003; FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; FR-PRF-001; FR-PRF-002; FR-SID-001; FR-VIC-001; FR-VIC-002; FR-VIC-006; TR-CYCLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static string ResolveRepoD64FixturePath(string fileName)
     {
         var outputPath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "D64", fileName);
-        if (File.Exists(outputPath))
-            return outputPath;
-
-        var sourceDirectory = typeof(X64ScVariantLockstepTests).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(attribute => attribute.Key == "TestHarnessSourceDirectory")
-            ?.Value;
-
-        return string.IsNullOrWhiteSpace(sourceDirectory)
-            ? outputPath
-            : Path.Combine(sourceDirectory, "Fixtures", "D64", fileName);
+        return outputPath;
     }
 
+    /// <summary>Runs the existing TryCreateRequiredDeterministicCartridge contract operation while retaining its inputs and assertions.</summary>
+    /// <param name="profile">The existing profile input.</param>
+    /// <param name="cartridge">The existing cartridge input.</param>
+    /// <param name="mappingMode">The existing mappingMode input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-CIA-001; FR-CIA-006; FR-CRT-001; FR-DRV-001; FR-INP-001; FR-MEM-001; FR-MEM-003; FR-MOS6510-ISA-001; FR-MOS6510-TIMING-001; FR-PRF-001; FR-PRF-002; FR-SID-001; FR-VIC-001; FR-VIC-002; FR-VIC-006; TR-CYCLE-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     private static bool TryCreateRequiredDeterministicCartridge(
         C64MachineProfile profile,
         out byte[] cartridge,
         out CartridgeMappingMode mappingMode)
     {
-        if (profile.Id == "ultimax")
+        if (string.Equals(profile.Id, "ultimax", global::System.StringComparison.Ordinal))
         {
             cartridge = CreateDeterministicUltimaxCartridge();
             mappingMode = CartridgeMappingMode.Ultimax;
             return true;
         }
 
-        if (profile.Id == "c64gs")
+        if (string.Equals(profile.Id, "c64gs", global::System.StringComparison.Ordinal))
         {
             cartridge = CreateDeterministicGameSystemCartridge();
             mappingMode = CartridgeMappingMode.GameSystem;

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Cpu;
 
 namespace ViceSharp.Core;
 
@@ -19,6 +20,7 @@ public sealed class CoordinatorMachine : IMachine
 {
     private readonly IMachine _host;
     private readonly SystemCoordinator _coordinator;
+    private readonly Action _stepCoordinator;
     private readonly int _hostCyclesPerFrame;
 
     public CoordinatorMachine(
@@ -34,6 +36,7 @@ public sealed class CoordinatorMachine : IMachine
 
         _host = host;
         _coordinator = coordinator;
+        _stepCoordinator = coordinator.Step;
         _hostCyclesPerFrame = hostCyclesPerFrame;
         IecBus = iecBus;
     }
@@ -87,9 +90,20 @@ public sealed class CoordinatorMachine : IMachine
 
     public void RunFrame() => _coordinator.Step(_hostCyclesPerFrame);
 
+    /// <summary>
+    /// 2026-11-26, FR-CPU-TRACE-001 and TR-PUBSUB-CPU-001.
+    /// Use the same staged CPU boundary when the rig coordinates other systems.
+    /// 2026-11-27, TR-LIB-001 ac-step-after-vic-dma-hold. Keep stepping the coordinator during an opcode-fetch hold.
+    /// </summary>
     public void StepInstruction()
     {
         var cpu = _host.PrimaryCpu;
+        if ((cpu as Mos6502)?.ActiveCycleExecution is { } staged)
+        {
+            staged.StepInstruction(_stepCoordinator);
+            return;
+        }
+
         do
         {
             _coordinator.Step();
@@ -98,4 +112,10 @@ public sealed class CoordinatorMachine : IMachine
     }
 
     public void Reset() => _coordinator.Reset();
+
+    /// <summary>
+    /// 2026-11-25, FR-HOST-006 and FR-MOS6510-PORT-001 ac-06.
+    /// Warm-reset the host through the same coordinator that resets its peripherals.
+    /// </summary>
+    public void WarmReset() => _coordinator.WarmReset();
 }

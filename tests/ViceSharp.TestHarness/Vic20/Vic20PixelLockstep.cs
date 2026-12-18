@@ -9,6 +9,7 @@ using Xunit;
 /// FR-VIC20-001 / TR-VIC20-PIXEL-001: palette-index then BGRA framebuffer
 /// SequenceEqual managed vs xvic. Sync: identical step count after reset.
 /// </summary>
+/// <remarks>2026-12-12: FR-VIC20-001; TR-VIC20-PIXEL-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 [Collection("NativeVice")]
 public sealed class Vic20PixelLockstep
 {
@@ -67,6 +68,7 @@ public sealed class Vic20PixelLockstep
     /// Use case: READY PAL pixel lockstep.
     /// Acceptance: Failed=0 for this fact when xvic is available.
     /// </summary>
+    /// <remarks>2026-12-12: FR-VIC20-001; TEST-VIC20-001; TR-VIC20-PIXEL-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     [Trait("Category", "ShimLegacy")]
     public void Bgra_ReadyPal_SequenceEqual()
@@ -116,21 +118,7 @@ public sealed class Vic20PixelLockstep
                 break;
             }
         }
-
-        var dump = new System.Text.StringBuilder();
-        var seen = new bool[16];
-        var pixels = nW * nH;
-        for (var p = 0; p < pixels; p++)
-        {
-            var idx = nIdx[p] & 0x0F;
-            if (seen[idx])
-                continue;
-            seen[idx] = true;
-            var o = p * 4;
-            dump.Append(
-                $" idx{idx}: nB={nBgra[o]:X2} nG={nBgra[o + 1]:X2} nR={nBgra[o + 2]:X2}" +
-                $" mB={mBgra[o]:X2} mG={mBgra[o + 1]:X2} mR={mBgra[o + 2]:X2}");
-        }
+        var dump = BanachDescribePalPixelMismatch(nIdx, nBgra, mBgra, nW, nH);
 
         var px = first / 4;
         throw new Xunit.Sdk.XunitException(
@@ -199,6 +187,7 @@ public sealed class Vic20PixelLockstep
     /// Use case: READY NTSC pixel lockstep.
     /// Acceptance: Failed=0 when xvic is available.
     /// </summary>
+    /// <remarks>2026-12-12: FR-VIC20-001; TEST-VIC20-001; TR-VIC20-PIXEL-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
     [Fact]
     [Trait("Category", "ShimLegacy")]
     public void Bgra_ReadyNtsc_SequenceEqual()
@@ -244,20 +233,7 @@ public sealed class Vic20PixelLockstep
                 break;
             }
         }
-
-        var dump = new System.Text.StringBuilder();
-        var seen = new bool[16];
-        for (var p = 0; p < nW * nH; p++)
-        {
-            var idx = nIdx[p] & 0x0F;
-            if (seen[idx])
-                continue;
-            seen[idx] = true;
-            var o = p * 4;
-            dump.Append(
-                $" idx{idx}: nRGB=({nBgra[o + 2]:X2},{nBgra[o + 1]:X2},{nBgra[o]:X2})" +
-                $" mRGB=({mBgra[o + 2]:X2},{mBgra[o + 1]:X2},{mBgra[o]:X2})");
-        }
+        var dump = BanachDescribeNtscPixelMismatch(nIdx, nBgra, mBgra, nW, nH);
 
         throw new Xunit.Sdk.XunitException(
             $"NTSC native BGRA mismatch first={first} n=0x{nBgra[first]:X2} m=0x{mBgra[first]:X2}.{dump}");
@@ -317,5 +293,60 @@ public sealed class Vic20PixelLockstep
         throw new Xunit.Sdk.XunitException(
             $"{label} mismatch first={first} (x={first % w},y={first / w}) " +
             $"n=0x{native[first]:X2} m=0x{managed[first]:X2} w={w} h={h}");
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="nIdx">The existing nIdx input.</param>
+    /// <param name="nBgra">The existing nBgra input.</param>
+    /// <param name="mBgra">The existing mBgra input.</param>
+    /// <param name="nW">The existing nW input.</param>
+    /// <param name="nH">The existing nH input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-VIC20-001; TEST-VIC20-001; TR-VIC20-PIXEL-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static System.Text.StringBuilder BanachDescribePalPixelMismatch(byte[] nIdx, byte[] nBgra, byte[] mBgra, int nW, int nH) {
+
+        var dump = new System.Text.StringBuilder();
+        var seen = new bool[16];
+        var pixels = nW * nH;
+        for (var p = 0; p < pixels; p++)
+        {
+            var idx = nIdx[p] & 0x0F;
+            if (seen[idx])
+                continue;
+            seen[idx] = true;
+            var o = p * 4;
+            dump.Append(global::System.Globalization.CultureInfo.CurrentCulture,
+                $" idx{idx}: nB={nBgra[o]:X2} nG={nBgra[o + 1]:X2} nR={nBgra[o + 2]:X2}" +
+                $" mB={mBgra[o]:X2} mG={mBgra[o + 1]:X2} mR={mBgra[o + 2]:X2}");
+        }
+
+        return dump;
+    }
+
+    /// <summary>2026-12-12: Preserve this contract's original ordered operations, inputs, assertions and lifetime boundaries.</summary>
+    /// <param name="nIdx">The existing nIdx input.</param>
+    /// <param name="nBgra">The existing nBgra input.</param>
+    /// <param name="mBgra">The existing mBgra input.</param>
+    /// <param name="nW">The existing nW input.</param>
+    /// <param name="nH">The existing nH input.</param>
+    /// <returns>The original contract result, with values and ordering unchanged.</returns>
+    /// <remarks>2026-12-12: FR-VIC20-001; TEST-VIC20-001; TR-VIC20-PIXEL-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
+    private static System.Text.StringBuilder BanachDescribeNtscPixelMismatch(byte[] nIdx, byte[] nBgra, byte[] mBgra, int nW, int nH) {
+
+        var dump = new System.Text.StringBuilder();
+        var seen = new bool[16];
+        for (var p = 0; p < nW * nH; p++)
+        {
+            var idx = nIdx[p] & 0x0F;
+            if (seen[idx])
+                continue;
+            seen[idx] = true;
+            var o = p * 4;
+            dump.Append(global::System.Globalization.CultureInfo.CurrentCulture,
+                $" idx{idx}: nRGB=({nBgra[o + 2]:X2},{nBgra[o + 1]:X2},{nBgra[o]:X2})" +
+                $" mRGB=({mBgra[o + 2]:X2},{mBgra[o + 1]:X2},{mBgra[o]:X2})");
+        }
+
+        return dump;
     }
 }

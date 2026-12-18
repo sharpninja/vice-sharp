@@ -74,6 +74,7 @@ public sealed class EmulatorHostServiceTests
     /// Use case: Media creation raises a known argument, I/O, or access error.
     /// Acceptance: The RPC returns InvalidArgument with the original reason.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Theory]
     [InlineData("Argument")]
     [InlineData("IO")]
@@ -82,7 +83,7 @@ public sealed class EmulatorHostServiceTests
     {
         Exception failure = kind switch
         {
-            "Argument" => new ArgumentException("Synthetic invalid disk."),
+            "Argument" => new ArgumentException("Synthetic invalid disk.", paramName: null),
             "IO" => new IOException("Synthetic disk read failed."),
             _ => new UnauthorizedAccessException("Synthetic disk access denied."),
         };
@@ -103,6 +104,7 @@ public sealed class EmulatorHostServiceTests
     /// Use case: The media factory encounters an unexpected implementation error.
     /// Acceptance: The exception propagates with its original reason.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Fact]
     public async Task CreateSessionAsync_UnexpectedFactoryFailure_RemainsException()
     {
@@ -110,7 +112,7 @@ public sealed class EmulatorHostServiceTests
             new FailingRuntimeFactory(new NotSupportedException("Synthetic unrelated failure.")));
 
         await Assert.ThrowsAsync<NotSupportedException>(async () =>
-            await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), TestContext.Current.CancellationToken));
+            await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), TestContext.Current.CancellationToken).ConfigureAwait(true));
     }
 
     /// <summary>
@@ -601,6 +603,7 @@ public sealed class EmulatorHostServiceTests
     /// any registry lookup or state mutation occurs. This is the
     /// shared cancellation contract for the host-RPC boundary.
     /// </summary>
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     [Theory]
     [InlineData("CreateSession")]
     [InlineData("GetStatus")]
@@ -621,25 +624,25 @@ public sealed class EmulatorHostServiceTests
             switch (method)
             {
                 case "CreateSession":
-                    await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), cts.Token);
+                    await service.CreateSessionAsync(new CreateEmulatorSessionRequest(), cts.Token).ConfigureAwait(true);
                     break;
                 case "GetStatus":
-                    await service.GetStatusAsync(sessionRequest, cts.Token);
+                    await service.GetStatusAsync(sessionRequest, cts.Token).ConfigureAwait(true);
                     break;
                 case "Start":
-                    await service.StartAsync(sessionRequest, cts.Token);
+                    await service.StartAsync(sessionRequest, cts.Token).ConfigureAwait(true);
                     break;
                 case "StepCycle":
-                    await service.StepCycleAsync(new StepCycleRequest("anything", 1), cts.Token);
+                    await service.StepCycleAsync(new StepCycleRequest("anything", 1), cts.Token).ConfigureAwait(true);
                     break;
                 case "RewindFrame":
-                    await service.RewindFrameAsync(new RewindFrameRequest("anything", 1), cts.Token);
+                    await service.RewindFrameAsync(new RewindFrameRequest("anything", 1), cts.Token).ConfigureAwait(true);
                     break;
                 case "SetLimiterRate":
-                    await service.SetLimiterRateAsync(new SetLimiterRateRequest("anything", 100), cts.Token);
+                    await service.SetLimiterRateAsync(new SetLimiterRateRequest("anything", 100), cts.Token).ConfigureAwait(true);
                     break;
                 case "CloseSession":
-                    await service.CloseSessionAsync(sessionRequest, cts.Token);
+                    await service.CloseSessionAsync(sessionRequest, cts.Token).ConfigureAwait(true);
                     break;
                 default:
                     throw new InvalidOperationException(method);
@@ -661,11 +664,12 @@ public sealed class EmulatorHostServiceTests
         public EmulatorRuntimeSession Create(CreateEmulatorSessionRequest request) => throw failure;
     }
 
+    /// <remarks>2026-12-12: FR-DRVTRUE-001 (existing criteria: ac-01, ac-02, ac-03, ac-04, ac-05). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
     private static async Task<string> CreateSessionAsync(EmulatorHostService service)
     {
         var response = await service.CreateSessionAsync(
             new CreateEmulatorSessionRequest(MinimalHostArchitectureDescriptor.ArchitectureId),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.Equal(RpcStatusCode.Ok, response.Status.Code);
         return response.SessionId;
     }

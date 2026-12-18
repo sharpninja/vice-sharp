@@ -12,6 +12,7 @@ namespace ViceSharp.Library.Tests.Covers;
 /// FR-ROMM-COVER-001 (AC-COVER-01). Use case: public cover URLs must be fetched without auth, while
 /// server-relative cover paths must carry the bearer token.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 [Trait("Category", "Library")]
 public sealed class RomMCoverImageSourceTests
 {
@@ -55,7 +56,7 @@ public sealed class RomMCoverImageSourceTests
         var source = new RomMCoverImageSource(auth, anon);
 
         Func<Task> act = async () =>
-            (await source.OpenCoverAsync(new CoverRef(null, "https://attacker.invalid/steal"), ct)).Dispose();
+            (await (source.OpenCoverAsync(new CoverRef(null, "https://attacker.invalid/steal"), ct)).ConfigureAwait(true)).Dispose();
 
         await act.Should().ThrowAsync<ArgumentException>();
         authHandler.Requests.Should().BeEmpty();

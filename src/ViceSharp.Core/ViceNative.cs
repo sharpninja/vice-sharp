@@ -10,6 +10,7 @@ namespace ViceSharp.Core;
 /// <summary>
 /// Native VICE library interop binding
 /// </summary>
+/// <remarks>Analyzer repair context (2026-12-12): TR-LOCKSTEP-VSF-001 ac-03. Preserve the documented contract while making declarations, comparisons, synchronization or method structure explicit; this records change context, not acceptance.</remarks>
 public static unsafe partial class ViceNative
 {
     private const string LibraryName = "vice_x64";
@@ -80,7 +81,7 @@ public static unsafe partial class ViceNative
     private static IntPtr LoadNativeWithSiblingSearch(string libraryName, string fullPath)
     {
         var dir = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(dir) && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        if (!string.IsNullOrEmpty(dir) && OperatingSystem.IsWindows())
             NativeMethods.SetDllDirectory(dir);
         try
         {
@@ -95,7 +96,7 @@ public static unsafe partial class ViceNative
         }
         finally
         {
-            if (!string.IsNullOrEmpty(dir) && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (!string.IsNullOrEmpty(dir) && OperatingSystem.IsWindows())
                 NativeMethods.SetDllDirectory(null!);
         }
     }
@@ -321,6 +322,19 @@ public static unsafe partial class ViceNative
 
         return new ViceNativeInstance(handle);
     }
+
+    /// <summary>2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. Acquire the C64 snapshot runtime without waiting under the native lock.</summary>
+    internal static (int Status, IViceNative? Native) TryCreateSnapshotInstance(string modelSelector)
+    {
+        if (!IsAvailable)
+            throw new DllNotFoundException(AvailabilityMessage);
+
+        int status = TryCreateSnapshotModel(modelSelector, out var handle);
+        return (status, status == 0 && handle != IntPtr.Zero ? new ViceNativeInstance(handle) : null);
+    }
+
+    [LibraryImport(LibraryName, EntryPoint = "vice_machine_try_create_model", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int TryCreateSnapshotModel(string selector, out IntPtr handle);
 
     public static byte GetCpuRegister(IntPtr instance, int registerId)
     {
@@ -787,13 +801,13 @@ public static unsafe partial class ViceNative
 
     private static IEnumerable<string> GetCandidateFileNames(string baseName)
     {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        if (OperatingSystem.IsWindows())
         {
             yield return $"{baseName}.dll";
             yield break;
         }
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        if (OperatingSystem.IsMacOS())
         {
             yield return $"lib{baseName}.dylib";
             yield return $"{baseName}.dylib";
@@ -804,7 +818,7 @@ public static unsafe partial class ViceNative
         yield return $"{baseName}.so";
     }
 
-    private sealed class ViceNativeInstance : IViceNative
+    private sealed partial class ViceNativeInstance : IViceNative
     {
         private readonly IntPtr _instance;
         private long _cycleBaseline;

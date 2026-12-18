@@ -4,6 +4,8 @@ using static ViceSharp.NativeClockProbe.Tests.ClockGateContractTests;
 namespace ViceSharp.NativeClockProbe.Tests;
 
 /// <summary>Same mock-proven gate inputs and assertions, bound to the real compiled C gate.</summary>
+/// <remarks>2026-12-13: Preserve the existing canonical requirement context and case assertions while separating isolated unit contracts from actual compiler, process and filesystem integration under the operator path correction.</remarks>
+[Trait("Category", "Integration")]
 public sealed class ClockGateImplementationTests
 {
     [Theory]

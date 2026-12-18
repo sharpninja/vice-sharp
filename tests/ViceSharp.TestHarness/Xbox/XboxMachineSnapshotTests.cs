@@ -166,9 +166,12 @@ public sealed class XboxMachineSnapshotTests
         Assert.Contains("save a new snapshot", response.Status.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The service captures v2 and the payload round-trips through the service itself.</summary>
+    /// <summary>
+    /// 2026-11-26, TR-DET-001 ac-vice-random-stream. The service captures and
+    /// restores v4 for the normal seeded C64 machine.
+    /// </summary>
     [Fact]
-    public async Task SnapshotService_CapturesAndRestores_TheV2Format()
+    public async Task SnapshotService_CapturesAndRestores_C64MachineFormat()
     {
         var ct = TestContext.Current.CancellationToken;
         var registry = new EmulatorRuntimeRegistry();
@@ -179,7 +182,7 @@ public sealed class XboxMachineSnapshotTests
         var host = new SnapshotServiceHost(registry);
         var captured = await host.CaptureSnapshotAsync(new SessionRequest(session.SessionId), ct);
         Assert.True(captured.Status.IsSuccess);
-        Assert.Equal(MachineSnapshotStager.FormatV3, captured.Snapshot!.Format);
+        Assert.Equal(MachineSnapshotStager.FormatV4, captured.Snapshot!.Format);
 
         lock (session.SyncRoot)
             Step(session.Machine, 300_000);

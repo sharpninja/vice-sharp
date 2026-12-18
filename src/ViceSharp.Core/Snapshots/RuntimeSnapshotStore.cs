@@ -47,76 +47,21 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         }
 
         var snapshot = new RuntimeSnapshot(machine.GetState(), memory);
-        if (capturedRam)
+        if (ram is C64MemoryMap c64Memory)
         {
-            var io = new byte[0x1000];
-            for (var i = 0; i < io.Length; i++)
-                io[i] = machine.Bus.Peek((ushort)(0xD000 + i));
-            snapshot.VisibleIo = io;
-            snapshot.HasProcessorPort = true;
-            // VICE c64memsnapshot saves pport.data, the latch. A pin read
-            // mixes that latch with InputPullUp on input bits.
-            if (machine.Devices.GetByRole(DeviceRole.Pla) is Mos906114 pla)
-            {
-                snapshot.PortDirection = pla.DataDirection;
-                snapshot.PortData = pla.DataRegister;
-            }
-            else
-            {
-                snapshot.PortDirection = machine.Bus.Peek(0x0000);
-                snapshot.PortData = machine.Bus.Peek(0x0001);
-            }
+            snapshot.PackedFetchImage = c64Memory.CapturePackedFetchImage();
+            // 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-glue-bank-alarm.
+            snapshot.VicBanks = c64Memory.CaptureVicBanks();
+            // 2026-11-26, TR-DET-001 ac-vice-random-stream.
+            snapshot.RandomSnapshot = c64Memory.CaptureRandomSnapshot();
         }
+        CaptureVisibleIo(machine, snapshot, capturedRam);
 
         // VICE snapshot modules store VIC/SID/CIA execution state beside RAM.
         // Register peeks do not include the raster counter or OSC3 latch.
         snapshot.ChipExecution = C64ChipExecutionImage.Capture(machine);
         snapshot.ColorRam = CaptureColorRam(machine);
-        if (machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap keyboardMap)
-        {
-            var rows = keyboardMap.CaptureKeyboardRows(out var restorePressed);
-            var packed = new byte[9];
-            rows.AsSpan(0, Math.Min(8, rows.Length)).CopyTo(packed);
-            packed[8] = restorePressed ? (byte)1 : (byte)0;
-            snapshot.KeyboardRows = packed;
-            snapshot.KeyboardHostKeys = keyboardMap.CaptureKeyboardHostKeys();
-            snapshot.HasKeyboardHostKeyCodes = true;
-            snapshot.KeyboardHostKeyCodes = keyboardMap.CaptureKeyboardHostKeyCodes();
-            snapshot.HasCartridgeBanks = true;
-            snapshot.CartridgeBanks = keyboardMap.CaptureCartridgeBanks();
-            keyboardMap.CaptureCartridgeImage(out var cartridgeImage, out var cartridgeMapping);
-            snapshot.HasCartridgeImage = true;
-            snapshot.CartridgeImage = cartridgeImage;
-            snapshot.CartridgeMapping = cartridgeMapping is { } mode ? (int)mode : null;
-            snapshot.HasKeyboardPressCounts = true;
-            snapshot.KeyboardPressCounts = keyboardMap.CaptureKeyboardPressCounts();
-            if (keyboardMap.Datasette is { } tape)
-            {
-                snapshot.HasTapeControls = true;
-                snapshot.TapePlayPressed = tape.PlayPressed;
-                snapshot.TapeRecordPressed = tape.RecordPressed;
-                snapshot.HasTapeTiming = true;
-                snapshot.TapePulseOffset = tape.PulseOffset;
-                snapshot.HasTapeImage = true;
-                snapshot.TapeImage = tape.CopyImage();
-                snapshot.HasTapeAttached = true;
-                snapshot.TapeAttached = tape.IsAttached;
-                snapshot.TapeMotorRampCounter = tape.MotorRampCounter;
-                snapshot.TapeMotorRampComplete = tape.MotorRampComplete;
-                snapshot.TapeMotorRampStarted = tape.MotorRampStarted;
-            }
-
-            if (machine.Devices.GetAll<DatasetteCia1FlagBinding>().FirstOrDefault() is { } binding)
-            {
-                var pulse = binding.CapturePulse();
-                snapshot.HasTapeTiming = true;
-                snapshot.TapeCyclesUntilPulse = pulse.CyclesUntilNextPulse;
-                snapshot.TapeHavePendingPulse = pulse.HavePendingPulse;
-            }
-            keyboardMap.CaptureJoysticks(out var port1, out var port2);
-            snapshot.JoystickPorts = new byte[] { port1, port2 };
-            snapshot.MousePots = keyboardMap.CaptureMouse();
-        }
+        CaptureInputDevices(machine, snapshot);
         if (machine.Clock is SystemClock clock)
             snapshot.InterruptTiming = clock.CaptureInterruptTiming();
         return snapshot;
@@ -128,134 +73,18 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         ArgumentNullException.ThrowIfNull(snapshot);
 
         var runtimeSnapshot = Materialize(snapshot);
-        var memory = runtimeSnapshot.Memory.Span;
-        var ramDevice = machine.Devices.GetByRole(DeviceRole.SystemRam) as IMemory;
-        var copiedRam = ramDevice is not null && ramDevice.Span.Length >= memory.Length;
-        if (copiedRam)
-            memory.CopyTo(ramDevice!.Span);
+        var targetC64 = ValidateRestore(machine, runtimeSnapshot);
+        RestoreMemory(machine, runtimeSnapshot);
 
-        if (runtimeSnapshot.VisibleIo is { Length: 0x1000 } io)
-        {
-            ApplyProcessorPort(machine, runtimeSnapshot, memory);
-            // VICE c64memsnapshot writes mem_ram, which is already copied.
-            // VisibleIo is the banked CPU view of $D000. When character ROM
-            // or RAM is mapped there, those peeks are not I/O registers.
-            // Writing them stores chargen bytes into the RAM underneath.
-            if (CpuSeesIoAtD000(machine))
-            {
-                for (var i = 0; i < io.Length; i++)
-                    machine.Bus.Write((ushort)(0xD000 + i), io[i]);
-            }
-        }
-        else if (runtimeSnapshot.HasProcessorPort && copiedRam)
-        {
-            // Deserialized images keep the port latches and mem_ram, not the
-            // 4K IO window. The RAM span is already in place. Writing the
-            // whole image through the bus would store the power-up pattern
-            // into the PLA and bank KERNAL out.
-            ApplyProcessorPort(machine, runtimeSnapshot, memory);
-        }
-        else
-        {
-            for (var address = 0; address < memory.Length; address++)
-                machine.Bus.Write((ushort)address, memory[address]);
+        RestoreCartridgeAndCpu(machine, runtimeSnapshot);
 
-            ApplyProcessorPort(machine, runtimeSnapshot, memory);
-        }
-
-        // After the I/O window. Those writes hit bank registers such as
-        // Ocean $DE00. VICE restores roml_banks, then currbank. Installing
-        // the image resets the bank registers, so currbank follows it.
-        if (runtimeSnapshot.HasCartridgeImage
-            && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap cartImage)
-        {
-            CartridgeMappingMode? mapping = runtimeSnapshot.CartridgeMapping is int mappingValue
-                ? (CartridgeMappingMode)mappingValue
-                : null;
-            cartImage.RestoreCartridgeImage(runtimeSnapshot.CartridgeImage, mapping);
-        }
-
-        if (runtimeSnapshot.HasCartridgeBanks
-            && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap cartBanks)
-            cartBanks.RestoreCartridgeBanks(runtimeSnapshot.CartridgeBanks);
-
-        if (machine.Devices.GetByRole(DeviceRole.Cpu) is ICpu cpu)
-        {
-            cpu.PC = runtimeSnapshot.State.PC;
-            cpu.Flags = runtimeSnapshot.State.P;
-
-            // RUNTIME-SNAPSHOT-002: ICpu only exposes PC + Flags, so the
-            // accumulator and index registers (A/X/Y/S) need a concrete
-            // type-aware path to round-trip. Today the only ICpu
-            // implementation that participates in a runtime snapshot is
-            // the Mos6502 (and its 6510 derivatives via public fields);
-            // extend this branch when additional CPU types ship.
-            if (cpu is Mos6502 mos6502)
-            {
-                mos6502.A = runtimeSnapshot.State.A;
-                mos6502.X = runtimeSnapshot.State.X;
-                mos6502.Y = runtimeSnapshot.State.Y;
-                mos6502.S = runtimeSnapshot.State.S;
-            }
-        }
-
-        // After the IO register writes. Those writes replay read values and
-        // leave the raster counter and oscillator latch at power-up.
-        runtimeSnapshot.ChipExecution?.Restore(machine);
-        if (runtimeSnapshot.ColorRam is { Length: > 0 } colorRam)
-            RestoreColorRam(machine, colorRam);
-        // After the chips. A restored CIA can raise IRQ while the image
-        // is applied. That new edge is the one already counted in irq_clk.
-        if (runtimeSnapshot.InterruptTiming is { } timing && machine.Clock is SystemClock clock)
-            clock.InjectInterruptTiming(timing);
-        if (runtimeSnapshot.KeyboardRows is { Length: >= 8 } keys && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap map)
-        {
-            var restorePressed = keys.Length > 8 && keys[8] != 0;
-            map.RestoreKeyboardRows(
-                keys.AsSpan(0, 8),
-                restorePressed,
-                runtimeSnapshot.KeyboardHostKeys,
-                runtimeSnapshot.HasKeyboardPressCounts ? runtimeSnapshot.KeyboardPressCounts : null,
-                runtimeSnapshot.HasKeyboardHostKeyCodes ? runtimeSnapshot.KeyboardHostKeyCodes : null);
-        }
-
-        if (runtimeSnapshot.HasTapeControls
-            && machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap tapeMap
-            && tapeMap.Datasette is { } tape)
-        {
-            tape.RestoreControls(runtimeSnapshot.TapePlayPressed, runtimeSnapshot.TapeRecordPressed);
-        }
-
-        if (runtimeSnapshot.HasTapeImage
-            && machine.Devices.GetAll<Datasette>().FirstOrDefault() is { } imageTape)
-        {
-            imageTape.RestoreImage(runtimeSnapshot.TapeImage);
-        }
-
-        if (runtimeSnapshot.HasTapeAttached
-            && machine.Devices.GetAll<Datasette>().FirstOrDefault() is { } attachedTape)
-        {
-            attachedTape.RestoreAttached(runtimeSnapshot.TapeAttached);
-        }
-
-        if (runtimeSnapshot.HasTapeTiming
-            && machine.Devices.GetAll<Datasette>().FirstOrDefault() is { } timedTape)
-        {
-            timedTape.RestorePulseOffset(runtimeSnapshot.TapePulseOffset);
-            timedTape.RestoreMotorRamp(
-                runtimeSnapshot.TapeMotorRampCounter,
-                runtimeSnapshot.TapeMotorRampComplete,
-                runtimeSnapshot.TapeMotorRampStarted);
-            if (machine.Devices.GetAll<DatasetteCia1FlagBinding>().FirstOrDefault() is { } binding)
-            {
-                binding.RestorePulse(runtimeSnapshot.TapeCyclesUntilPulse, runtimeSnapshot.TapeHavePendingPulse);
-            }
-        }
+        RestoreChips(machine, runtimeSnapshot, targetC64);
+        RestoreKeyboardAndTape(machine, runtimeSnapshot);
 
         if (runtimeSnapshot.JoystickPorts is { Length: >= 2 } joysticks
             && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap joystickMap)
         {
-            joystickMap.RestoreJoysticks(joysticks[0], joysticks[1]);
+            joystickMap.RestoreJoysticks(joysticks[0], joysticks[1], runtimeSnapshot.DigitalPortSelection);
         }
 
         if (runtimeSnapshot.MousePots is { Length: >= 12 } mouse
@@ -263,6 +92,12 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         {
             mouseMap.RestoreMouse(mouse);
         }
+
+        // 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06. Replay restores exact sources and
+        // edge stamps after restore-generated effects from chips and input lines.
+        if (runtimeSnapshot.InterruptTiming is { StagedSchedule: not null } stagedTiming &&
+            machine.Clock is SystemClock finalClock)
+            finalClock.InjectInterruptTiming(stagedTiming);
     }
 
     public async Task SaveAsync(ISnapshot snapshot, string filePath, CancellationToken cancellationToken = default)
@@ -381,6 +216,7 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         return MemoryEquals(first, second);
     }
 
+    /// <summary>2026-11-26, TR-DET-001 ac-vice-random-stream. Replay equality includes the next draw and all pin state.</summary>
     private static bool MemoryEquals(RuntimeSnapshot left, RuntimeSnapshot right)
     {
         return left.Memory.Span.SequenceEqual(right.Memory.Span)
@@ -389,7 +225,9 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
             && left.State.X == right.State.X
             && left.State.Y == right.State.Y
             && left.State.S == right.State.S
-            && left.State.P == right.State.P;
+            && left.State.P == right.State.P
+            && left.VicBanks == right.VicBanks
+            && C64RandomSnapshot.SameState(left.RandomSnapshot, right.RandomSnapshot);
     }
 
     /// <summary>
@@ -415,128 +253,7 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         for (var i = 0; i < _events.Count; i++)
         {
             var evt = _events[i];
-            if (evt.IsCartridge)
-            {
-                var cartridgeValue = evt.Pressed
-                    ? " mapping=" + Text(evt.DeltaX)
-                        + " bytes=" + (evt.CartridgeImage is { Length: > 0 } image
-                            ? Convert.ToHexString(image)
-                            : string.Empty)
-                    : string.Empty;
-                lines.Add(
-                    "input cartridge attached=" + (evt.Pressed ? "1" : "0")
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle)
-                    + cartridgeValue);
-            }
-            else if (evt.IsLightPen)
-            {
-                if (evt.IsLightPenTiming)
-                {
-                    lines.Add(
-                        "input lightpen timing x=" + Text(evt.DeltaX)
-                        + " y=" + Text(evt.DeltaY)
-                        + " frame=" + Text(evt.Frame)
-                        + " cycle=" + Text(evt.Cycle));
-                }
-                else
-                {
-                    lines.Add(evt.IsLightPenTrigger
-                        ? "input lightpen trigger frame=" + Text(evt.Frame) + " cycle=" + Text(evt.Cycle)
-                        : "input lightpen state=" + (evt.Pressed ? "1" : "0")
-                            + " frame=" + Text(evt.Frame)
-                            + " cycle=" + Text(evt.Cycle));
-                }
-            }
-            else if (evt.IsTape)
-            {
-                if (string.Equals(evt.Key, "seek", StringComparison.Ordinal))
-                {
-                    lines.Add(
-                        "input tape control=seek index=" + Text(evt.DeltaX)
-                        + " frame=" + Text(evt.Frame)
-                        + " cycle=" + Text(evt.Cycle));
-                }
-                else if (string.Equals(evt.Key, "insert", StringComparison.Ordinal))
-                {
-                    var bytes = evt.TapeImage is { Length: > 0 } image
-                        ? Convert.ToHexString(image)
-                        : string.Empty;
-                    lines.Add(
-                        "input tape control=insert pressed=1 frame=" + Text(evt.Frame)
-                        + " cycle=" + Text(evt.Cycle)
-                        + " bytes=" + bytes);
-                }
-                else
-                {
-                    lines.Add(
-                        "input tape control=" + evt.Key
-                        + " pressed=" + (evt.Pressed ? "1" : "0")
-                        + " frame=" + Text(evt.Frame)
-                        + " cycle=" + Text(evt.Cycle));
-                }
-            }
-            else if (evt.IsRestore)
-            {
-                lines.Add(
-                    "input restore pressed=" + (evt.Pressed ? "1" : "0")
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle));
-            }
-            else if (evt.IsPot)
-            {
-                lines.Add(
-                    "input pot port=" + Text(evt.Port)
-                    + " x=" + Text(evt.PotX)
-                    + " y=" + Text(evt.PotY)
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle));
-            }
-            else if (evt.IsMouse)
-            {
-                lines.Add(
-                    "input mouse port=" + Text(evt.Port)
-                    + " dx=" + Text(evt.DeltaX)
-                    + " dy=" + Text(evt.DeltaY)
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle));
-            }
-            else if (evt.IsMatrix)
-            {
-                lines.Add(
-                    "input key code=" + evt.Key
-                    + " pressed=" + (evt.Pressed ? "1" : "0")
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle));
-            }
-            else if (evt.IsJoystick)
-            {
-                lines.Add(
-                    "input joystick port=" + Text(evt.Port)
-                    + " direction=" + Text(evt.Direction)
-                    + " fire=" + (evt.Fire ? "1" : "0")
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle));
-            }
-            else
-            {
-                var codes = string.Empty;
-                if (evt.KeyCodes is { Length: > 0 } keyCodes)
-                {
-                    var rendered = new string[keyCodes.Length];
-                    for (var code = 0; code < keyCodes.Length; code++)
-                        rendered[code] = keyCodes[code].ToString("X2", CultureInfo.InvariantCulture);
-
-                    codes = " codes=" + string.Join(",", rendered);
-                }
-
-                lines.Add(
-                    "input key=" + Sanitize(evt.Key)
-                    + " pressed=" + (evt.Pressed ? "1" : "0")
-                    + " frame=" + Text(evt.Frame)
-                    + " cycle=" + Text(evt.Cycle)
-                    + codes);
-            }
+            AppendReplayInput(lines, evt);
         }
 
         foreach (var slot in _slots.Values.OrderBy(static item => item.Frame))
@@ -610,7 +327,13 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         _boundMachine = machine;
 
         var frameCycles = FrameCycles(machine);
-        var boundary = (long)frame * frameCycles;
+        // FR-SNP-003 ac-c64-replay-reset-epoch. A reset recording can begin
+        // at MAINCPU clock six. Legacy zero-based captures keep their origin.
+        int boundaryCycle = frame == 0 && _baseSlotFrame == 0
+            && machine.Clock is SystemClock clock && _baseSnapshot?.State.Cycle == clock.BoardResetCycle
+                ? clock.BoardResetCycle
+                : 0;
+        var boundary = (long)frame * frameCycles + boundaryCycle;
         var slotFrame = FindSlotAtOrBefore(frame);
         // A periodic slot is named for the frame boundary, but RecordKey
         // captures whatever cycle the machine has reached. A snapshot taken
@@ -626,44 +349,43 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
 
         if (slotFrame is int chosen
             && _slots.TryGetValue(chosen, out var slot)
-            && slot.Snapshot is not null)
+            && slot.Snapshot is { } snapshot)
         {
-            // Reset returns clocked chips to power-up, then Restore puts the
-            // slot image back, including VIC-II and SID execution state.
-            // A running baseline already contains its elapsed cycles. Replay
-            // starts at that cycle and steps only what is still ahead.
-            // Starting again at cycle 0 re-executes the captured prefix.
-            machine.Clock.Reset();
-            Restore(machine, slot.Snapshot);
-            if (slot.Snapshot.State.Cycle > 0)
-                PlaceReplayAtCapturedCycle(machine, slot.Snapshot);
-            else
-            {
-                _positionFrame = slot.Frame;
-                _positionCycle = 0;
-            }
-
-            // VICE keyboard.c restores keyarr for the selected snapshot.
-            // That matrix already contains keys held before recording and
-            // events before this slot. Releasing every recorded name also
-            // releases a pre-record key whose up event is still in the future.
-            // ReplayUntil applies only the events that belong at this boundary.
-            if (slot.Snapshot.KeyboardRows is not { Length: >= 8 })
-            {
-                ReleaseRecordedKeys(machine);
-                ApplyKeysBefore(machine, slot.FirstEventIndex);
-            }
-
-            ReplayUntil(machine, slot.FirstEventIndex, frame, 0);
+            RestoreReplaySlot(machine, slot, snapshot);
+            ReplayUntil(machine, slot.FirstEventIndex, frame, boundaryCycle);
         }
         else
         {
-            ReplayUntil(machine, _cursor, frame, 0);
+            ReplayUntil(machine, _cursor, frame, boundaryCycle);
         }
 
-        AdvanceTo(machine, frame, 0);
-        _cursor = IndexAfter(frame, 0);
+        AdvanceTo(machine, frame, boundaryCycle);
+        _cursor = IndexAfter(frame, boundaryCycle);
         return frame;
+    }
+
+    /// <summary>
+    /// 2026-11-28, FR-SNP-003 ac-c64-replay-reset-epoch. Restore the slot's clock
+    /// origin and honor the keyboard matrix already installed by snapshot restore.
+    /// </summary>
+    private void RestoreReplaySlot(IMachine machine, ReplaySlot slot, RuntimeSnapshot snapshot)
+    {
+        machine.Clock.Reset();
+        Restore(machine, snapshot);
+        if (snapshot.State.Cycle > 0)
+            PlaceReplayAtCapturedCycle(machine, snapshot);
+        else
+        {
+            _positionFrame = slot.Frame;
+            _positionCycle = 0;
+        }
+
+        // VICE keyboard.c restores keyarr, including keys held before recording.
+        if (snapshot.KeyboardRows is not { Length: >= 8 })
+        {
+            ReleaseRecordedKeys(machine);
+            ApplyKeysBefore(machine, slot.FirstEventIndex);
+        }
     }
 
     private bool RememberPeriodicSlot(int frame, IMachine? machine)
@@ -773,8 +495,8 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         if (!runtimeSnapshot.HasProcessorPort || memory.Length < 2)
             return;
 
-        // Bus.Write stores the latch into RAM. Put the captured RAM bytes
-        // back so the power-up pattern under $0000/$0001 is kept.
+        // 2026-11-25, FR-SNP-003 ac-03. The port writes also store the VIC-II
+        // PHI1 byte into main RAM. Put the captured physical bytes back.
         var ram0 = memory[0];
         var ram1 = memory[1];
         machine.Bus.Write(0x0000, runtimeSnapshot.PortDirection);
@@ -1245,33 +967,8 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
 
     private static void ApplyStoredInput(IMachine machine, ReplayKeyEvent evt)
     {
-        if (evt.IsCartridge)
-        {
-            if (machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap cartridge)
-            {
-                if (evt.Pressed && evt.CartridgeImage is not null)
-                    cartridge.AttachCartridge(evt.CartridgeImage, (CartridgeMappingMode)evt.DeltaX);
-                else
-                    cartridge.EjectCartridge();
-            }
-
+        if (ApplyCartridgeOrLightPen(machine, evt))
             return;
-        }
-
-        if (evt.IsLightPen)
-        {
-            if (machine.Devices.GetByRole(DeviceRole.VideoChip) is Mos6569 vic)
-            {
-                if (evt.IsLightPenTiming)
-                    vic.SetLightPenTiming(evt.DeltaX, evt.DeltaY);
-                else if (evt.IsLightPenTrigger)
-                    vic.TriggerLightPen();
-                else
-                    vic.SetLightPen(evt.Pressed);
-            }
-
-            return;
-        }
 
         if (evt.IsRestore)
         {
@@ -1282,27 +979,7 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
 
         if (evt.IsTape)
         {
-            if (machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap tapeMap
-                && tapeMap.Datasette is { } tape)
-            {
-                if (string.Equals(evt.Key, "rewind", StringComparison.Ordinal))
-                    tape.Rewind();
-                else if (string.Equals(evt.Key, "eject", StringComparison.Ordinal))
-                    tape.EjectTape();
-                else if (string.Equals(evt.Key, "detach", StringComparison.Ordinal))
-                    tape.Detach();
-                else if (string.Equals(evt.Key, "attach", StringComparison.Ordinal))
-                    tape.Attach();
-                else if (string.Equals(evt.Key, "seek", StringComparison.Ordinal))
-                    tape.SeekTo(evt.DeltaX);
-                else if (string.Equals(evt.Key, "insert", StringComparison.Ordinal) && evt.TapeImage is not null)
-                    tape.InsertTape(evt.TapeImage);
-                else if (string.Equals(evt.Key, "record", StringComparison.Ordinal))
-                    tape.RecordPressed = evt.Pressed;
-                else
-                    tape.PlayPressed = evt.Pressed;
-            }
-
+            ApplyTapeInput(machine, evt);
             return;
         }
 
@@ -1320,32 +997,7 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
             return;
         }
 
-        if (evt.IsMatrix)
-        {
-            if (machine.Devices.GetByRole(DeviceRole.SystemRam) is IKeyboardMatrix matrix
-                && byte.TryParse(evt.Key, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var keyCode))
-                matrix.SetKey(keyCode, evt.Pressed);
-            return;
-        }
-
-        if (evt.IsJoystick)
-        {
-            var joysticks = machine.Devices.GetAll<IMachineJoystickInput>();
-            for (var i = 0; i < joysticks.Count; i++)
-                joysticks[i].SetJoystickState(evt.Port, evt.Direction, evt.Fire);
-            return;
-        }
-
-        if (evt.KeyCodes is { Length: > 0 }
-            && machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap codedMap)
-        {
-            codedMap.ApplyRecordedKeyCodes(evt.Key, evt.KeyCodes, evt.Pressed);
-            return;
-        }
-
-        var keyboards = machine.Devices.GetAll<IMachineKeyboardInput>();
-        for (var i = 0; i < keyboards.Count; i++)
-            keyboards[i].SetKeyState(evt.Key, evt.Pressed);
+        ApplyKeyboardOrJoystickInput(machine, evt);
     }
 
     private static bool HappensBefore(ReplayKeyEvent candidate, ReplayKeyEvent existing)
@@ -1617,5 +1269,577 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
         var materialized = new RuntimeSnapshot();
         materialized.Deserialize(data);
         return materialized;
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void CaptureVisibleIo(IMachine machine, RuntimeSnapshot snapshot, bool capturedRam)
+    {
+        if (capturedRam)
+        {
+            var io = new byte[0x1000];
+            for (var i = 0; i < io.Length; i++)
+                io[i] = machine.Bus.Peek((ushort)(0xD000 + i));
+            snapshot.VisibleIo = io;
+            snapshot.HasProcessorPort = true;
+            // VICE c64memsnapshot saves pport.data, the latch. A pin read
+            // mixes that latch with InputPullUp on input bits.
+            if (machine.Devices.GetByRole(DeviceRole.Pla) is Mos906114 pla)
+            {
+                snapshot.PortDirection = pla.DataDirection;
+                snapshot.PortData = pla.DataRegister;
+            }
+            else
+            {
+                snapshot.PortDirection = machine.Bus.Peek(0x0000);
+                snapshot.PortData = machine.Bus.Peek(0x0001);
+            }
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void CaptureInputDevices(IMachine machine, RuntimeSnapshot snapshot)
+    {
+        if (machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap keyboardMap)
+        {
+            CaptureKeyboardCartridge(keyboardMap, snapshot);
+            CaptureTape(keyboardMap, snapshot);
+
+            if (machine.Devices.GetAll<DatasetteCia1FlagBinding>().FirstOrDefault() is { } binding)
+            {
+                var pulse = binding.CapturePulse();
+                snapshot.HasTapeTiming = true;
+                snapshot.TapeCyclesUntilPulse = pulse.CyclesUntilNextPulse;
+                snapshot.TapeHavePendingPulse = pulse.HavePendingPulse;
+                snapshot.TapeRemainingGapCycles = pulse.RemainingGapCycles;
+                snapshot.TapeElapsedGapCycles = pulse.ElapsedGapCycles;
+            }
+            // 2026-11-27, ac-c64-native-joyport-selectors. Keep physical selectors through rollback.
+            snapshot.DigitalPortSelection = keyboardMap.CaptureJoysticks(out var port1, out var port2);
+            snapshot.JoystickPorts = new byte[] { port1, port2 };
+            snapshot.MousePots = keyboardMap.CaptureMouse();
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void CaptureKeyboardCartridge(C64MemoryMap keyboardMap, RuntimeSnapshot snapshot)
+    {
+        var rows = keyboardMap.CaptureKeyboardRows(out var restorePressed);
+        var packed = new byte[9];
+        rows.AsSpan(0, Math.Min(8, rows.Length)).CopyTo(packed);
+        packed[8] = restorePressed ? (byte)1 : (byte)0;
+        snapshot.KeyboardRows = packed;
+        snapshot.KeyboardHostKeys = keyboardMap.CaptureKeyboardHostKeys();
+        snapshot.HasKeyboardHostKeyCodes = true;
+        snapshot.KeyboardHostKeyCodes = keyboardMap.CaptureKeyboardHostKeyCodes();
+        snapshot.HasCartridgeBanks = true;
+        snapshot.CartridgeBanks = keyboardMap.CaptureCartridgeBanks();
+        keyboardMap.CaptureCartridgeImage(out var cartridgeImage, out var cartridgeMapping);
+        snapshot.HasCartridgeImage = true;
+        snapshot.CartridgeImage = cartridgeImage;
+        snapshot.CartridgeMapping = cartridgeMapping is { } mode ? (int)mode : null;
+        snapshot.HasKeyboardPressCounts = true;
+        snapshot.KeyboardPressCounts = keyboardMap.CaptureKeyboardPressCounts();
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void CaptureTape(C64MemoryMap keyboardMap, RuntimeSnapshot snapshot)
+    {
+        if (keyboardMap.Datasette is { } tape)
+        {
+            snapshot.HasTapeControls = true;
+            snapshot.TapePlayPressed = tape.PlayPressed;
+            snapshot.TapeRecordPressed = tape.RecordPressed;
+            snapshot.HasTapeTiming = true;
+            snapshot.TapePulseOffset = tape.PulseOffset;
+            snapshot.HasTapeImage = true;
+            snapshot.TapeImage = tape.CopyImage();
+            snapshot.HasTapeAttached = true;
+            snapshot.TapeAttached = tape.IsAttached;
+            // 2026-11-27, ac-c64-native-tape-port-selection. Retain the motor separately from the CPU port latch.
+            snapshot.TapeMotorEnabled = tape.MotorEnabled;
+            // 2026-11-27, ac-c64-native-empty-datasette-motor-stop. Retain the independent transport clocks.
+            snapshot.TapeMotorTiming = tape.MotorTiming;
+            snapshot.TapeMotorRampCounter = tape.MotorRampCounter;
+            snapshot.TapeMotorRampComplete = tape.MotorRampComplete;
+            snapshot.TapeMotorRampStarted = tape.MotorRampStarted;
+            snapshot.TapeRestoredSenseLine = tape.RestoredSenseLine;
+            snapshot.TapeZeroGapDelay = tape.ZeroGapDelay;
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static C64MemoryMap? ValidateRestore(IMachine machine, RuntimeSnapshot runtimeSnapshot)
+    {
+        runtimeSnapshot.ChipExecution?.ValidateCpuTarget(machine);
+        var targetC64 = machine.Devices.GetByRole(DeviceRole.SystemRam) as C64MemoryMap;
+        // 2026-11-26, TR-DET-001 ac-vice-random-stream. Preflight the port topology.
+        if (runtimeSnapshot.RandomSnapshot is { } randomSnapshot)
+        {
+            if (targetC64 is null)
+                throw new ArgumentException("A C64 random snapshot requires a C64 memory map.", nameof(machine));
+            targetC64.ValidateRandomSnapshot(randomSnapshot);
+        }
+        // 2026-11-26, FR-SNP-003. Packed replay requires the same board fetch policy.
+        if (runtimeSnapshot.PackedFetchImage is { } packedImage &&
+            (targetC64 is null ? packedImage.Enabled : !targetC64.HasPackedFetchPolicy(packedImage)))
+            throw new ArgumentException("The C64 snapshot and board use different opcode fetch policies.", nameof(machine));
+        if (runtimeSnapshot.VicBanks is { } banks &&
+            (targetC64 is null || (banks.Kind == 1 && !targetC64.HasVicBankClock)))
+            throw new ArgumentException("The snapshot requires matching C64 VIC bank wiring.", nameof(machine));
+        // 2026-11-26, FR-SNP-003. Reject a mismatched staged topology before applying RAM or device state.
+        if (runtimeSnapshot.InterruptTiming?.StagedSchedule is { } schedule)
+        {
+            if (machine.Clock is not SystemClock stagedClock)
+                throw new ArgumentException("The in-process staged snapshot requires a SystemClock.", nameof(machine));
+            stagedClock.ValidateStagedSchedule(schedule);
+        }
+        return targetC64;
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void RestoreMemory(IMachine machine, RuntimeSnapshot runtimeSnapshot)
+    {
+        var memory = runtimeSnapshot.Memory.Span;
+        var ramDevice = machine.Devices.GetByRole(DeviceRole.SystemRam) as IMemory;
+        var copiedRam = ramDevice is not null && ramDevice.Span.Length >= memory.Length;
+        if (copiedRam)
+            memory.CopyTo(ramDevice!.Span);
+
+        if (runtimeSnapshot.VisibleIo is { Length: 0x1000 } io)
+        {
+            ApplyProcessorPort(machine, runtimeSnapshot, memory);
+            // VICE c64memsnapshot writes mem_ram, which is already copied.
+            // VisibleIo is the banked CPU view of $D000. When character ROM
+            // or RAM is mapped there, those peeks are not I/O registers.
+            // Writing them stores chargen bytes into the RAM underneath.
+            if (CpuSeesIoAtD000(machine))
+            {
+                for (var i = 0; i < io.Length; i++)
+                    machine.Bus.Write((ushort)(0xD000 + i), io[i]);
+            }
+        }
+        else if (runtimeSnapshot.HasProcessorPort && copiedRam)
+        {
+            // Deserialized images keep the port latches and mem_ram, not the
+            // 4K IO window. The RAM span is already in place. Writing the
+            // whole image through the bus would store the power-up pattern
+            // into the PLA and bank KERNAL out.
+            ApplyProcessorPort(machine, runtimeSnapshot, memory);
+        }
+        else
+        {
+            for (var address = 0; address < memory.Length; address++)
+                machine.Bus.Write((ushort)address, memory[address]);
+
+            // 2026-11-25, FR-SNP-003 ac-03. The untagged C64 image uses its
+            // first two bytes for both the RAM and the port latch inputs.
+            if (copiedRam && ramDevice is C64MemoryMap)
+                memory[..2].CopyTo(ramDevice.Span);
+
+            ApplyProcessorPort(machine, runtimeSnapshot, memory);
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void RestoreCartridgeAndCpu(IMachine machine, RuntimeSnapshot runtimeSnapshot)
+    {
+        // After the I/O window. Those writes hit bank registers such as
+        // Ocean $DE00. VICE restores roml_banks, then currbank. Installing
+        // the image resets the bank registers, so currbank follows it.
+        if (runtimeSnapshot.HasCartridgeImage
+            && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap cartImage)
+        {
+            CartridgeMappingMode? mapping = runtimeSnapshot.CartridgeMapping is int mappingValue
+                ? (CartridgeMappingMode)mappingValue
+                : null;
+            cartImage.RestoreCartridgeImage(runtimeSnapshot.CartridgeImage, mapping);
+        }
+
+        if (runtimeSnapshot.HasCartridgeBanks
+            && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap cartBanks)
+            cartBanks.RestoreCartridgeBanks(runtimeSnapshot.CartridgeBanks);
+
+        if (machine.Devices.GetByRole(DeviceRole.Cpu) is ICpu cpu)
+        {
+            cpu.PC = runtimeSnapshot.State.PC;
+            cpu.Flags = runtimeSnapshot.State.P;
+
+            // RUNTIME-SNAPSHOT-002: ICpu only exposes PC + Flags, so the
+            // accumulator and index registers (A/X/Y/S) need a concrete
+            // type-aware path to round-trip. Today the only ICpu
+            // implementation that participates in a runtime snapshot is
+            // the Mos6502 (and its 6510 derivatives via public fields);
+            // extend this branch when additional CPU types ship.
+            if (cpu is Mos6502 mos6502)
+            {
+                mos6502.A = runtimeSnapshot.State.A;
+                mos6502.X = runtimeSnapshot.State.X;
+                mos6502.Y = runtimeSnapshot.State.Y;
+                mos6502.S = runtimeSnapshot.State.S;
+                if (runtimeSnapshot.ChipExecution is null)
+                    mos6502.ActiveCycleExecution?.RestartFromRestoredRegisters();
+            }
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void RestoreChips(IMachine machine, RuntimeSnapshot runtimeSnapshot, C64MemoryMap? targetC64)
+    {
+        // After the IO register writes. Those writes replay read values and
+        // leave the raster counter and oscillator latch at power-up.
+        runtimeSnapshot.ChipExecution?.Restore(machine);
+        // 2026-11-27, ac-c64-native-glue-bank-alarm. Chip replay undumps the CIA2 pins.
+        if (runtimeSnapshot.VicBanks is { } savedBanks)
+            targetC64!.RestoreVicBanks(savedBanks);
+        if (runtimeSnapshot.ColorRam is { Length: > 0 } colorRam)
+            RestoreColorRam(machine, colorRam);
+        // 2026-11-26, TR-DET-001 ac-vice-random-stream. After legacy port
+        // writes, restore the exact draw position and absolute pin state.
+        if (runtimeSnapshot.RandomSnapshot is { } savedRandom)
+            targetC64!.RestoreRandomSnapshot(savedRandom);
+        if (runtimeSnapshot.PackedFetchImage is { } boardFetch)
+            targetC64?.RestorePackedFetchImage(boardFetch);
+        // 2026-11-25, FR-SNP-003. The legacy header carries DDR and data.
+        // Use those latches to initialize the known driven outputs.
+        if (runtimeSnapshot.ChipExecution is null && runtimeSnapshot.HasProcessorPort &&
+            machine.Devices.GetByRole(DeviceRole.Pla) is Mos906114 legacyPort)
+        {
+            legacyPort.RestoreOutputHistoryFromLatches();
+        }
+        // After the chips. A restored CIA can raise IRQ while the image
+        // is applied. That new edge is the one already counted in irq_clk.
+        if (runtimeSnapshot.InterruptTiming is { StagedSchedule: null } timing && machine.Clock is SystemClock clock)
+            clock.InjectInterruptTiming(timing);
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void RestoreKeyboardAndTape(IMachine machine, RuntimeSnapshot runtimeSnapshot)
+    {
+        if (runtimeSnapshot.KeyboardRows is { Length: >= 8 } keys && machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap map)
+        {
+            var restorePressed = keys.Length > 8 && keys[8] != 0;
+            map.RestoreKeyboardRows(
+                keys.AsSpan(0, 8),
+                restorePressed,
+                runtimeSnapshot.KeyboardHostKeys,
+                runtimeSnapshot.HasKeyboardPressCounts ? runtimeSnapshot.KeyboardPressCounts : null,
+                runtimeSnapshot.HasKeyboardHostKeyCodes ? runtimeSnapshot.KeyboardHostKeyCodes : null);
+        }
+
+        if (runtimeSnapshot.HasTapeControls
+            && machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap tapeMap
+            && tapeMap.Datasette is { } tape)
+        {
+            tape.RestoreControls(runtimeSnapshot.TapePlayPressed, runtimeSnapshot.TapeRecordPressed);
+        }
+
+        if (runtimeSnapshot.HasTapeImage
+            && machine.Devices.GetAll<Datasette>().FirstOrDefault() is { } imageTape)
+        {
+            if (runtimeSnapshot.TapeZeroGapDelay is { } zeroGapDelay)
+                imageTape.ZeroGapDelay = zeroGapDelay;
+            imageTape.RestoreImage(runtimeSnapshot.TapeImage);
+        }
+
+        if (runtimeSnapshot.HasTapeAttached
+            && machine.Devices.GetAll<Datasette>().FirstOrDefault() is { } attachedTape)
+        {
+            attachedTape.RestoreAttached(runtimeSnapshot.TapeAttached);
+        }
+
+        RestoreTapeTiming(machine, runtimeSnapshot);
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void RestoreTapeTiming(IMachine machine, RuntimeSnapshot runtimeSnapshot)
+    {
+        if (runtimeSnapshot.HasTapeTiming
+            && machine.Devices.GetAll<Datasette>().FirstOrDefault() is { } timedTape)
+        {
+            if (runtimeSnapshot.TapeMotorEnabled is { } motor)
+                timedTape.MotorEnabled = motor;
+            timedTape.MotorTiming = runtimeSnapshot.TapeMotorTiming;
+            timedTape.RestorePulseOffset(runtimeSnapshot.TapePulseOffset);
+            timedTape.RestoreMotorRamp(
+                runtimeSnapshot.TapeMotorRampCounter,
+                runtimeSnapshot.TapeMotorRampComplete,
+                runtimeSnapshot.TapeMotorRampStarted);
+            timedTape.RestoredSenseLine = runtimeSnapshot.TapeRestoredSenseLine;
+            if (machine.Devices.GetAll<DatasetteCia1FlagBinding>().FirstOrDefault() is { } binding)
+            {
+                binding.RestorePulse(runtimeSnapshot.TapeCyclesUntilPulse, runtimeSnapshot.TapeHavePendingPulse,
+                    runtimeSnapshot.TapeRemainingGapCycles, runtimeSnapshot.TapeElapsedGapCycles);
+            }
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void AppendReplayInput(List<string> lines, ReplayKeyEvent evt)
+    {
+        if (evt.IsCartridge)
+        {
+            AppendCartridgeReplay(lines, evt);
+        }
+        else if (evt.IsLightPen)
+        {
+            AppendLightPenReplay(lines, evt);
+        }
+        else if (evt.IsTape)
+        {
+            AppendTapeReplay(lines, evt);
+        }
+        else if (evt.IsRestore)
+        {
+            AppendRestoreReplay(lines, evt);
+        }
+        else if (evt.IsPot)
+        {
+            AppendPotReplay(lines, evt);
+        }
+        else if (evt.IsMouse)
+        {
+            AppendMouseReplay(lines, evt);
+        }
+        else if (evt.IsMatrix)
+        {
+            AppendMatrixReplay(lines, evt);
+        }
+        else if (evt.IsJoystick)
+        {
+            AppendJoystickReplay(lines, evt);
+        }
+        else
+        {
+            AppendHostKeyReplay(lines, evt);
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Cartridge replay text format.</summary>
+    private static void AppendCartridgeReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        var cartridgeValue = evt.Pressed
+            ? " mapping=" + Text(evt.DeltaX)
+                + " bytes=" + (evt.CartridgeImage is { Length: > 0 } image
+                    ? Convert.ToHexString(image)
+                    : string.Empty)
+            : string.Empty;
+        lines.Add(
+            "input cartridge attached=" + (evt.Pressed ? "1" : "0")
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle)
+            + cartridgeValue);
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing LightPen replay text format.</summary>
+    private static void AppendLightPenReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        if (evt.IsLightPenTiming)
+        {
+            lines.Add(
+                "input lightpen timing x=" + Text(evt.DeltaX)
+                + " y=" + Text(evt.DeltaY)
+                + " frame=" + Text(evt.Frame)
+                + " cycle=" + Text(evt.Cycle));
+        }
+        else
+        {
+            lines.Add(evt.IsLightPenTrigger
+                ? "input lightpen trigger frame=" + Text(evt.Frame) + " cycle=" + Text(evt.Cycle)
+                : "input lightpen state=" + (evt.Pressed ? "1" : "0")
+                    + " frame=" + Text(evt.Frame)
+                    + " cycle=" + Text(evt.Cycle));
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Tape replay text format.</summary>
+    private static void AppendTapeReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        if (string.Equals(evt.Key, "seek", StringComparison.Ordinal))
+        {
+            lines.Add(
+                "input tape control=seek index=" + Text(evt.DeltaX)
+                + " frame=" + Text(evt.Frame)
+                + " cycle=" + Text(evt.Cycle));
+        }
+        else if (string.Equals(evt.Key, "insert", StringComparison.Ordinal))
+        {
+            var bytes = evt.TapeImage is { Length: > 0 } image
+                ? Convert.ToHexString(image)
+                : string.Empty;
+            lines.Add(
+                "input tape control=insert pressed=1 frame=" + Text(evt.Frame)
+                + " cycle=" + Text(evt.Cycle)
+                + " bytes=" + bytes);
+        }
+        else
+        {
+            lines.Add(
+                "input tape control=" + evt.Key
+                + " pressed=" + (evt.Pressed ? "1" : "0")
+                + " frame=" + Text(evt.Frame)
+                + " cycle=" + Text(evt.Cycle));
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Restore replay text format.</summary>
+    private static void AppendRestoreReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        lines.Add(
+            "input restore pressed=" + (evt.Pressed ? "1" : "0")
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle));
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Pot replay text format.</summary>
+    private static void AppendPotReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        lines.Add(
+            "input pot port=" + Text(evt.Port)
+            + " x=" + Text(evt.PotX)
+            + " y=" + Text(evt.PotY)
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle));
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Mouse replay text format.</summary>
+    private static void AppendMouseReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        lines.Add(
+            "input mouse port=" + Text(evt.Port)
+            + " dx=" + Text(evt.DeltaX)
+            + " dy=" + Text(evt.DeltaY)
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle));
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Matrix replay text format.</summary>
+    private static void AppendMatrixReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        lines.Add(
+            "input key code=" + evt.Key
+            + " pressed=" + (evt.Pressed ? "1" : "0")
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle));
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain the existing Joystick replay text format.</summary>
+    private static void AppendJoystickReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        lines.Add(
+            "input joystick port=" + Text(evt.Port)
+            + " direction=" + Text(evt.Direction)
+            + " fire=" + (evt.Fire ? "1" : "0")
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle));
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Retain host key names, code formatting and field order.</summary>
+    private static void AppendHostKeyReplay(List<string> lines, ReplayKeyEvent evt)
+    {
+        var codes = string.Empty;
+        if (evt.KeyCodes is { Length: > 0 } keyCodes)
+        {
+            var rendered = new string[keyCodes.Length];
+            for (var code = 0; code < keyCodes.Length; code++)
+                rendered[code] = keyCodes[code].ToString("X2", CultureInfo.InvariantCulture);
+
+            codes = " codes=" + string.Join(",", rendered);
+        }
+
+        lines.Add(
+            "input key=" + Sanitize(evt.Key)
+            + " pressed=" + (evt.Pressed ? "1" : "0")
+            + " frame=" + Text(evt.Frame)
+            + " cycle=" + Text(evt.Cycle)
+            + codes);
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static bool ApplyCartridgeOrLightPen(IMachine machine, ReplayKeyEvent evt)
+    {
+        if (evt.IsCartridge)
+        {
+            if (machine.Devices.GetByRole(DeviceRole.CartridgePort) is C64MemoryMap cartridge)
+            {
+                if (evt.Pressed && evt.CartridgeImage is not null)
+                    cartridge.AttachCartridge(evt.CartridgeImage, (CartridgeMappingMode)evt.DeltaX);
+                else
+                    cartridge.EjectCartridge();
+            }
+
+            return true;
+        }
+
+        if (evt.IsLightPen)
+        {
+            if (machine.Devices.GetByRole(DeviceRole.VideoChip) is Mos6569 vic)
+            {
+                if (evt.IsLightPenTiming)
+                    vic.SetLightPenTiming(evt.DeltaX, evt.DeltaY);
+                else if (evt.IsLightPenTrigger)
+                    vic.TriggerLightPen();
+                else
+                    vic.SetLightPen(evt.Pressed);
+            }
+
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void ApplyTapeInput(IMachine machine, ReplayKeyEvent evt)
+    {
+        if (machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap tapeMap
+            && tapeMap.Datasette is { } tape)
+        {
+            if (string.Equals(evt.Key, "rewind", StringComparison.Ordinal))
+                tape.Rewind();
+            else if (string.Equals(evt.Key, "eject", StringComparison.Ordinal))
+                tape.EjectTape();
+            else if (string.Equals(evt.Key, "detach", StringComparison.Ordinal))
+                tape.Detach();
+            else if (string.Equals(evt.Key, "attach", StringComparison.Ordinal))
+                tape.Attach();
+            else if (string.Equals(evt.Key, "seek", StringComparison.Ordinal))
+                tape.SeekTo(evt.DeltaX);
+            else if (string.Equals(evt.Key, "insert", StringComparison.Ordinal) && evt.TapeImage is not null)
+                tape.InsertTape(evt.TapeImage);
+            else if (string.Equals(evt.Key, "record", StringComparison.Ordinal))
+                tape.RecordPressed = evt.Pressed;
+            else
+                tape.PlayPressed = evt.Pressed;
+        }
+    }
+
+    /// <summary>2026-12-12, FR-SNP-003. Preserve the captured phase and its original evaluation order.</summary>
+    private static void ApplyKeyboardOrJoystickInput(IMachine machine, ReplayKeyEvent evt)
+    {
+        if (evt.IsMatrix)
+        {
+            if (machine.Devices.GetByRole(DeviceRole.SystemRam) is IKeyboardMatrix matrix
+                && byte.TryParse(evt.Key, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var keyCode))
+                matrix.SetKey(keyCode, evt.Pressed);
+            return;
+        }
+
+        if (evt.IsJoystick)
+        {
+            var joysticks = machine.Devices.GetAll<IMachineJoystickInput>();
+            for (var i = 0; i < joysticks.Count; i++)
+                joysticks[i].SetJoystickState(evt.Port, evt.Direction, evt.Fire);
+            return;
+        }
+
+        if (evt.KeyCodes is { Length: > 0 }
+            && machine.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap codedMap)
+        {
+            codedMap.ApplyRecordedKeyCodes(evt.Key, evt.KeyCodes, evt.Pressed);
+            return;
+        }
+
+        var keyboards = machine.Devices.GetAll<IMachineKeyboardInput>();
+        for (var i = 0; i < keyboards.Count; i++)
+            keyboards[i].SetKeyState(evt.Key, evt.Pressed);
     }
 }

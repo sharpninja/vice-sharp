@@ -20,6 +20,7 @@ using Xunit;
 /// while the capture tap still feeds any attached recorder; leaving warp
 /// resumes live audio.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: TEST-SID-001/ac-linux-dummy-pacing, TR-SNDREG-GATE-001/ac-2. This source maintenance does not authorize acceptance.</para></remarks>
 public sealed class WarpAudioDiscardTests : IClassFixture<Audio.WindowsAudioSessionMute>
 {
     private sealed class FakeBackend : IAudioBackend
@@ -170,10 +171,16 @@ public sealed class WarpAudioDiscardTests : IClassFixture<Audio.WindowsAudioSess
         }
     }
 
+    /// <summary>Preserves the original MeasurePaceAsync test or fixture sequence.</summary>
+    /// <param name="session">The original session test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="measureMs">The original measureMs test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="ct">The original ct test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>A task representing the original asynchronous operation with its existing captured context.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: TEST-SID-001/ac-linux-dummy-pacing, TR-SNDREG-GATE-001/ac-2. This source maintenance does not authorize acceptance.</para></remarks>
     private static async Task<double> MeasurePaceAsync(EmulatorRuntimeSession session, int measureMs, CancellationToken ct)
     {
         var (startTimestamp, startCycles) = ReadClock(session);
-        await Task.Delay(measureMs, ct);
+        await (Task.Delay(measureMs, ct)).ConfigureAwait(true);
         var (endTimestamp, endCycles) = ReadClock(session);
 
         return (endCycles - startCycles) / Stopwatch.GetElapsedTime(startTimestamp, endTimestamp).TotalSeconds / 985_248.0 * 100.0;

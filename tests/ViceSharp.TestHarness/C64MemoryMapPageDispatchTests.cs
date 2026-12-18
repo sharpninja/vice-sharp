@@ -35,7 +35,12 @@ public sealed class C64MemoryMapPageDispatchTests
     private static IMachine CreateC64()
     {
         var provider = MachineTestFactory.CreateC64RomProvider();
-        return new ArchitectureBuilder(provider).Build(new C64Descriptor());
+        var machine = new ArchitectureBuilder(provider).Build(new C64Descriptor());
+        // 2026-11-25, FR-MOS6510-PORT-001 ac-02. These fixtures drive the three
+        // banking pins explicitly before testing changes to the data latch.
+        machine.Bus.Write(ProcessorPort, PlaLoramHiramCharen);
+        machine.Bus.Write(0x0000, 0x07);
+        return machine;
     }
 
     /// <summary>
@@ -64,7 +69,7 @@ public sealed class C64MemoryMapPageDispatchTests
         var stillRomByte = machine.Bus.Read(0xA000);
         Assert.Equal(basicByte, stillRomByte);
 
-        // Disable BASIC ROM: set PLA to all-RAM ($34 = HIRAM+CHAREN, no LORAM).
+        // Disable BASIC ROM by driving LORAM and HIRAM low.
         machine.Bus.Write(ProcessorPort, PlaRamOnly);
 
         // Now RAM write 0xAA at $A000 should be visible.
@@ -105,7 +110,7 @@ public sealed class C64MemoryMapPageDispatchTests
     /// <summary>
     /// FR: PERF-MEM-001, TR: TR-MEM-PAGE-003.
     /// Use case: With default PLA ($37 -> CHAREN+LORAM|HIRAM), I/O visible at $D000-$DFFF.
-    ///   After clearing CHAREN ($36 = LORAM+HIRAM no CHAREN), character ROM appears at $D000.
+    ///   After clearing CHAREN ($33 = LORAM+HIRAM), character ROM appears at $D000.
     /// Acceptance: Read($D000) returns KERNAL-region byte when IO visible, and a
     ///   character ROM byte when IO disabled (CHAREN=0 + LORAM|HIRAM).
     /// </summary>
@@ -118,7 +123,7 @@ public sealed class C64MemoryMapPageDispatchTests
         machine.Bus.Write(ProcessorPort, PlaLoramHiramCharen);
         var ioRead = machine.Bus.Read(0xD000);
 
-        // Switch to CharROM ($36 = LORAM+HIRAM, CHAREN=0).
+        // Switch to character ROM by driving CHAREN low.
         machine.Bus.Write(ProcessorPort, PlaLoramHiramNoChar);
         var charRead = machine.Bus.Read(0xD000);
 

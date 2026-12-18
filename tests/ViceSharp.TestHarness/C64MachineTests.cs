@@ -7,6 +7,7 @@ using ViceSharp.Core;
 using System.Text;
 using Xunit;
 
+/// <remarks>2026-12-12, FR-CFG-002 ac-1. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class C64MachineTests
 {
     /// <summary>
@@ -70,6 +71,9 @@ public sealed class C64MachineTests
     /// Acceptance: Reading $A000 first returns the BASIC ROM byte even
     /// after writing $42 there; after clearing LORAM via $0001, the
     /// same address reads back $42 from the banked-RAM-under-ROM region.
+    /// 2026-11-26, FR-MEM-001 ac-02/ac-03 and FR-MEM-002 ac-01.
+    /// The reset DDR leaves LORAM as input. The data-latch write switches
+    /// the bank only after the test configures the banking pins as outputs.
     /// </summary>
     [Fact]
     public void BasicRom_IsVisibleByDefault_AndBankedRamAppears_WhenLoramDisabled()
@@ -81,6 +85,7 @@ public sealed class C64MachineTests
 
         Assert.Equal(basicRomFirstByte, machine.Bus.Read(0xA000));
 
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x36);
 
         Assert.Equal(0x42, machine.Bus.Read(0xA000));
@@ -94,6 +99,8 @@ public sealed class C64MachineTests
     /// Acceptance: With CHAREN clear ($33 written to $0001), reads from
     /// $D000 return the character ROM byte; with CHAREN set ($37) the
     /// same address peeks back the previously-written I/O value.
+    /// 2026-11-26, FR-MEM-001 ac-02/ac-03. With the reset DDR,
+    /// CHAREN remains pulled high until the pin is configured as an output.
     /// </summary>
     [Fact]
     public void CharacterRom_CanBeMappedOverIoSpace_WhenCharenCleared()
@@ -106,6 +113,7 @@ public sealed class C64MachineTests
         machine.Bus.Write(0xD000, 0x12);
         Assert.Equal(0x12, machine.Bus.Peek(0xD000));
 
+        machine.Bus.Write(0x0000, 0x07);
         machine.Bus.Write(0x0001, 0x33);
         Assert.Equal(charRomFirstByte, machine.Bus.Read(0xD000));
 
@@ -216,7 +224,7 @@ public sealed class C64MachineTests
 
     private sealed class CorruptLengthAndHashRomProvider : IRomProvider
     {
-        private readonly Dictionary<string, byte[]> _romData = new()
+        private readonly Dictionary<string, byte[]> _romData = new(global::System.StringComparer.Ordinal)
         {
             ["basic"] = CreateBytes(8192),
             [C64ViceRomNames.Basic] = CreateBytes(8192),

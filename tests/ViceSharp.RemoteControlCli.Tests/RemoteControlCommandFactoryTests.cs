@@ -11,6 +11,7 @@ using Xunit;
 /// Acceptance: caps, dump, set, click, and frame parse with endpoint/token
 /// options and report errors for unknown commands. Parse-only; no gRPC.
 /// </summary>
+/// <remarks>2026-12-13: FR-UISETTINGS-001, TR-UIAXAML-VIEWS-001, TEST-UISET-002. Parse a relative output fixture without embedding a host-specific absolute path; retain the exact output-value assertion.</remarks>
 public sealed class RemoteControlCommandFactoryTests
 {
     [Fact]
@@ -53,11 +54,11 @@ public sealed class RemoteControlCommandFactoryTests
     public void Create_Frame_ParsesOutputPath()
     {
         var parse = RemoteControlCommandFactory.Create().Parse(
-            ["frame", "--out", "C:\\tmp\\rc-frame.png"]);
+            ["frame", "--out", "frames/rc-frame.png"]);
 
         Assert.Empty(parse.Errors);
         Assert.Equal("frame", parse.CommandResult.Command.Name);
-        Assert.Equal("C:\\tmp\\rc-frame.png", parse.GetValue(RemoteControlCommandFactory.OutOption));
+        Assert.Equal("frames/rc-frame.png", parse.GetValue(RemoteControlCommandFactory.OutOption));
     }
 
     [Fact]

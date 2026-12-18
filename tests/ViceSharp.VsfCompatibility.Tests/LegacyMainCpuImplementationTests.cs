@@ -9,6 +9,7 @@ namespace ViceSharp.VsfCompatibility.Tests;
 /// exercise the external implementation. No native binary is loaded or built.
 /// Native resume, VIC-II alignment and immutable round-trip gates remain open.
 /// </summary>
+/// <remarks>2026-12-12: Analyzer-only maintenance preserves existing behavior, fixture data, and requirement mappings.</remarks>
 public sealed class LegacyMainCpuImplementationTests
 {
     [Theory]
@@ -25,7 +26,7 @@ public sealed class LegacyMainCpuImplementationTests
     [MemberData(nameof(LegacyMainCpuContractTests.InvalidCases), MemberType = typeof(LegacyMainCpuContractTests))]
     public void Real_adapter_rejects_every_mock_validated_invalid_layout(string name)
     {
-        var input = LegacyMainCpuContractTests.InvalidFixtures().Single(f => f.Name == name).Input;
+        var input = LegacyMainCpuContractTests.InvalidFixtures().Single(f => string.Equals(f.Name, name, global::System.StringComparison.Ordinal)).Input;
         LegacyMainCpuContractTests.AssertRejected(b => X64ScSnapshotCompatibility.Normalize(b), input);
     }
 

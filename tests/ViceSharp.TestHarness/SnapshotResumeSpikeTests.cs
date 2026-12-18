@@ -22,6 +22,7 @@ namespace ViceSharp.TestHarness;
 /// uses a shim-generated .vsf - the correct lockstep oracle - to get the managed
 /// divergence measurement. Exploratory: expected to be replaced by S1-S4.
 /// </summary>
+    /// <remarks><para>2026-12-12: Make analyzer intent explicit while preserving default comparer/culture/context, fixture values, test identities, and ordered assertions. Verified canonical context: FR-SNP-001/ac-1, TR-LOCKSTEP-VSF-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
 [Collection("NativeVice")]
 public sealed class SnapshotResumeSpikeTests
 {
@@ -135,6 +136,7 @@ public sealed class SnapshotResumeSpikeTests
     /// 50k-cycle window is measured and logged (diagnostic, not gated). Skips when the
     /// native shim is unavailable.
     /// </summary>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-SNP-001/ac-1, TR-LOCKSTEP-VSF-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
     [Fact]
     [Trait("Category", "ShimLegacy")]
     public void Spike_ShimRoundTripResume_MeasuresLockstepDepth()
@@ -178,6 +180,32 @@ public sealed class SnapshotResumeSpikeTests
         Assert.Equal(parsed.Y, nativeStart.Y);
         Assert.Equal(parsed.S, nativeStart.S);
         Assert.Equal(parsed.PC, nativeStart.PC);
+        var (machine, ram) = CreateInjectedSpikeMachine(parsed);
+
+        var ramMismatches = 0;
+        foreach (var addr in new ushort[] { 0x0002, 0x00C1, 0x0277, 0x0400, 0x07E7, 0xC000, 0xFFFA })
+        {
+            if (ram.Span[addr] != native.PeekRam(addr))
+                ramMismatches++;
+        }
+        _output.WriteLine($"RAM probe mismatches after inject: {ramMismatches}/7");
+        var (firstMismatch, mismatchDetail) = CompareResumedSpikeWindow(native, machine);
+
+        _output.WriteLine("==== SPIKE RESULT (CPU regs + 64K RAM + port; no VIC/CIA/SID chip state) ====");
+        if (firstMismatch < 0)
+            _output.WriteLine($"lockstep HELD for all {MaxCompareCycles} compared cycles.");
+        else
+            _output.WriteLine($"first CPU divergence at native cycle {firstMismatch}: {mismatchDetail}");
+
+        try { File.Delete(stagePath); } catch { /* best effort */ }
+    }
+
+    /// <summary>Performs the unchanged contiguous CreateInjectedSpikeMachine sequence for Spike_ShimRoundTripResume_MeasuresLockstepDepth.</summary>
+    /// <param name="parsed">The original parsed fixture or observation input, passed without conversion or mutation.</param>
+    /// <returns>The unchanged result of the extracted fixture or observation sequence.</returns>
+    /// <remarks>2026-12-12: FR-SNP-001/ac-1. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private (IMachine machine, IMemory ram) CreateInjectedSpikeMachine(ParsedVsf parsed)
+    {
 
         // --- Managed: power-on reset, then inject the tractable state. ---
         var machine = MachineTestFactory.CreateC64Machine(ModelSelector);
@@ -198,14 +226,16 @@ public sealed class SnapshotResumeSpikeTests
         cpu.S = parsed.S;
         cpu.PC = parsed.PC;
         cpu.P = parsed.P;
+        return (machine, ram);
+    }
 
-        var ramMismatches = 0;
-        foreach (var addr in new ushort[] { 0x0002, 0x00C1, 0x0277, 0x0400, 0x07E7, 0xC000, 0xFFFA })
-        {
-            if (ram.Span[addr] != native.PeekRam(addr))
-                ramMismatches++;
-        }
-        _output.WriteLine($"RAM probe mismatches after inject: {ramMismatches}/7");
+    /// <summary>Performs the unchanged contiguous CompareResumedSpikeWindow sequence for Spike_ShimRoundTripResume_MeasuresLockstepDepth.</summary>
+    /// <param name="native">The original native fixture or observation input, passed without conversion or mutation.</param>
+    /// <param name="machine">The original machine fixture or observation input, passed without conversion or mutation.</param>
+    /// <returns>The unchanged result of the extracted fixture or observation sequence.</returns>
+    /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001/ac-01. Extract contiguous source without changing test identities, inputs, assertion order, lifetime boundaries, or acceptance state.</remarks>
+    private (long firstMismatch, string mismatchDetail) CompareResumedSpikeWindow(IViceNative native, IMachine machine)
+    {
 
         // --- Step both forward; measure first CPU divergence. ---
         long firstMismatch = -1;
@@ -233,14 +263,7 @@ public sealed class SnapshotResumeSpikeTests
                 break;
             }
         }
-
-        _output.WriteLine("==== SPIKE RESULT (CPU regs + 64K RAM + port; no VIC/CIA/SID chip state) ====");
-        if (firstMismatch < 0)
-            _output.WriteLine($"lockstep HELD for all {MaxCompareCycles} compared cycles.");
-        else
-            _output.WriteLine($"first CPU divergence at native cycle {firstMismatch}: {mismatchDetail}");
-
-        try { File.Delete(stagePath); } catch { /* best effort */ }
+        return (firstMismatch, mismatchDetail);
     }
 
     private readonly record struct ParsedVsf(
@@ -271,6 +294,10 @@ public sealed class SnapshotResumeSpikeTests
     /// Walks the .vsf container (each module's size field includes its 22-byte
     /// header) and returns the byte offset of the named module's DATA region.
     /// </summary>
+    /// <param name="b">The original b test or fixture input; values and evaluation order are preserved.</param>
+    /// <param name="name">The original name test or fixture input; values and evaluation order are preserved.</param>
+    /// <returns>The unchanged original fixture, observation, or comparison result.</returns>
+    /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-SNP-001/ac-1, TR-LOCKSTEP-VSF-001/ac-01. This source maintenance does not authorize acceptance.</para></remarks>
     private static int FindModuleData(byte[] b, string name)
     {
         var pos = 58; // file header is 58 bytes
@@ -278,7 +305,7 @@ public sealed class SnapshotResumeSpikeTests
         {
             var moduleName = Encoding.ASCII.GetString(b, pos, 16).TrimEnd('\0');
             var size = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(pos + 18, 4));
-            if (moduleName == name)
+            if (string.Equals(moduleName, name, global::System.StringComparison.Ordinal))
                 return pos + 22;
             if (size < 22 || pos + (int)size > b.Length)
                 break;

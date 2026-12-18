@@ -90,11 +90,19 @@
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
+    <Project Path="src/ViceSharp.Peripherals.C64/ViceSharp.Peripherals.C64.csproj">
+      <BuildType Solution="Debug-UWP|*" Project="Debug" />
+      <BuildType Solution="Release-UWP|*" Project="Release" />
+    </Project>
     <Project Path="src/ViceSharp.Protocol/ViceSharp.Protocol.csproj">
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
     <Project Path="src/ViceSharp.RomFetch/ViceSharp.RomFetch.csproj">
+      <BuildType Solution="Debug-UWP|*" Project="Debug" />
+      <BuildType Solution="Release-UWP|*" Project="Release" />
+    </Project>
+    <Project Path="src/ViceSharp.ViceCompatibility/ViceSharp.ViceCompatibility.csproj">
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
@@ -155,6 +163,15 @@
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
+    <!-- 2026-12-13: Global4.3 classification and focused fixture build coverage. Separate Heads integration and existing CLI unit projects use the same UWP mappings; no new product AC. -->
+    <Project Path="tests/ViceSharp.Heads.IntegrationTests/ViceSharp.Heads.IntegrationTests.csproj">
+      <BuildType Solution="Debug-UWP|*" Project="Debug" />
+      <BuildType Solution="Release-UWP|*" Project="Release" />
+    </Project>
+    <Project Path="tests/ViceSharp.RemoteControlCli.Tests/ViceSharp.RemoteControlCli.Tests.csproj">
+      <BuildType Solution="Debug-UWP|*" Project="Debug" />
+      <BuildType Solution="Release-UWP|*" Project="Release" />
+    </Project>
     <Project Path="tests/ViceSharp.Library.IntegrationTests/ViceSharp.Library.IntegrationTests.csproj">
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
@@ -164,11 +181,19 @@
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
+    <Project Path="tests/ViceSharp.NativeClockProbe.IntegrationTests/ViceSharp.NativeClockProbe.IntegrationTests.csproj">
+      <BuildType Solution="Debug-UWP|*" Project="Debug" />
+      <BuildType Solution="Release-UWP|*" Project="Release" />
+    </Project>
     <Project Path="tests/ViceSharp.OracleContract.Tests/ViceSharp.OracleContract.Tests.csproj">
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
     <Project Path="tests/ViceSharp.VsfCompatibility.Tests/ViceSharp.VsfCompatibility.Tests.csproj">
+      <BuildType Solution="Debug-UWP|*" Project="Debug" />
+      <BuildType Solution="Release-UWP|*" Project="Release" />
+    </Project>
+    <Project Path="tests/ViceSharp.VsfCompatibility.IntegrationTests/ViceSharp.VsfCompatibility.IntegrationTests.csproj">
       <BuildType Solution="Debug-UWP|*" Project="Debug" />
       <BuildType Solution="Release-UWP|*" Project="Release" />
     </Project>
