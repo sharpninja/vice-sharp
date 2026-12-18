@@ -45,6 +45,8 @@ Individual packages (`ViceSharp.Protocol`, `ViceSharp.Monitor`, `ViceSharp.Launc
 
 ### Linux: install for your user
 
+Download the AppImage for your architecture from the [GitHub releases](https://github.com/sharpninja/vice-sharp/releases), mark it executable, and run it. The image bundles the .NET runtime. On a system without FUSE, run it with `--appimage-extract-and-run`.
+
 Run Nuke `DeployUser` as your regular user on Linux with a .NET SDK compatible with [global.json](global.json) (currently 10.0.301 or a later 10.0 feature band). It publishes a self-contained Release build for `x86_64` or `aarch64` and installs the app, launcher, desktop entry, and icon for that user.
 
 ```bash
@@ -144,6 +146,8 @@ build.cmd Compile     # Windows
 | `PublishMsi` | Publish the self-contained desktop app and package `artifacts/installer/ViceSharp.msi` |
 | `InstallMsi` | Install the locally built MSI |
 | `PublishWinget` | Generate winget package metadata for the MSI |
+| `PackAppImage` | Build a self-contained Linux desktop AppImage using `appimagetool` on `PATH` or `--app-image-tool` |
+| `PublishAppImage` | Build and upload the AppImage to the existing GitHub release for the tag on `HEAD` |
 | `CiTest` | CI-ready variant of `Test`: restores and builds in-job, then stages hash-pinned ROMs via `EnsureCiRomRoot` when the agent has no VICE data root |
 | `ParityTest` | Run the whole VICE-parity suite (`Category=Parity`), including quarantined `ParityPending` tests (remediation burn-down) |
 | `PackNuget` | Pack the `ViceSharp.Core` bundle and the individual NuGet packages into `artifacts/packages`, verifying package contents |
