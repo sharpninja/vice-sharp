@@ -97,7 +97,7 @@ sealed partial class Build
             var stage = output / "staging" / Guid.NewGuid().ToString("N", global::System.Globalization.CultureInfo.CurrentCulture);
             var payload = stage / "payload";
             payload.CreateDirectory();
-        PublishYayPayload(payload, runtime, version);
+        PublishLinuxDesktopPayload(payload, runtime, version);
 
             var source = RootDirectory / "packaging" / "arch";
             foreach (var file in new[] { "vicesharp", "vicesharp.desktop" })
@@ -132,7 +132,7 @@ sealed partial class Build
         }
 
     /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
-    private void PublishYayPayload(AbsolutePath payload, string runtime, string version)
+    private void PublishLinuxDesktopPayload(AbsolutePath payload, string runtime, string version)
     {
 
             DotNetPublish(s => s
