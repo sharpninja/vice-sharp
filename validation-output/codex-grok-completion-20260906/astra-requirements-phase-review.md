@@ -10,6 +10,10 @@ PENDING the specific corrections below. No approved behavior needs redesign. Roo
 
 ## Verified evidence
 
+The checkout that retained the requirements readback stores it at
+`docs/receipts/validation-output/codex-grok-completion-20260906/requirements-readback.json`.
+The digest below uses the original CRLF line endings.
+
 - Read the approved plan, current HANDOFF, canonical new FR/TR sections, strengthened TEST sections, AC matrix, MCP readback artifact and Sol proposed inventory. Inspected the relevant source for disputed diagnostic classifications. No tests or product changes were performed by this reviewer.
 - Compared the persisted plan prefix with the exact assistant response at 2026-09-07T01:29:33Z in the session transcript. Parsing was private and limited to the assistant content between proposed_plan markers. Exactly one cancelled historical credential-cleanup line was removed. After newline normalization and boundary trimming, the prefix matched SHA256 EC35B7545417F160DA44CA64BFB4AC7499B7CB8EF8DFB58E17A8545353B01121.
 - HANDOFF line 15 now says "Earlier handoff entries follow." Literal preservation of every older byte remains unproven because no before-insertion hash was captured. The recorded insertion and current historical entries are evidence; a HEAD mismatch was not treated as overwrite evidence.
