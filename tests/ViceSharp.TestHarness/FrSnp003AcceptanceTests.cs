@@ -5090,11 +5090,8 @@ public sealed class FrSnp003AcceptanceTests
 
     private static void SetRestoreState(IMachine machine, bool pressed)
     {
-        var memory = machine.Devices.GetByRole(DeviceRole.SystemRam);
-        Assert.NotNull(memory);
-        var method = memory!.GetType().GetMethod("SetRestoreState");
-        Assert.NotNull(method);
-        Assert.Equal(true, method!.Invoke(memory, [pressed]));
+        var keyboard = Assert.IsAssignableFrom<IMachineKeyboardInput>(machine.Devices.GetByRole(DeviceRole.SystemRam));
+        Assert.True(keyboard.SetRestoreState(pressed));
     }
 
     private static bool IsRestorePressed(IMachine machine)
