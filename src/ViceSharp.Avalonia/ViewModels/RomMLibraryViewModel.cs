@@ -25,6 +25,7 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
     private string _token = string.Empty;
     private string _status = "Looking for a remembered RomM server...";
     private bool _isBusy;
+    private bool _isLaunching;
     private bool _autoConnectTried;
     private LibraryBrowseViewModel? _browse;
     private CollectionsViewModel? _collections;
@@ -101,6 +102,14 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
     {
         get => _isBusy;
         private set => SetProperty(ref _isBusy, value);
+    }
+
+    /// <summary>Whether an attach or attach-and-play action is in progress in either desktop RomM view.</summary>
+    /// <remarks>2026-12-18: FR-ROMM-LAUNCH-001/recents-double-click-feedback guards repeated activation until the outcome is visible.</remarks>
+    internal bool IsLaunching
+    {
+        get => _isLaunching;
+        private set => SetProperty(ref _isLaunching, value);
     }
 
     public LibraryBrowseViewModel? Browse
@@ -400,17 +409,30 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsShowingRecents));
     }
 
+    /// <summary>Attaches the selected Library title and reports progress and the outcome.</summary>
+    /// <param name="autostart">Whether to start the title after attaching it.</param>
+    /// <param name="cancellationToken">Cancels the pending launch.</param>
+    /// <returns>The attach or launch outcome.</returns>
+    /// <remarks>2026-12-18: FR-ROMM-LAUNCH-001/recents-double-click-feedback publishes status before waiting for acquisition.</remarks>
     public async Task<LaunchOutcome> AttachAsync(bool autostart, CancellationToken cancellationToken = default)
     {
-        if (Browse is null)
+        if (IsLaunching)
+            return new LaunchOutcome(false, Status);
+
+        if (Browse is not { } browse)
         {
-            return new LaunchOutcome(false, "Not connected.");
+            Status = "Not connected.";
+            return new LaunchOutcome(false, Status);
         }
 
+        IsLaunching = true;
         try
         {
-            LaunchOutcome outcome = await Browse.AttachAsync(autostart, cancellationToken).ConfigureAwait(true);
-            Status = Browse.StatusMessage;
+            if (browse.SelectedTile is { Launchable: true } tile)
+                Status = $"Loading {tile.Name}...";
+
+            LaunchOutcome outcome = await browse.AttachAsync(autostart, cancellationToken).ConfigureAwait(true);
+            Status = outcome.Message;
             if (outcome.Success)
             {
                 try
@@ -437,6 +459,10 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
             // FR-ROMM-LAUNCH-001 / AC-LAUNCH-06: this is the desktop user-action boundary.
             Status = $"Attach failed: {ex.Message}";
             return new LaunchOutcome(false, Status);
+        }
+        finally
+        {
+            IsLaunching = false;
         }
     }
 
@@ -499,17 +525,26 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
     }
 
     /// <summary>Attach from the Lists tab selection (uses download cache when present).</summary>
+    /// <param name="autostart">Whether to start the title after attaching it.</param>
+    /// <param name="cancellationToken">Cancels the pending launch.</param>
+    /// <returns>The attach or launch outcome.</returns>
+    /// <remarks>2026-12-18: FR-ROMM-LAUNCH-001/recents-double-click-feedback publishes loading, connection errors, and the terminal outcome.</remarks>
     public async Task<LaunchOutcome> AttachListSelectionAsync(bool autostart, CancellationToken cancellationToken = default)
     {
-        if (_gateway is null || SelectedListTile is not { } tile || !tile.Launchable)
+        if (IsLaunching)
+            return new LaunchOutcome(false, Status);
+
+        if (_gateway is not { } gateway || SelectedListTile is not { Launchable: true } tile)
         {
-            return new LaunchOutcome(false, "Select a launchable title first.");
+            Status = _gateway is null ? "Not connected to RomM." : "Select a launchable title first.";
+            return new LaunchOutcome(false, Status);
         }
 
+        IsLaunching = true;
         try
         {
-            Status = "Downloading...";
-            AcquiredGame game = await _gateway
+            Status = $"Loading {tile.Name}...";
+            AcquiredGame game = await gateway
                 .DownloadAsync(tile.Id, tile.FileName, tile.SizeBytes ?? 0, _cacheDir, null, cancellationToken)
                 .ConfigureAwait(true);
             Status = "Starting...";
@@ -530,6 +565,10 @@ public sealed class RomMLibraryViewModel : INotifyPropertyChanged
         {
             Status = $"Attach failed: {ex.Message}";
             return new LaunchOutcome(false, Status);
+        }
+        finally
+        {
+            IsLaunching = false;
         }
     }
 

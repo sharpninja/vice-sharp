@@ -1,0 +1,277 @@
+[
+  {
+    "elementId": "desktop",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Avalonia/Host/InProcessGrpcHost.cs",
+      "bytes": 7818,
+      "sha256": "6DB00DFE166E91C719444801AC15424F2E2A29C86001F590DA89A8B44E591463"
+    },
+    "lineStart": 59,
+    "lineEnd": 95,
+    "observation": "Existing in-process loopback HTTP/2 host bootstrap"
+  },
+  {
+    "elementId": "grpc",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host/Services/GrpcHostServiceAdapters.cs",
+      "bytes": 3502,
+      "sha256": "5A8C1AC2E4A1676DAD4CF95A6662358979703979458D45345F633EFB1714CA4A"
+    },
+    "lineStart": 16,
+    "lineEnd": 64,
+    "observation": "DI registration and protocol mapping to local services"
+  },
+  {
+    "elementId": "host",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/Runtime/DefaultEmulatorRuntimeFactory.cs",
+      "bytes": 16654,
+      "sha256": "E88116EB449CEC92942A48D13B3374366D8FD9912DA6EB5A23B1CEA1BC3CAAD6"
+    },
+    "lineStart": 36,
+    "lineEnd": 170,
+    "observation": "Selected model and machine/rig construction"
+  },
+  {
+    "elementId": "host",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/Services/EmulationPumpService.cs",
+      "bytes": 13369,
+      "sha256": "2465BE09E3AD35F91C8318086A3DD9B854E61BD57E5D59DA1E14F4F26EBB39CA"
+    },
+    "lineStart": 28,
+    "lineEnd": 135,
+    "observation": "Host-owned worker and per-session advancement"
+  },
+  {
+    "elementId": "board",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/ArchitectureBuilder.cs",
+      "bytes": 53184,
+      "sha256": "D6C0BD8AF59DD57E8C55470C962BF7C44387C04DF1AFCB5939DBDDE695BF970A"
+    },
+    "lineStart": 96,
+    "lineEnd": 196,
+    "observation": "Shared bus construction, modifier injection, profile-bound CPU scheduling"
+  },
+  {
+    "elementId": "modifiers",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Architectures/C64/C64SystemCoreDefinition.cs",
+      "bytes": 2572,
+      "sha256": "4F869288B5651E812072E658DBA3C51C8B0FD4EF28737C87B69C6DAD1EDE689D"
+    },
+    "lineStart": 1,
+    "lineEnd": 67,
+    "observation": "Board parameters, expansion selector, staged/fetch profile policy"
+  },
+  {
+    "elementId": "bus",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/BasicBus.cs",
+      "bytes": 15101,
+      "sha256": "D116305D36746C8FE9ED0CE290FB89CF9E2AE11E66159A2D3C4A2EEA0DAD1F27"
+    },
+    "lineStart": 1,
+    "lineEnd": 150,
+    "observation": "Shared IBus, modifier dictionary and existing C64 memory fast path"
+  },
+  {
+    "elementId": "clock",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/SystemClock.cs",
+      "bytes": 29592,
+      "sha256": "F33AB96531F5AF4410505FEF44652A599AA69E5C9B54EC3BBF4E4E433C08BC4C"
+    },
+    "lineStart": 247,
+    "lineEnd": 356,
+    "observation": "System-clock ordering, arbitration and device phases"
+  },
+  {
+    "elementId": "cpu",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Chips/Cpu/Mos6502.CycleExecution.cs",
+      "bytes": 80044,
+      "sha256": "FB0719F89B82FEDFFEB1709C3E0F16EDECB832FF1726AA9CF3C14CE427A5F3D4"
+    },
+    "lineStart": 8,
+    "lineEnd": 105,
+    "observation": "Machine-supplied callbacks and optional transfer observer"
+  },
+  {
+    "elementId": "chips",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/ArchitectureBuilder.cs",
+      "bytes": 53184,
+      "sha256": "D6C0BD8AF59DD57E8C55470C962BF7C44387C04DF1AFCB5939DBDDE695BF970A"
+    },
+    "lineStart": 120,
+    "lineEnd": 165,
+    "observation": "Machine composition and wiring of shared device instances"
+  },
+  {
+    "elementId": "expansion",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/Snapshots/C64ViceSnapshotStateBridge.cs",
+      "bytes": 36840,
+      "sha256": "FD080B42A8BC770F1DE95E5A09CBC3179122831B3902A450F2433B45255BD542"
+    },
+    "lineStart": 139,
+    "lineEnd": 181,
+    "observation": "Optional device/drive preparation and ordered continuation installation"
+  },
+  {
+    "elementId": "snapshot",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/Services/SnapshotServiceHost.Native.cs",
+      "bytes": 13939,
+      "sha256": "EA48739E4701E5C0B68D135F138596775DEFF425DECAF085994E764DE5F482A2"
+    },
+    "lineStart": 1,
+    "lineEnd": 160,
+    "observation": "Explicit public native restore path"
+  },
+  {
+    "elementId": "snapshot",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/Runtime/C64ViceSnapshotReader.cs",
+      "bytes": 13466,
+      "sha256": "18F2487D0E6BF6936760F4D7C5EA185F72DBD047C307B9D9E705AC83467AD76E"
+    },
+    "lineStart": 1,
+    "lineEnd": 119,
+    "observation": "Input validation and topology/module staging"
+  },
+  {
+    "elementId": "stager",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/Runtime/NativeSnapshotStager.cs",
+      "bytes": 5864,
+      "sha256": "4D55E7F1D951AE71DA1A1B02A0EE4CF3AB4EB7300C829099E8E18E408059E96F"
+    },
+    "lineStart": 1,
+    "lineEnd": 98,
+    "observation": "Private file, lease and detached state lifetime"
+  },
+  {
+    "elementId": "stager",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/Snapshots/ViceNativeFactory.cs",
+      "bytes": 6504,
+      "sha256": "1B02910C2998AB0128A3B5B1A1470049EE010167EB1734E7027BAC57C4358D64"
+    },
+    "lineStart": 1,
+    "lineEnd": 131,
+    "observation": "Serialized native lease acquisition and release"
+  },
+  {
+    "elementId": "nativeRuntime",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/tools/immutable-vice/snapshot-runtime.c",
+      "bytes": 50050,
+      "sha256": "34CA87267196396DF1315416819B2392D5EC718B72D550A6832226FA0271554F"
+    },
+    "lineStart": 1,
+    "lineEnd": 95,
+    "observation": "In-process pinned-stock-object ABI and single active native instance"
+  },
+  {
+    "elementId": "transaction",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/Runtime/NativeSnapshotRestoreTransaction.cs",
+      "bytes": 5288,
+      "sha256": "E59696C4EC541F4426CD09AD50D66ACA35D6F9732B0195E1F3374B4DF831163F"
+    },
+    "lineStart": 1,
+    "lineEnd": 111,
+    "observation": "Guarded managed commit, rollback and rollback-failure fault"
+  },
+  {
+    "elementId": "transaction",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/Snapshots/C64ViceSnapshotStateBridge.cs",
+      "bytes": 36840,
+      "sha256": "FD080B42A8BC770F1DE95E5A09CBC3179122831B3902A450F2433B45255BD542"
+    },
+    "lineStart": 128,
+    "lineEnd": 181,
+    "observation": "Explicit ordered state application"
+  },
+  {
+    "elementId": "reader",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/tests/ViceSharp.TestHarness/LockstepValidator.C64ExactObserver.cs",
+      "bytes": 11416,
+      "sha256": "CA4700F112F02639F3B46D574F3A05202DF5761A0925A1C5CA8FB28B2F71B8AA"
+    },
+    "lineStart": 1,
+    "lineEnd": 145,
+    "observation": "Exact raw native observations and ordered bus extras"
+  },
+  {
+    "elementId": "comparator",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/tests/ViceSharp.TestHarness/LockstepValidator.C64Observer.cs",
+      "bytes": 8917,
+      "sha256": "CECE3C48A02FD1CE3B25DD04FDFB56A8E6EE4E08AEAC1448A8704DA3E5F5298F"
+    },
+    "lineStart": 77,
+    "lineEnd": 163,
+    "observation": "Ordered equal-length field comparison and first difference"
+  },
+  {
+    "elementId": "capture",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Chips/Cpu/Mos6502.CycleExecution.cs",
+      "bytes": 80044,
+      "sha256": "FB0719F89B82FEDFFEB1709C3E0F16EDECB832FF1726AA9CF3C14CE427A5F3D4"
+    },
+    "lineStart": 95,
+    "lineEnd": 105,
+    "observation": "Existing completed-transfer observer seam"
+  },
+  {
+    "elementId": "observer",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/tools/immutable-vice/clock-observer-x64sc.c",
+      "bytes": 2167,
+      "sha256": "E54036379CC4C9024D8BF5C7E1272FAD6291A6733252E7B5AEC4DECD8CF659BB"
+    },
+    "lineStart": 1,
+    "lineEnd": 49,
+    "observation": "External native clock wrappers"
+  },
+  {
+    "elementId": "observer",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/tools/immutable-vice/bus-observer.c",
+      "bytes": 16092,
+      "sha256": "FFE6DC298EFD76728AFDD14CAC84D7DCE7C2B4C8093523A7F75299A071A37B32"
+    },
+    "lineStart": 1,
+    "lineEnd": 325,
+    "observation": "External bus wrapper source; pinned by full file hash"
+  },
+  {
+    "elementId": "console",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Console/ViceSharp.Console.csproj",
+      "bytes": 1523,
+      "sha256": "66DE29ADD5AFBFB0336CA25A022E8AF442A466B8F1FD74C78D5EC93DC878AE7E"
+    },
+    "lineStart": 1,
+    "lineEnd": 29,
+    "observation": "Executable and actual project references"
+  },
+  {
+    "elementId": "subject",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/ViceSharp.Host.InProcess.csproj",
+      "bytes": 1754,
+      "sha256": "2E7BAF5A8164E8C92B39F23F3D8300DC177A722518D95FC0A5D431C548A6A193"
+    },
+    "lineStart": 1,
+    "lineEnd": 32,
+    "observation": "Reused in-process implementation dependencies, not independent deployment"
+  }
+]

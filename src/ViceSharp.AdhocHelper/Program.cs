@@ -17,8 +17,12 @@ internal static class Program
     public static void Main(string[] args)
     {
         AppExceptionBoundary.Process.InstallProcessObservers();
-        AppExceptionBoundary.Process.Run("helper-entry", () => BuildAvaloniaApp().StartWithClassicDesktopLifetime(args));
+        RunDesktopLifetime(BuildAvaloniaApp, args, AppExceptionBoundary.Process);
     }
+
+    /// <summary>TR-APP-EXCEPTION-001/observe-on-owner runs the entire helper lifetime under one entry owner.</summary>
+    internal static int RunDesktopLifetime(Func<AppBuilder> build, string[] args, AppExceptionBoundary reporter) =>
+        reporter.Run("helper-entry", () => build().StartWithClassicDesktopLifetime(args));
 
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()

@@ -38,6 +38,10 @@ internal static partial class Program
             return await RunSaturatedLoggingAsync(4).ConfigureAwait(false);
         if (args is ["overlapping-terminal"])
             return await RunSaturatedLoggingAsync(0).ConfigureAwait(false);
+        if (args is ["native-desktop-dispatcher-fault", var dispatcherScratch])
+            return RunNativeDispatcherFault(dispatcherScratch);
+        if (args is ["native-helper-dispatcher-fault"])
+            return RunNativeDispatcherFault();
 
         AppExceptionBoundary.Process.InstallProcessObservers();
         AppExceptionBoundary.Process.InstallProcessObservers();
@@ -47,12 +51,10 @@ internal static partial class Program
             return RunNativeDesktop(scratch);
         if (args is ["native-desktop-startup-rollback", var rollbackScratch])
             return RunNativeDesktopStartupRollback(rollbackScratch);
-        if (args is ["native-helper-close"])
-            return RunNativeHelperClose();
-        if (args is ["native-helper-dispatcher-fault"])
-            return RunNativeHelperClose(faultDispatcher: true);
         if (args is ["desktop-host-config-root", var configScratch])
             return await RunDesktopHostConfigRootAsync(configScratch).ConfigureAwait(false);
+        if (args is ["native-helper-close"])
+            return RunNativeHelperClose();
 
         if (args is [WorkerMarker])
         {
@@ -425,7 +427,7 @@ internal static partial class Program
     }
 
     /// <summary>Exercises the native helper lifetime for TEST-APP-EXCEPTION-001 and TEST-APP-EXCEPTION-002.</summary>
-    private static int RunNativeHelperClose(bool faultDispatcher = false) => AppExceptionBoundary.Process.Run("helper-entry", () =>
+    private static int RunNativeHelperClose() => AppExceptionBoundary.Process.Run("helper-entry", () =>
     {
         var application = ViceSharp.AdhocHelper.Program.BuildAvaloniaApp();
         if (OperatingSystem.IsWindows())
@@ -441,12 +443,6 @@ internal static partial class Program
         {
             var lifetime = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
             var helper = (ViceSharp.AdhocHelper.MainWindow)lifetime.MainWindow!;
-            if (faultDispatcher)
-            {
-                Console.Error.WriteLine("vicesharp-test-helper-dispatcher-entered");
-                throw new InvalidOperationException("vicesharp-test-helper-dispatcher-fault");
-            }
-
             helper.Closed += (_, _) => Console.Error.WriteLine("vicesharp-test-helper-close-completed");
             _ = helper.RunOwnedFileTaskAsync("helper-open", token =>
             {
@@ -462,6 +458,62 @@ internal static partial class Program
 
         return application.StartWithClassicDesktopLifetime([]);
     });
+
+    /// <summary>TEST-APP-EXCEPTION-001/terminal-and-unobserved exercises the running native dispatcher.</summary>
+    private static int RunNativeDispatcherFault(string? settingsPath = null)
+    {
+        var fault = new InvalidOperationException("vicesharp-test-native-dispatcher-fault");
+        var reporter = new AppExceptionBoundary(new DispatcherProbeLogger(fault));
+        reporter.InstallProcessObservers();
+        return settingsPath is null
+            ? ViceSharp.AdhocHelper.Program.RunDesktopLifetime(
+                () => ConfigureDispatcherProbe(ViceSharp.AdhocHelper.Program.BuildAvaloniaApp(), fault), [], reporter)
+            : reporter.Run("desktop-entry", () => ConfigureDispatcherProbe(
+                AppBuilder.Configure(() => new App(() => new MainWindow(new SessionPersistence(settingsPath),
+                    new DisconnectedHostProtocolClient("APP-EXCEPTION-001 dispatcher probe")), reporter))
+                    .UsePlatformDetect().WithInterFont().LogToTrace(), fault).StartWithClassicDesktopLifetime([]));
+    }
+
+    /// <summary>Posts a fault and separate continuation after the native application has initialized.</summary>
+    private static AppBuilder ConfigureDispatcherProbe(AppBuilder application, Exception fault)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            application.With(new Win32PlatformOptions
+            {
+                RenderingMode = [Win32RenderingMode.Software],
+                CompositionMode = [Win32CompositionMode.RedirectionSurface],
+            });
+        }
+
+        return application.AfterSetup(_ => Dispatcher.UIThread.Post(() =>
+        {
+            Dispatcher.UIThread.UnhandledException += (_, args) =>
+                Console.Error.WriteLine($"dispatcher-observed {args.Handled} {ReferenceEquals(fault, args.Exception)}");
+            Console.Error.WriteLine("dispatcher-entered");
+            Dispatcher.UIThread.Post(() => Console.Error.WriteLine("dispatcher-continued"), DispatcherPriority.Background);
+            throw fault;
+        }, DispatcherPriority.Background));
+    }
+
+    /// <summary>Reports in-process ILogger object identity at the terminal boundary.</summary>
+    private sealed class DispatcherProbeLogger(Exception original) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Critical;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Critical && eventId.Id == 101 &&
+                state is IReadOnlyList<KeyValuePair<string, object?>> fields)
+            {
+                var boundary = fields.First(field => field.Key is "Boundary").Value;
+                Console.Error.WriteLine($"dispatcher-report {boundary} {ReferenceEquals(original, exception)}");
+            }
+        }
+    }
 
     /// <summary>Drops the only strong task reference without reading its exception.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

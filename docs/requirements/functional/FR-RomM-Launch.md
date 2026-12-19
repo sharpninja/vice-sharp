@@ -17,6 +17,7 @@ The library shall acquire selected media into the user cache and attach or start
 5. AC-LAUNCH-05: The Xbox launcher attaches media bytes and uses disk autostart or cartridge cold reset as appropriate.
 6. AC-LAUNCH-06: The Avalonia launcher delegates to the shell's attach or drop-and-start path.
 7. AC-LAUNCH-07: Status progresses through downloading and starting; failures remain visible and retryable.
+8. `recents-double-click-feedback`: Double-clicking a launchable RomM Recents entry starts the same attach-and-play operation as the button. The originating view immediately identifies the title being loaded, displays the outcome and any error after completion, and permits retry. A repeated activation during the load does not start a second launch.
 
 ### Traceability
 

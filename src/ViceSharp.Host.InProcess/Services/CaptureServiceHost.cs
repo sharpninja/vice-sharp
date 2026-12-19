@@ -327,56 +327,83 @@ public sealed class CaptureServiceHost : ICaptureService
 
         Stream? stream = null;
         IAudioRecorder? recorder = null;
+        var transferred = false;
         try
         {
-            var dir = Path.GetDirectoryName(request.TargetPath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-            if (format.Equals("flac", StringComparison.OrdinalIgnoreCase)
-                || format.Equals("mp3", StringComparison.OrdinalIgnoreCase))
-            {
-                var ffmpeg = FfmpegLocator.Locate();
-                if (ffmpeg is null)
-                    return new StartCaptureResponse(
-                        RpcStatus.InvalidArgument($"Unsupported audio format '{request.Format}'. ffmpeg was not found for flac or mp3."), null);
-                stream = new MemoryStream();
-                string? bitrate = null;
-                request.Options?.TryGetValue("audioBitrate", out bitrate);
-                recorder = new FfmpegAudioRecorder(request.TargetPath, format, SidSampleRate, SidChannels, ffmpeg, bitrate);
-            }
-            else
-            {
-                stream = new FileStream(request.TargetPath, FileMode.Create, FileAccess.Write);
-                recorder = new WavAudioRecorder(stream, SidSampleRate, SidChannels);
-            }
+            recorder = CreateAudioRecorder(request, format, out stream);
+            if (recorder is null || stream is null)
+                return new StartCaptureResponse(
+                    RpcStatus.InvalidArgument($"Unsupported audio format '{request.Format}'. ffmpeg was not found for flac or mp3."), null);
             lock (session.SyncRoot)
             {
                 if (!session.IsFaultDetached)
                 {
                     session.BeginAudioCapture(captureId, recorder, stream);
+                    transferred = true;
                     return RegisterCapture(session, request, captureId);
                 }
             }
+            return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
         }
         catch (InvalidOperationException ex)
         {
-            // Lost the concurrent-start race for the tap; release and reject.
-            recorder?.Dispose();
-            stream?.Dispose();
             return new StartCaptureResponse(RpcStatus.FailedPrecondition(ex.Message), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Release the file handle + recorder if anything failed after they were
-            // allocated (the session only owns them once BeginAudioCapture succeeds).
-            recorder?.Dispose();
-            stream?.Dispose();
             return new StartCaptureResponse(RpcStatus.InvalidArgument($"Could not start capture: {ex.Message}"), null);
         }
+        finally
+        {
+            if (!transferred)
+                ReleaseFailedAudioStart(AppExceptionBoundary.Process, recorder, stream);
+        }
+    }
 
-        recorder.Dispose();
-        stream.Dispose();
-        return new StartCaptureResponse(HostProtocolMapper.MissingSessionStatus(request.SessionId), null);
+    /// <summary>TR-APP-EXCEPTION-002/secondary-faults keeps a partially acquired stream with the caller.</summary>
+    private static IAudioRecorder? CreateAudioRecorder(StartCaptureRequest request, string format, out Stream? stream)
+    {
+        stream = null;
+        var directory = Path.GetDirectoryName(request.TargetPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        if (string.Equals(format, "flac", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(format, "mp3", StringComparison.OrdinalIgnoreCase))
+        {
+            var ffmpeg = FfmpegLocator.Locate();
+            if (ffmpeg is null)
+                return null;
+            stream = new MemoryStream();
+            string? bitrate = null;
+            request.Options?.TryGetValue("audioBitrate", out bitrate);
+            return new FfmpegAudioRecorder(request.TargetPath, format, SidSampleRate, SidChannels, ffmpeg, bitrate);
+        }
+
+        stream = new FileStream(request.TargetPath, FileMode.Create, FileAccess.Write);
+        return new WavAudioRecorder(stream, SidSampleRate, SidChannels);
+    }
+
+    /// <summary>
+    /// 2026-12-18: TR-APP-EXCEPTION-002/secondary-faults releases both unregistered resources
+    /// and reports cleanup faults without replacing the startup result.
+    /// </summary>
+    internal static void ReleaseFailedAudioStart(AppExceptionBoundary reporter, IDisposable? recorder, IDisposable? stream)
+    {
+        Release(recorder);
+        Release(stream);
+
+        void Release(IDisposable? resource)
+        {
+            try
+            {
+                resource?.Dispose();
+            }
+            catch (Exception fault)
+            {
+                reporter.ReportSecondary("capture-audio-start", "rollback-failed", fault);
+            }
+        }
     }
 
     /// <summary>FR-MED-003. Check the format and live audio tap before allocating an output file.</summary>

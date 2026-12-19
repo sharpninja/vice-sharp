@@ -15,6 +15,7 @@ using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Avalonia.Views;
 using ViceSharp.Library.ViewModels;
 using ViceSharp.Protocol;
+using ViceSharp.RomM;
 using Xunit;
 
 namespace ViceSharp.Heads.Tests;
@@ -372,6 +373,16 @@ public sealed partial class RommDesktopContractTests
         /// <remarks>2026-12-13: FR-ROMM-AVUI-001/ac-01, ac-03, ac-04; FR-ROMM-COVER-001/ac-01, ac-03, ac-04. Preserve the original production binding in the separate integration project; shared contracts retain the same assertions and case identities. No acceptance claim.</remarks>
         public ListsView Lists { get; private set; } = null!;
 
+        /// <summary>2026-12-18: Seeds a synthetic history entry for FR-ROMM-LAUNCH-001/recents-double-click-feedback.</summary>
+        private async Task SeedRecentsAsync()
+        {
+            var store = new FileRecentsStore(Path.Combine(_directory, "romm-recents.json"));
+            await store.RecordAsync(RecentGame.FromTile(new RomTile(1, "Game 0001", "game0001.d64", "c64", 174848, null, true))).ConfigureAwait(true);
+            Browse = new LibraryBrowseViewModel(Gateway, new NeverLauncher(), new DesktopMachine(), _directory, recents: store);
+            await Browse.InitializeAsync().ConfigureAwait(true);
+            Property(Vm, "Browse", Browse);
+        }
+
         /// <summary>Preserves the existing DesktopFixture production binding and observations.</summary>
         /// <remarks>2026-12-13: FR-ROMM-AVUI-001/ac-01, ac-03, ac-04; FR-ROMM-COVER-001/ac-01, ac-03, ac-04. Preserve the original production binding in the separate integration project; shared contracts retain the same assertions and case identities. No acceptance claim.</remarks>
         public DesktopFixture()
@@ -385,11 +396,13 @@ public sealed partial class RommDesktopContractTests
         }
 
         /// <summary>Preserves the existing InitializeAsync production binding and observations.</summary>
+        /// <param name="seedRecents">Seeds Recents before the desktop views begin their asynchronous initialization.</param>
         /// <returns>The existing production result without synthesizing observations.</returns>
         /// <remarks>2026-12-13: FR-ROMM-AVUI-001/ac-01, ac-03, ac-04; FR-ROMM-COVER-001/ac-01, ac-03, ac-04. Preserve the original production binding in the separate integration project; shared contracts retain the same assertions and case identities. No acceptance claim.</remarks>
-        public async Task InitializeAsync()
+        public async Task InitializeAsync(bool seedRecents = false)
         {
             await (ReplaceBrowseAsync()).ConfigureAwait(true);
+            if (seedRecents) await SeedRecentsAsync().ConfigureAwait(true);
             var collections = new CollectionsViewModel(Collections);
             await (collections.RefreshAsync()).ConfigureAwait(true);
             Property(Vm, "Collections", collections);
@@ -466,7 +479,18 @@ public sealed partial class RommDesktopContractTests
         /// <param name = "cancellationToken">The unchanged cancellationToken contract input.</param>
         /// <returns>The existing production result without synthesizing observations.</returns>
         /// <remarks>2026-12-13: FR-ROMM-AVUI-001/ac-01, ac-03, ac-04; FR-ROMM-COVER-001/ac-01, ac-03, ac-04. Preserve the original production binding in the separate integration project; shared contracts retain the same assertions and case identities. No acceptance claim.</remarks>
-        public Task<AcquiredGame> DownloadAsync(int romId, string fileName, long expectedSizeBytes, string cacheDir, IProgress<double>? progress = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException();
+        public Task<AcquiredGame> DownloadAsync(int romId, string fileName, long expectedSizeBytes, string cacheDir, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        {
+            if (RecentDownload is null) throw new InvalidOperationException();
+            RecentDownloadCount++;
+            return RecentDownload.Task;
+        }
+
+        /// <summary>2026-12-18: Holds the download pending for FR-ROMM-LAUNCH-001/recents-double-click-feedback.</summary>
+        public TaskCompletionSource<AcquiredGame>? RecentDownload { get; set; }
+
+        /// <summary>2026-12-18: Counts requests for FR-ROMM-LAUNCH-001/recents-double-click-feedback.</summary>
+        public int RecentDownloadCount { get; private set; }
     }
 
     /// <summary>Preserves the existing BehaviorCollections production binding and observations.</summary>

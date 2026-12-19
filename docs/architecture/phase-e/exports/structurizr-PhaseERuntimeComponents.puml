@@ -1,0 +1,104 @@
+@startuml
+title <size:24>Component View: ViceSharp - Desktop host process</size>
+
+set separator none
+left to right direction
+skinparam ranksep 60
+skinparam nodesep 30
+hide stereotype
+
+<style>
+  root {
+    BackgroundColor: #ffffff;
+    FontColor: #444444;
+  }
+  // Element,Component
+  .Element-RWxlbWVudCxDb21wb25lbnQ= {
+    BackgroundColor: #dbeef5;
+    LineColor: #99a6ab;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+    MaximumWidth: 450;
+  }
+  // Relationship
+  .Relationship-UmVsYXRpb25zaGlw {
+    LineThickness: 2;
+    LineStyle: 10-10;
+    LineColor: #444444;
+    FontColor: #444444;
+    FontSize: 24;
+  }
+  // Desktop host process
+  .Boundary-RGVza3RvcCBob3N0IHByb2Nlc3M= {
+    BackgroundColor: #ffffff;
+    LineColor: #819aa4;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+  }
+  // ViceSharp
+  .Boundary-VmljZVNoYXJw {
+    BackgroundColor: #ffffff;
+    LineColor: #99a6ab;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+  }
+</style>
+
+rectangle "ViceSharp\n<size:16>[Software System]</size>" <<Boundary-VmljZVNoYXJw>> {
+  rectangle "Desktop host process\n<size:16>[Container: C# / .NET / Avalonia / ASP.NET Core]</size>" <<Boundary-RGVza3RvcCBob3N0IHByb2Nlc3M=>> {
+    rectangle "==Board policy and modifiers\n<size:16>[Component: Core adapters / architecture metadata]</size>\n\nC64 memory mapping, FF00 REU trigger, ROM traps and board-specific BA/AEC wiring." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Boardpolicyandmodifiers
+    rectangle "==Shared chip devices\n<size:16>[Component: ViceSharp.Chips]</size>\n\nVIC-II, CIA, SID and VIA behavior reused through machine-owned wiring." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Sharedchipdevices
+    rectangle "==Optional board peripherals\n<size:16>[Component: Core / Peripherals.C64]</size>\n\nExisting REU1764 and coordinated 1541/IEC/tape/user-port continuations, selected by profile/topology." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Optionalboardperipherals
+    rectangle "==Public native VSF restore\n<size:16>[Component: Host.InProcess]</size>\n\nSnapshotServiceHost, envelope/model/topology checks and C64ViceSnapshotReader." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.PublicnativeVSFrestore
+    rectangle "==Native snapshot staging\n<size:16>[Component: NativeSnapshotStager / ViceNativeFactory]</size>\n\nAcquire bounded native lease, prepare/read private VSF, capture detached READY state, then release lease and temporary file." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Nativesnapshotstaging
+    rectangle "==Pinned native snapshot runtime\n<size:16>[Component: Native library / pinned VICE]</size>\n\nLoaded native library linked from pinned stock VICE objects plus external ABI wrapper; not the observer executable." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Pinnednativesnapshotruntime
+    rectangle "==Managed restore transaction and bridge\n<size:16>[Component: NativeSnapshotRestoreTransaction / C64ViceSnapshotStateBridge]</size>\n\nGuard generation/profile/media under locks; capture rollback, ordered state apply, rollback on error and fault if rollback fails." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge
+    rectangle "==Local gRPC adapters\n<size:16>[Component: ViceSharp.Host / ViceSharp.Protocol]</size>\n\nExisting loopback HTTP/2 bootstrap and protocol-to-service adapters." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.LocalgRPCadapters
+    rectangle "==Host services and session pump\n<size:16>[Component: ViceSharp.Host.InProcess]</size>\n\nSession registry, runtime factory and dedicated emulation worker. Host libraries are not standalone services." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Hostservicesandsessionpump
+    rectangle "==Machine composition and board parameters\n<size:16>[Component: ViceSharp.Core / ViceSharp.Architectures]</size>\n\nArchitectureBuilder composes C64 profiles, memory map, wiring, devices and optional peripherals." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Machinecompositionandboardparameters
+    rectangle "==Shared system clock\n<size:16>[Component: ViceSharp.Core.SystemClock]</size>\n\nPHI1/PHI2 scheduling, bus ownership, interrupts, DMA and restored continuation timing." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Sharedsystemclock
+    rectangle "==Shared MOS CPU\n<size:16>[Component: ViceSharp.Chips.Cpu]</size>\n\nMos6502 registers/instructions and selected staged CycleExecution; board supplies bus and trap callbacks." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.SharedMOSCPU
+    rectangle "==Shared bus\n<size:16>[Component: ViceSharp.Core / IBus]</size>\n\nBasicBus parameters, mapped devices and address modifiers; existing C64 fast path retained." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Desktophostprocess.Sharedbus
+  }
+
+}
+
+ViceSharp.Desktophostprocess.LocalgRPCadapters --> ViceSharp.Desktophostprocess.Hostservicesandsessionpump <<Relationship-UmVsYXRpb25zaGlw>> : "Adapts protocol operations to local services"
+ViceSharp.Desktophostprocess.LocalgRPCadapters --> ViceSharp.Desktophostprocess.PublicnativeVSFrestore <<Relationship-UmVsYXRpb25zaGlw>> : "Adapts explicit snapshot restore request"
+ViceSharp.Desktophostprocess.Hostservicesandsessionpump --> ViceSharp.Desktophostprocess.Machinecompositionandboardparameters <<Relationship-UmVsYXRpb25zaGlw>> : "Creates selected machine topology"
+ViceSharp.Desktophostprocess.Hostservicesandsessionpump --> ViceSharp.Desktophostprocess.Sharedsystemclock <<Relationship-UmVsYXRpb25zaGlw>> : "Advances selected session machine via pump"
+ViceSharp.Desktophostprocess.Machinecompositionandboardparameters --> ViceSharp.Desktophostprocess.Sharedsystemclock <<Relationship-UmVsYXRpb25zaGlw>> : "Configures clock and device schedule"
+ViceSharp.Desktophostprocess.Machinecompositionandboardparameters --> ViceSharp.Desktophostprocess.SharedMOSCPU <<Relationship-UmVsYXRpb25zaGlw>> : "Constructs shared CPU with board bus"
+ViceSharp.Desktophostprocess.Machinecompositionandboardparameters --> ViceSharp.Desktophostprocess.Sharedbus <<Relationship-UmVsYXRpb25zaGlw>> : "Constructs bus with address modifier metadata"
+ViceSharp.Desktophostprocess.Machinecompositionandboardparameters --> ViceSharp.Desktophostprocess.Boardpolicyandmodifiers <<Relationship-UmVsYXRpb25zaGlw>> : "Composes board mapping and callbacks"
+ViceSharp.Desktophostprocess.Machinecompositionandboardparameters --> ViceSharp.Desktophostprocess.Sharedchipdevices <<Relationship-UmVsYXRpb25zaGlw>> : "Constructs and connects device instances"
+ViceSharp.Desktophostprocess.Machinecompositionandboardparameters --> ViceSharp.Desktophostprocess.Optionalboardperipherals <<Relationship-UmVsYXRpb25zaGlw>> : "Selects optional peripherals and coordinated rig"
+ViceSharp.Desktophostprocess.Sharedsystemclock --> ViceSharp.Desktophostprocess.SharedMOSCPU <<Relationship-UmVsYXRpb25zaGlw>> : "Schedules selected CPU execution engine"
+ViceSharp.Desktophostprocess.Sharedsystemclock --> ViceSharp.Desktophostprocess.Sharedchipdevices <<Relationship-UmVsYXRpb25zaGlw>> : "Schedules device phases and interrupt ownership"
+ViceSharp.Desktophostprocess.Sharedsystemclock --> ViceSharp.Desktophostprocess.Optionalboardperipherals <<Relationship-UmVsYXRpb25zaGlw>> : "Coordinates peripheral clocks and DMA ownership"
+ViceSharp.Desktophostprocess.SharedMOSCPU --> ViceSharp.Desktophostprocess.Sharedbus <<Relationship-UmVsYXRpb25zaGlw>> : "Issues ordered bus transfers through IBus"
+ViceSharp.Desktophostprocess.Sharedbus --> ViceSharp.Desktophostprocess.Boardpolicyandmodifiers <<Relationship-UmVsYXRpb25zaGlw>> : "Applies composed address policy and callbacks"
+ViceSharp.Desktophostprocess.Sharedbus --> ViceSharp.Desktophostprocess.Sharedchipdevices <<Relationship-UmVsYXRpb25zaGlw>> : "Routes device-mapped reads and writes"
+ViceSharp.Desktophostprocess.Boardpolicyandmodifiers --> ViceSharp.Desktophostprocess.Optionalboardperipherals <<Relationship-UmVsYXRpb25zaGlw>> : "Triggers selected board expansion policy"
+ViceSharp.Desktophostprocess.PublicnativeVSFrestore --> ViceSharp.Desktophostprocess.Nativesnapshotstaging <<Relationship-UmVsYXRpb25zaGlw>> : "Validates input then requests detached READY state"
+ViceSharp.Desktophostprocess.Nativesnapshotstaging --> ViceSharp.Desktophostprocess.Pinnednativesnapshotruntime <<Relationship-UmVsYXRpb25zaGlw>> : "Acquires lease, reads VSF and captures native continuation"
+ViceSharp.Desktophostprocess.PublicnativeVSFrestore --> ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge <<Relationship-UmVsYXRpb25zaGlw>> : "Commits detached state only after staging lease ends"
+ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge --> ViceSharp.Desktophostprocess.Machinecompositionandboardparameters <<Relationship-UmVsYXRpb25zaGlw>> : "Validates destination board/topology and applies state"
+ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge --> ViceSharp.Desktophostprocess.Sharedsystemclock <<Relationship-UmVsYXRpb25zaGlw>> : "Restores clock, alarms and interrupt ownership"
+ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge --> ViceSharp.Desktophostprocess.SharedMOSCPU <<Relationship-UmVsYXRpb25zaGlw>> : "Restores CPU boundary and continuation"
+ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge --> ViceSharp.Desktophostprocess.Sharedchipdevices <<Relationship-UmVsYXRpb25zaGlw>> : "Restores ordered represented device state"
+ViceSharp.Desktophostprocess.Managedrestoretransactionandbridge --> ViceSharp.Desktophostprocess.Optionalboardperipherals <<Relationship-UmVsYXRpb25zaGlw>> : "Restores represented peripheral continuation"
+
+@enduml
