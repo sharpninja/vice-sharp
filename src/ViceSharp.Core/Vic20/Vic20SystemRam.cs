@@ -5,11 +5,11 @@ namespace ViceSharp.Core.Vic20;
 /// <summary>
 /// VIC-20 system RAM with expansion-aware mapping.
 /// Only <see cref="Vic20MemoryLayout.IsInstalledRam"/> regions are claimed on the
-/// bus; uninstalled BLK/3K fall through to <see cref="BasicBus"/> open-bus
-/// (VICE <c>vic20_cpu_last_data</c> / <c>read_unconnected_c_bus</c>) so KERNAL
-/// expansion probes see last-bus data, not a sticky store or fixed 0xFF.
+/// bus. Uninstalled BLK0 falls through to the board's video-bus window;
+/// uninstalled BLK1/2/3/5 fall through to the CPU data latch.
 /// </summary>
 /// <remarks>FR-VIC20-002. Expansion uses xvic-compatible <see cref="Vic20RamBlocks"/>.</remarks>
+/// <remarks>2026-12-18: FR-VIC20-002/ac-blk0-open-video-bus documents the two open-bus sources.</remarks>
 public sealed class Vic20SystemRam : IMemory
 {
     private readonly byte[] _memory = new byte[65536];

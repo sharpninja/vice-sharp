@@ -58,11 +58,12 @@ Unexpanded VIC-20 has 5KB base RAM (1KB system at $0000-$03FF, 4KB user at $1000
 4. Expansion configurations are selectable via profile/resources (later slice).
 5. Open-bus and I/O window rules match VICE for validated address ranges.
 6. `ac-vici-fetch-physical-open-bus`. For VIC-I matrix and glyph fetches with VFLI disabled, the bus reads the byte from character ROM at $8000-$8FFF or physical base RAM at $0000-$03FF and $1000-$1FFF. At $9400-$97FF the byte equals the physical color-RAM cell at that address. In every other region, including BLK0 when installed for the CPU, the byte is the old video data latch AND ($F0 OR the old video color latch). Each fetch reads the color cell at $9400 plus the low ten bits of the actual fetch address, then replaces both video latches and leaves the CPU data latch unchanged. Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vic20/vic-cycle.c:224-255,293-311`.
+7. `ac-blk0-open-video-bus`. On PAL and NTSC with BLK0 uninstalled and no cartridge mapping, CPU reads at $0400-$0FFF return the current VIC-I video data latch, copy it to the CPU latch, and refresh the video high latch from physical color RAM indexed by the low ten address bits. Peeks return video data without changing either latch. CPU writes drive both data latches without changing the video high latch or backing RAM. Enabled BLK0 RAM and the other unmapped expansion blocks retain their distinct mappings. Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vic20/vic20mem.c:224-254,351-363`, `vic20/vic20mem.h:79-90`.
 
 ### Traceability
 
 - **Interfaces:** `IBus`, `IArchitectureDescriptor`
-- **Test Suite:** `Vic20SkeletonTests`, later `Vic20MemoryExpansionTests`. `Vic20VideoTests.Video_fetch_uses_physical_regions_and_its_own_open_bus` maps criterion 6 to both video standards.
+- **Test Suite:** `Vic20SkeletonTests`, later `Vic20MemoryExpansionTests`. `Vic20VideoTests.Video_fetch_uses_physical_regions_and_its_own_open_bus` maps criterion 6 to both video standards. `Vic20OpenBlockZeroTests` covers criterion 7.
 
 ---
 
