@@ -1,4 +1,13 @@
 <Project>
+  <!-- Capture the declared version independently of the SDK's informational source-revision suffix. -->
+  <Target Name="StampViceSharpDesktopTitleVersion"
+          BeforeTargets="GetAssemblyAttributes"
+          Condition="'$(MSBuildProjectName)' == 'ViceSharp.Avalonia' Or '$(MSBuildProjectName)' == 'ViceSharp.AdhocHelper'">
+    <ItemGroup>
+      <AssemblyMetadata Include="ViceSharp.SemVer" Value="$(Version)" />
+    </ItemGroup>
+  </Target>
+
   <!--
     2026-12-12: Apply MEMORY-BESTPRACTICE-100 section 12 to every C# project.
     The late import observes projects that opt out of central package versions.

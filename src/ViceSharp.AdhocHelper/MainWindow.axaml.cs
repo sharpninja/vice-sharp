@@ -15,6 +15,8 @@ namespace ViceSharp.AdhocHelper;
 /// <remarks>2026-12-12: Preserve behavior while making analyzer metadata explicit. Retain public contracts, comparison/culture semantics and execution order; factor methods and separate type declarations without changing their data.</remarks>
 public partial class MainWindow : Window
 {
+    private static readonly string ProductTitle = $"ViceSharp Ad-hoc Machine Helper {DesktopProductVersion.Read(typeof(MainWindow).Assembly)}";
+
     private readonly AdhocHelperViewModel _viewModel = new();
     private readonly AppExceptionBoundary _exceptionReporter;
     private readonly CancellationTokenSource _fileTasks = new();
@@ -33,7 +35,7 @@ public partial class MainWindow : Window
         _exceptionReporter = exceptionReporter;
         _fileTaskToken = _fileTasks.Token;
         InitializeComponent();
-        Title = "ViceSharp Ad-hoc Machine Helper";
+        Title = ProductTitle;
         Width = 900;
         Height = 600;
         MinWidth = 600;
@@ -111,8 +113,8 @@ public partial class MainWindow : Window
         else if (string.Equals(args.PropertyName, nameof(AdhocHelperViewModel.CurrentFilePath), StringComparison.Ordinal))
         {
             Title = string.IsNullOrWhiteSpace(_viewModel.CurrentFilePath)
-                ? "ViceSharp Ad-hoc Machine Helper"
-                : $"ViceSharp Ad-hoc Machine Helper - {_viewModel.CurrentFilePath}";
+                ? ProductTitle
+                : $"{ProductTitle} - {_viewModel.CurrentFilePath}";
         }
     }
 

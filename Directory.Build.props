@@ -10,6 +10,12 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
+  <!-- Desktop executable builds use the release base unless the caller stamps a version. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ViceSharp.Avalonia' Or '$(MSBuildProjectName)' == 'ViceSharp.AdhocHelper' Or '$(MSBuildProjectName)' == 'ViceSharp.Host.MacOS'">
+    <Version Condition="'$(Version)' == '' And '$(PackageVersion)' != ''">$(PackageVersion)</Version>
+    <VersionPrefix Condition="'$(Version)' == '' And '$(VersionPrefix)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)GitVersion.yml')), '(?m)(?&lt;=^next-version: )[0-9]+\.[0-9]+\.[0-9]+(?=\r?$)').Value)</VersionPrefix>
+  </PropertyGroup>
+
   <!--
     FIX-XNTSCFPS-001: the SDK grants CUSTOM configuration names debug-ish code-gen defaults
     (Optimize=false, no TRACE). Under a VS solution build the Release-UWP config remaps every

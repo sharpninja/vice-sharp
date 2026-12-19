@@ -204,6 +204,7 @@ For local desktop presentation, the in-process Avalonia renderer may bind a host
 7. Reconnecting to an existing remote session restores lifecycle state, current media status, and the latest committed frame.
 8. UI ViewModels depend on abstraction-level host client facades; generated gRPC clients are isolated behind adapters.
 9. The in-process Avalonia render surface may consume a local frame source directly only from the host/composition layer; ViewModels must not reference runtime internals, concrete emulator devices, or frame-source implementations.
+10. `desktop-title-semver` Desktop title bars show the running executable's declared semantic version, including explicit prerelease and build metadata. SDK-added source revisions do not appear in the title.
 
 ### Source References
 
