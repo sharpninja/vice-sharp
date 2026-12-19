@@ -578,6 +578,8 @@ The Avalonia shell exposes a Copy Debug Attach Info command and formats endpoint
 
 Sidebar, status bar, attach panel, settings, keyboard map selection, monitor dock/pop-out, focus, and startup behavior are verified with fake host clients.
 
+`desktop-title-semver` Verify desktop titles use the declared repository, build, or package version and preserve explicit prerelease and build metadata while excluding SDK-added source revisions. Covers FR-UI-001/desktop-title-semver.
+
 ### Traceability
 
 - **Related FR Area(s):** FR-UI
