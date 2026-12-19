@@ -54,58 +54,13 @@ public sealed class LibraryView : UserControl
 
     /// <summary>2026-11-27: binds the library task owner for TEST-APP-EXCEPTION-001/registration-and-task-owner.</summary>
     /// <remarks>2026-12-12, FR-ROMM-AVUI-001 ac-01 (AC-AUI-01): Explicitly preserve UI await capture and ordinal string equality; retain readonly initialization and shared closure cells.</remarks>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "FR-ROMM-AVUI-001 ac-01 (AC-AUI-01): Preserve cold UI composition, constructor-only readonly initialization, ordered event registration and shared closure cells.")]
     internal LibraryView(RomMLibraryViewModel viewModel, AppExceptionBoundary exceptionReporter)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _exceptionReporter = exceptionReporter;
         DataContext = viewModel;
 
-        _baseUrlBox = new TextBox { PlaceholderText = "http://localhost:8080/", Text = _viewModel.BaseUrl, MinWidth = 200 };
-        _baseUrlBox.TextChanged += (_, _) => _viewModel.BaseUrl = _baseUrlBox.Text ?? string.Empty;
-
-        var token = new TextBox { PlaceholderText = "Client API token", PasswordChar = '•', MinWidth = 150 };
-        token.TextChanged += (_, _) => _viewModel.Token = token.Text ?? string.Empty;
-
-        var scan = new Button { Content = "Scan LAN" };
-        scan.Click += async (_, _) => await _viewModel.ScanAsync().ConfigureAwait(true);
-
-        _discoveredBox = new ComboBox
-        {
-            Name = "RomMServers",
-            PlaceholderText = "Discovered...",
-            MinWidth = 160,
-            ItemsSource = _viewModel.DiscoveredServers,
-            ItemTemplate = new FuncDataTemplate<DiscoveredRomM>((server, _) => new TextBlock
-            {
-                Text = server is null ? string.Empty : $"{server.BaseUrl.Host}:{server.BaseUrl.Port}",
-            }),
-        };
-        _discoveredBox.SelectionChanged += (_, _) =>
-        {
-            if (_discoveredBox.SelectedItem is DiscoveredRomM server)
-            {
-                _viewModel.SelectDiscovered(server);
-            }
-        };
-
-        var connect = new Button { Content = "Connect" };
-        connect.Click += async (_, _) => await _viewModel.ConnectAsync().ConfigureAwait(true);
-
-        var connectRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children =
-            {
-                new TextBlock { Text = "RomM", VerticalAlignment = VerticalAlignment.Center },
-                _baseUrlBox,
-                scan,
-                _discoveredBox,
-                token,
-                connect,
-            },
-        };
+        var connectRow = BuildConnectionRow(out _baseUrlBox, out _discoveredBox);
 
         _search = new TextBox { Name = "RomMSearch", PlaceholderText = "Search library..." };
         _search.TextChanged += (_, _) => _viewModel.Search(_search.Text ?? string.Empty);
@@ -118,87 +73,11 @@ public sealed class LibraryView : UserControl
             BindList();
         };
 
-        _list = new ListBox
-        {
-            Name = "RomMGameGrid",
-            Focusable = true,
-            Background = Brushes.Transparent,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new LibraryTilePanel()),
-            ItemTemplate = new FuncDataTemplate<GameGroup>((group, _) => BuildTile(group)),
-        };
-        // Fluent's default list-item padding is wider than a compact cover tile.
-        // Keep the natural content size within LibraryTilePanel's fixed slot.
-        _list.Styles.Add(new Style(s => s.OfType<ListBoxItem>())
-        {
-            Setters = { new Setter(PaddingProperty, new Thickness(4)) },
-        });
-        _list.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            // Avalonia SelectingItemsControl treats an unrealized anchor as no selection
-            // (12.0.5 SelectingItemsControl.MoveSelection). Restore it before its normal
-            // navigation handler runs, without retaining off-screen cover requests.
-            if (_list.IsFocused && _list.SelectedIndex >= 0 &&
-                _list.ContainerFromIndex(_list.SelectedIndex) is null &&
-                e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
-                _list.ScrollIntoView(_list.SelectedIndex);
-        }, RoutingStrategies.Tunnel);
-        _list.SelectionChanged += (_, _) =>
-        {
-            _detailCover.Clear();
-            if (_viewModel.Browse is { } browse)
-            {
-                var group = _list.SelectedItem as GameGroup;
-                browse.SelectedGroup = group;
-                if (group is not null)
-                    _ = RunOwnedLibraryAsync("romm-detail", () => _viewModel.ShowDetailAsync(group.Primary.Id));
-            }
+        _list = BuildGameList();
 
-            UpdateDetail();
-            UpdateButtons();
-        };
-        _list.DoubleTapped += async (_, e) =>
-        {
-            if (!_viewModel.IsShowingRecents || e.Source is not Visual source
-                || source.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { } item
-                || _list.IndexFromContainer(item) < 0 || _list.SelectedItem is not GameGroup { Primary.Launchable: true })
-                return;
+        _azStrip = BuildAlphabetStrip();
 
-            e.Handled = true;
-            await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
-        };
-
-        _azStrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        foreach (char letter in Enumerable.Range('A', 26).Select(c => (char)c).Append('#'))
-        {
-            char target = letter;
-            var button = new Button { Content = target.ToString(), MinWidth = 28, Padding = new Thickness(4, 2) };
-            button.Click += async (_, _) =>
-            {
-                await _viewModel.JumpToLetterAsync(target).ConfigureAwait(true);
-                BindList();
-            };
-            _azStrip.Children.Add(button);
-        }
-
-        _attachPlay = new Button { Content = "Attach + play", IsEnabled = false };
-        _attachPlay.Click += async (_, _) => await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
-
-        _attach = new Button { Content = "Attach", IsEnabled = false };
-        _attach.Click += async (_, _) => await AttachSelectionAsync(autostart: false).ConfigureAwait(true);
-
-        _more = new Button { Content = "Load more" };
-        _more.Click += async (_, _) =>
-        {
-            await _viewModel.LoadMoreAsync().ConfigureAwait(true);
-            BindList();
-        };
-
-        var actionRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children = { _recents, _attachPlay, _attach, _more },
-        };
+        var actionRow = BuildActionRow(out _attachPlay, out _attach, out _more);
 
         _status = new TextBlock
         {
@@ -216,10 +95,28 @@ public sealed class LibraryView : UserControl
         };
         DockPanel.SetDock(top, Dock.Top);
 
-        _detailName = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap };
-        _detailMeta = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(150, 156, 168)) };
-        _detailSummary = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
-        _detailFiles = new ItemsControl
+        (_detailName, _detailMeta, _detailSummary, _detailFiles, _listPicker, _addToList) = CreateDetailControls();
+        var detailPanel = BuildDetailPanel();
+
+        var rail = BuildCollectionRail(out _collectionsList);
+
+        Content = BuildLibraryLayout(top, detailPanel, rail);
+
+        Subscribe();
+        BindList();
+        BindCollections();
+        UpdateDetail();
+        UpdateRecentsChrome();
+        UpdateButtons();
+    }
+
+    /// <summary>FR-ROMM-AVUI-001/ac-01 initializes the detail controls before composing their panel.</summary>
+    private (TextBlock Name, TextBlock Meta, TextBlock Summary, ItemsControl Files, ComboBox Picker, Button Add) CreateDetailControls()
+    {
+        var name = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap };
+        var meta = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.FromRgb(150, 156, 168)) };
+        var summary = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var files = new ItemsControl
         {
             ItemTemplate = new FuncDataTemplate<RomFile>((file, _) => new TextBlock
             {
@@ -228,11 +125,190 @@ public sealed class LibraryView : UserControl
                 Foreground = new SolidColorBrush(Color.FromRgb(176, 184, 196)),
             }),
         };
+        var picker = new ComboBox { PlaceholderText = "Add to list...", MinWidth = 160, ItemTemplate = CollectionTemplate() };
+        var add = new Button { Content = "Add" };
+        add.Click += async (_, _) => await AddSelectedToListAsync().ConfigureAwait(true);
+        return (name, meta, summary, files, picker, add);
+    }
 
-        _listPicker = new ComboBox { PlaceholderText = "Add to list...", MinWidth = 160, ItemTemplate = CollectionTemplate() };
-        _addToList = new Button { Content = "Add" };
-        _addToList.Click += async (_, _) => await AddSelectedToListAsync().ConfigureAwait(true);
+    /// <summary>FR-ROMM-AVUI-001/ac-01 assembles the existing layout before attaching its subscriptions.</summary>
+    private DockPanel BuildLibraryLayout(StackPanel top, StackPanel detailPanel, Border rail)
+    {
+        var details = new Border
+        {
+            Padding = new Thickness(12), Background = new SolidColorBrush(Color.FromRgb(30, 34, 41)),
+            Child = new ScrollViewer { Content = detailPanel },
+        };
+        DockPanel.SetDock(details, Dock.Right);
+        var body = new DockPanel { Children = { rail, details, _list } };
+        var statusBar = new Border { Padding = new Thickness(12, 6), Child = _status };
+        DockPanel.SetDock(statusBar, Dock.Bottom);
+        return new DockPanel { Margin = new Thickness(10), Children = { top, statusBar, body } };
+    }
 
+    /// <summary>FR-ROMM-AVUI-001/ac-01 preserves control creation and event registration order.</summary>
+    private StackPanel BuildConnectionRow(out TextBox baseUrlBox, out ComboBox discoveredBox)
+    {
+        var urlBox = new TextBox { PlaceholderText = "http://localhost:8080/", Text = _viewModel.BaseUrl, MinWidth = 200 };
+        urlBox.TextChanged += (_, _) => _viewModel.BaseUrl = urlBox.Text ?? string.Empty;
+
+        var token = new TextBox { PlaceholderText = "Client API token", PasswordChar = '•', MinWidth = 150 };
+        token.TextChanged += (_, _) => _viewModel.Token = token.Text ?? string.Empty;
+
+        var scan = new Button { Content = "Scan LAN" };
+        scan.Click += async (_, _) => await _viewModel.ScanAsync().ConfigureAwait(true);
+
+        var servers = new ComboBox
+        {
+            Name = "RomMServers",
+            PlaceholderText = "Discovered...",
+            MinWidth = 160,
+            ItemsSource = _viewModel.DiscoveredServers,
+            ItemTemplate = new FuncDataTemplate<DiscoveredRomM>((server, _) => new TextBlock
+            {
+                Text = server is null ? string.Empty : $"{server.BaseUrl.Host}:{server.BaseUrl.Port}",
+            }),
+        };
+        servers.SelectionChanged += (_, _) =>
+        {
+            if (servers.SelectedItem is DiscoveredRomM server)
+            {
+                _viewModel.SelectDiscovered(server);
+            }
+        };
+
+        var connect = new Button { Content = "Connect" };
+        connect.Click += async (_, _) => await _viewModel.ConnectAsync().ConfigureAwait(true);
+
+        var connectRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = "RomM", VerticalAlignment = VerticalAlignment.Center },
+                urlBox,
+                scan,
+                servers,
+                token,
+                connect,
+            },
+        };
+        baseUrlBox = urlBox;
+        discoveredBox = servers;
+        return connectRow;
+    }
+
+    /// <summary>FR-ROMM-AVUI-001/ac-01 preserves control creation and event registration order.</summary>
+    private ListBox BuildGameList()
+    {
+        var list = new ListBox
+        {
+            Name = "RomMGameGrid",
+            Focusable = true,
+            Background = Brushes.Transparent,
+            ItemsPanel = new FuncTemplate<Panel?>(() => new LibraryTilePanel()),
+            ItemTemplate = new FuncDataTemplate<GameGroup>((group, _) => BuildTile(group)),
+        };
+        // Fluent's default list-item padding is wider than a compact cover tile.
+        // Keep the natural content size within LibraryTilePanel's fixed slot.
+        list.Styles.Add(new Style(s => s.OfType<ListBoxItem>())
+        {
+            Setters = { new Setter(PaddingProperty, new Thickness(4)) },
+        });
+        list.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            // Avalonia SelectingItemsControl treats an unrealized anchor as no selection
+            // (12.0.5 SelectingItemsControl.MoveSelection). Restore it before its normal
+            // navigation handler runs, without retaining off-screen cover requests.
+            if (list.IsFocused && list.SelectedIndex >= 0 &&
+                list.ContainerFromIndex(list.SelectedIndex) is null &&
+                e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
+                list.ScrollIntoView(list.SelectedIndex);
+        }, RoutingStrategies.Tunnel);
+        list.SelectionChanged += (_, _) =>
+        {
+            _detailCover.Clear();
+            if (_viewModel.Browse is { } browse)
+            {
+                var group = list.SelectedItem as GameGroup;
+                browse.SelectedGroup = group;
+                if (group is not null)
+                    _ = RunOwnedLibraryAsync("romm-detail", () => _viewModel.ShowDetailAsync(group.Primary.Id));
+            }
+
+            UpdateDetail();
+            UpdateButtons();
+        };
+        list.DoubleTapped += async (_, e) =>
+        {
+            if (!_viewModel.IsShowingRecents || e.Source is not Visual source
+                || source.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { } item
+                || list.IndexFromContainer(item) < 0 || list.SelectedItem is not GameGroup { Primary.Launchable: true })
+                return;
+
+            e.Handled = true;
+            await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
+        };
+        return list;
+    }
+
+    /// <summary>FR-ROMM-AVUI-001/ac-01 preserves control creation and event registration order.</summary>
+    private StackPanel BuildAlphabetStrip()
+    {
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        foreach (char letter in Enumerable.Range('A', 26).Select(c => (char)c).Append('#'))
+        {
+            char target = letter;
+            var button = new Button { Content = target.ToString(), MinWidth = 28, Padding = new Thickness(4, 2) };
+            button.Click += async (_, _) =>
+            {
+                await _viewModel.JumpToLetterAsync(target).ConfigureAwait(true);
+                BindList();
+            };
+            strip.Children.Add(button);
+        }
+        return strip;
+    }
+
+    /// <summary>FR-ROMM-AVUI-001/ac-01 preserves control creation and event registration order.</summary>
+    private StackPanel BuildActionRow(out Button attachPlay, out Button attach, out Button more)
+    {
+        var attachAndPlayButton = new Button { Content = "Attach + play", IsEnabled = false };
+        attachAndPlayButton.Click += async (_, _) => await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
+
+        var attachButton = new Button { Content = "Attach", IsEnabled = false };
+        attachButton.Click += async (_, _) => await AttachSelectionAsync(autostart: false).ConfigureAwait(true);
+
+        var moreButton = new Button { Content = "Load more" };
+        moreButton.Click += async (_, _) =>
+        {
+            await _viewModel.LoadMoreAsync().ConfigureAwait(true);
+            BindList();
+        };
+
+        var actionRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { _recents, attachAndPlayButton, attachButton, moreButton },
+        };
+        attachPlay = attachAndPlayButton;
+        attach = attachButton;
+        more = moreButton;
+        return actionRow;
+    }
+
+    /// <summary>2026-12-18: Share FR-ROMM-LAUNCH-001/recents-double-click-feedback between the Library buttons and the Recents gesture.</summary>
+    private async Task AttachSelectionAsync(bool autostart)
+    {
+        await _viewModel.AttachAsync(autostart).ConfigureAwait(true);
+        UpdateRecentsChrome();
+    }
+
+    /// <summary>FR-ROMM-AVUI-001/ac-01 preserves control creation and event registration order.</summary>
+    private StackPanel BuildDetailPanel()
+    {
         // Variant list when a multi-variant group is selected
         var variantsNote = new TextBlock
         {
@@ -266,7 +342,12 @@ public sealed class LibraryView : UserControl
             },
         };
         DockPanel.SetDock(detailPanel, Dock.Right);
+        return detailPanel;
+    }
 
+    /// <summary>FR-ROMM-AVUI-001/ac-01 preserves control creation and event registration order.</summary>
+    private Border BuildCollectionRail(out ListBox collectionsList)
+    {
         var allGames = new Button { Content = "All games", HorizontalAlignment = HorizontalAlignment.Stretch };
         allGames.Click += async (_, _) => await RunRailActionAsync(async () =>
         {
@@ -275,14 +356,14 @@ public sealed class LibraryView : UserControl
             BindList();
             UpdateRecentsChrome();
         }).ConfigureAwait(true);
-        _collectionsList = new ListBox { ItemTemplate = CollectionTemplate() };
-        _collectionsList.SelectionChanged += async (_, _) => await RunRailActionAsync(async () =>
+        var collectionsListBox = new ListBox { ItemTemplate = CollectionTemplate() };
+        collectionsListBox.SelectionChanged += async (_, _) => await RunRailActionAsync(async () =>
         {
-            if (_collectionsList.SelectedItem is LibraryCollection collection)
+            if (collectionsListBox.SelectedItem is LibraryCollection collection)
             {
                 // The Lists rail owns selection and destructive actions. Do not create a second
                 // writer that can disagree with its highlighted row.
-                _collectionsList.SelectedItem = null;
+                collectionsListBox.SelectedItem = null;
                 if (NavigateToTab<ListsView>() is { } lists) await lists.SelectCollectionAsync(collection.Id).ConfigureAwait(true);
             }
         }).ConfigureAwait(true);
@@ -308,35 +389,12 @@ public sealed class LibraryView : UserControl
             Child = new StackPanel { Spacing = 8, Children =
             {
                 new TextBlock { Text = "Collections", FontWeight = FontWeight.SemiBold },
-                allGames, _collectionsList, csdb, newList,
+                allGames, collectionsListBox, csdb, newList,
             } },
         };
         DockPanel.SetDock(rail, Dock.Left);
-        var details = new Border
-        {
-            Padding = new Thickness(12), Background = new SolidColorBrush(Color.FromRgb(30, 34, 41)),
-            Child = new ScrollViewer { Content = detailPanel },
-        };
-        DockPanel.SetDock(details, Dock.Right);
-        var body = new DockPanel { Children = { rail, details, _list } };
-        var statusBar = new Border { Padding = new Thickness(12, 6), Child = _status };
-        DockPanel.SetDock(statusBar, Dock.Bottom);
-        var root = new DockPanel { Margin = new Thickness(10), Children = { top, statusBar, body } };
-        Content = root;
-
-        Subscribe();
-        BindList();
-        BindCollections();
-        UpdateDetail();
-        UpdateRecentsChrome();
-        UpdateButtons();
-    }
-
-    /// <summary>2026-12-18: Share FR-ROMM-LAUNCH-001/recents-double-click-feedback between the Library buttons and the Recents gesture.</summary>
-    private async Task AttachSelectionAsync(bool autostart)
-    {
-        await _viewModel.AttachAsync(autostart).ConfigureAwait(true);
-        UpdateRecentsChrome();
+        collectionsList = collectionsListBox;
+        return rail;
     }
 
     private static FuncDataTemplate<LibraryCollection> CollectionTemplate() =>

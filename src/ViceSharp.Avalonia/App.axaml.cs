@@ -22,6 +22,7 @@ namespace ViceSharp.Avalonia;
 public partial class App : Application
 {
     private readonly Func<Window> _createMainWindow;
+    private readonly AppExceptionBoundary _exceptionReporter;
 
     /// <summary>Starts the regular ViceSharp desktop shell.</summary>
     public App() : this(static () => new MainWindow())
@@ -29,7 +30,11 @@ public partial class App : Application
     }
 
     /// <summary>2026-11-26: injects an isolated window factory for TEST-APP-EXCEPTION-001 real lifetime probes.</summary>
-    internal App(Func<Window> createMainWindow) => _createMainWindow = createMainWindow;
+    internal App(Func<Window> createMainWindow, AppExceptionBoundary? exceptionReporter = null)
+    {
+        _createMainWindow = createMainWindow;
+        _exceptionReporter = exceptionReporter ?? AppExceptionBoundary.Process;
+    }
 
 #if REMOTECONTROL
     // UI-REMOTECTRL-001: keep the lifetime registration + provider alive for the
@@ -50,7 +55,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var detachObserver = ObserveDispatcher(Dispatcher.UIThread, AppExceptionBoundary.Process);
+            var detachObserver = ObserveDispatcher(Dispatcher.UIThread, _exceptionReporter);
             desktop.Exit += (_, _) => detachObserver();
             desktop.MainWindow = _createMainWindow();
 #if REMOTECONTROL

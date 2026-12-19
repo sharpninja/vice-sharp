@@ -179,9 +179,15 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         SuperviseAudioAccept(AppExceptionBoundary.Process);
     }
 
-    /// <summary>Starts the recorder before the host registers its capture owner.</summary>
-    internal void StartForRegistration(Func<TcpListener, CancellationToken, Task<TcpClient>>? acceptAudio = null)
+    /// <summary>
+    /// Starts the recorder before the host registers its capture owner.
+    /// 2026-12-18: TR-APP-EXCEPTION-002/secondary-faults retains the startup fault
+    /// while independently releasing each partially acquired resource.
+    /// </summary>
+    internal void StartForRegistration(Func<TcpListener, CancellationToken, Task<TcpClient>>? acceptAudio = null,
+        AppExceptionBoundary? reporter = null)
     {
+        reporter ??= AppExceptionBoundary.Process;
         ClaimStart();
 
         TcpListener? videoListener = null;
@@ -208,7 +214,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
                 ConnectTimeout,
                 () => $"ffmpeg did not connect the video stream within {ConnectTimeout.TotalSeconds:F0}s. " +
                     $"ffmpeg stderr: {StandardError}",
-                AppExceptionBoundary.Process);
+                reporter);
             videoStream = videoClient.GetStream();
             videoListener.Stop(); // only one client connects; stop listening now
 
@@ -231,10 +237,11 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
             // Any failure after we claimed _started must release every resource we
             // acquired (ffmpeg process + listeners + clients) so nothing leaks;
             // callers are not required to dispose a recorder whose Start threw.
-            DisposeStartResources(videoStream, videoClient, videoListener, audioListener, audioAccept, ffmpeg);
-            audioAcceptOwner?.Dispose();
+            var rollback = DisposeStartResources(videoStream, videoClient, videoListener, audioListener, audioAccept, audioAcceptOwner, ffmpeg);
             lock (_sync) { _stopped = true; }
-            _stopCompleted.TrySetResult(new CaptureReleaseResult(false, []));
+            _stopCompleted.TrySetResult(rollback);
+            foreach (var failure in rollback.Faults)
+                reporter.ReportSecondary("capture-video-start", "rollback-failed", failure);
             throw;
         }
     }
@@ -333,21 +340,22 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         }
     }
 
-    private static void DisposeStartResources(
+    /// <summary>TR-APP-EXCEPTION-002/secondary-faults orders startup rollback without short-circuiting.</summary>
+    private static CaptureReleaseResult DisposeStartResources(
         NetworkStream? videoStream, TcpClient? videoClient,
         TcpListener? videoListener, TcpListener? audioListener,
-        Task<TcpClient>? audioAccept, Process? ffmpeg)
+        Task<TcpClient>? audioAccept, CancellationTokenSource? audioAcceptOwner, Process? ffmpeg)
     {
-        CloseQuietly(videoStream);
-        try { videoClient?.Close(); } catch { /* already closed */ }
-        try { videoListener?.Stop(); } catch { /* already stopped */ }
-        try { audioListener?.Stop(); } catch { /* already stopped */ }
-        ObserveAudioAccept(audioAccept);
-        if (ffmpeg is not null)
-        {
-            try { if (!ffmpeg.HasExited) ffmpeg.Kill(entireProcessTree: true); } catch { /* already gone */ }
-            try { ffmpeg.Dispose(); } catch { /* already disposed */ }
-        }
+        var faults = new List<Exception>();
+        var released = TryReleaseStep(() => videoStream?.Dispose(), faults);
+        released &= TryReleaseStep(() => videoClient?.Dispose(), faults);
+        released &= TryReleaseStep(() => videoListener?.Stop(), faults);
+        TryReleaseStep(() => audioAcceptOwner?.Cancel(), faults);
+        released &= TryReleaseStep(() => audioListener?.Stop(), faults);
+        released &= TryReleaseStep(() => audioAcceptOwner?.Dispose(), faults);
+        released &= TryReleaseStep(() => ObserveAudioAccept(audioAccept), faults);
+        released &= ReleaseEncoder(ffmpeg, failedAudioAccept: true, faults);
+        return new CaptureReleaseResult(released, faults);
     }
 
     // Observe a pending audio-accept task so a never-connected audio input does not
@@ -800,13 +808,6 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
         {
             // Closing the socket can also interrupt a write already in the OS.
         }
-    }
-
-    private static void CloseQuietly(NetworkStream? stream)
-    {
-        if (stream is null) return;
-        try { stream.Flush(); } catch { }
-        try { stream.Dispose(); } catch { }
     }
 
     /// <inheritdoc/>

@@ -453,22 +453,25 @@ public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
     [InlineData("duplicate-report")]
     [InlineData("replaced-fault")]
     [InlineData("continued")]
+    [InlineData("handled")]
+    [InlineData("returned")]
     public void Helper_dispatcher_assertions_reject_incomplete_terminal_outcomes(string scenario)
     {
+        const string boundary = "helper-entry";
         var lines = new List<string>();
         if (scenario is not "missing-callback")
-            lines.Add("vicesharp-test-helper-dispatcher-entered");
+            lines.Add("dispatcher-entered");
         if (scenario is "wrong-boundary")
-            lines.Add("[Critical 101] Application fault at clr-terminal. Disposition: terminate");
+            lines.Add("dispatcher-report clr-terminal True");
         else if (scenario is not "missing-report")
-            lines.Add("[Critical 101] Application fault at helper-entry. Disposition: terminate");
+            lines.Add($"dispatcher-report {boundary} {scenario is not "replaced-fault"}");
         if (scenario is "duplicate-report")
-            lines.Add("[Critical 101] Application fault at clr-terminal. Disposition: terminate");
-        lines.Add(scenario is "replaced-fault"
-            ? "System.InvalidOperationException: unexpected callback failure"
-            : "System.InvalidOperationException: vicesharp-test-helper-dispatcher-fault");
+            lines.Add("dispatcher-report clr-terminal True");
+        lines.Add($"dispatcher-observed {scenario is "handled"} True");
+        if (scenario is "continued")
+            lines.Add("dispatcher-continued");
 
-        void Verify() => AssertHelperDispatcherFault(scenario is "continued" ? 0 : 17, string.Join('\n', lines));
+        void Verify() => AssertNativeDispatcherFault(scenario is "returned" ? 0 : 17, string.Join('\n', lines), boundary);
         if (scenario is "correct")
             Verify();
         else
@@ -481,20 +484,42 @@ public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
     public async Task Windows_native_helper_dispatcher_fault_reaches_its_entry_boundary()
     {
         var result = await RunChildAsync("native-helper-dispatcher-fault");
-        AssertHelperDispatcherFault(result.ExitCode, result.Error);
+        AssertNativeDispatcherFault(result.ExitCode, result.Error, "helper-entry");
     }
 
-    private static void AssertHelperDispatcherFault(int exitCode, string error)
+    /// <summary>TEST-APP-EXCEPTION-001/terminal-and-unobserved verifies the running desktop dispatcher.</summary>
+    [Fact]
+    [Trait("Host", "Windows")]
+    public async Task Windows_native_desktop_dispatcher_fault_remains_terminal() =>
+        await VerifyNativeDesktopDispatcherAsync();
+
+    /// <summary>TEST-APP-EXCEPTION-001/terminal-and-unobserved uses an explicitly provisioned X display.</summary>
+    [Fact]
+    [Trait("Host", "Linux")]
+    [Trait("Category", "Diagnostic")]
+    public async Task Linux_native_desktop_dispatcher_fault_remains_terminal() =>
+        await VerifyNativeDesktopDispatcherAsync();
+
+    private async Task VerifyNativeDesktopDispatcherAsync()
+    {
+        var scratch = Path.Combine(Path.GetTempPath(), "ViceSharp.AppException", Guid.NewGuid().ToString("N"));
+        var result = await RunChildAsync("native-desktop-dispatcher-fault", scratch).ConfigureAwait(false);
+        AssertNativeDispatcherFault(result.ExitCode, result.Error, "desktop-dispatch");
+    }
+
+    /// <summary>Requires original logger identity, unchanged framework disposition, and no continuation before exit.</summary>
+    private static void AssertNativeDispatcherFault(int exitCode, string error, string boundary)
     {
         Assert.NotEqual(0, exitCode);
         var lines = error.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
-        const string entered = "vicesharp-test-helper-dispatcher-entered";
-        const string report = "[Critical 101] Application fault at helper-entry. Disposition: terminate";
+        const string entered = "dispatcher-entered";
+        var report = $"dispatcher-report {boundary} True";
         Assert.Single(lines, line => line is entered);
-        Assert.Equal(report, Assert.Single(ReportLines(error, "[Critical 101]")));
+        Assert.Equal(report, Assert.Single(ReportLines(error, "dispatcher-report ")));
         var reportIndex = Array.IndexOf(lines, report);
         Assert.True(Array.IndexOf(lines, entered) < reportIndex);
-        Assert.StartsWith("System.InvalidOperationException: vicesharp-test-helper-dispatcher-fault", lines[reportIndex + 1]);
+        Assert.Equal("dispatcher-observed False True", Assert.Single(ReportLines(error, "dispatcher-observed ")));
+        Assert.DoesNotContain(lines, line => line is "dispatcher-continued");
     }
 
     /// <summary>Checks that the original delayed callback failure was reported once before the helper closed cleanly.</summary>

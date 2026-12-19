@@ -17,6 +17,40 @@ namespace ViceSharp.Host.IntegrationTests;
 [Trait("Capability", "Ffmpeg")]
 public sealed class AppExceptionMuxedCaptureTests
 {
+    /// <summary>TEST-APP-EXCEPTION-002/secondary-failure verifies native startup rollback after competing faults.</summary>
+    [Fact]
+    public void Video_start_rollback_preserves_original_and_closes_listener_after_cancel_callback_throws()
+    {
+        var ffmpeg = FfmpegLocator.Locate();
+        if (ffmpeg is null)
+        {
+            Assert.Skip("An installed FFmpeg is required for native muxed capture.");
+            return;
+        }
+
+        var target = Path.Combine(Path.GetTempPath(), $"vice-muxed-start-{Guid.NewGuid():N}.mp4");
+        using var recorder = new FfmpegVideoRecorder(ffmpeg, FfmpegVideoFormats.Mp4, 64, 64, 50, target,
+            includeAudio: true, sampleRate: 44100, channels: 1);
+        var primary = new IOException("audio accept could not start");
+        var secondary = new InvalidOperationException("audio cancellation callback failed");
+        var logger = new RecordingLogger();
+        var reporter = new AppExceptionBoundary(logger);
+        SafeSocketHandle? listenerHandle = null;
+        var escaped = Assert.Throws<IOException>(() => recorder.StartForRegistration((listener, token) =>
+        {
+            listenerHandle = listener.Server.SafeHandle;
+            token.Register(() => throw secondary);
+            throw primary;
+        }, reporter));
+
+        Assert.Same(primary, escaped);
+        Assert.True(listenerHandle is { IsClosed: true });
+        AssertLog(Assert.Single(logger.Calls), 102, Microsoft.Extensions.Logging.LogLevel.Error,
+            secondary, "rollback-failed", "capture-video-start");
+        if (File.Exists(target))
+            File.Delete(target);
+    }
+
     /// <summary>
     /// 2026-11-29: TEST-APP-EXCEPTION-002/fault-isolation verifies that a
     /// separate cancellation callback fault cannot prevent native process and listener release.

@@ -1142,6 +1142,69 @@ public sealed class AppExceptionMockTests
     }
 
     /// <summary>
+    /// TEST-APP-EXCEPTION-002/secondary-failure qualifies ordered startup
+    /// cleanup assertions without changing the initiating fault.
+    /// </summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("missing-stream-disposal")]
+    [InlineData("replaced-primary")]
+    [InlineData("replaced-cleanup")]
+    [InlineData("missing-secondary")]
+    public void Capture_start_cleanup_assertions_keep_primary_and_both_release_attempts(string scenario)
+    {
+        var logger = new RecordingLogger();
+        if (scenario is not "missing-secondary")
+            Write(logger, 102, LogLevel.Error, scenario is "replaced-cleanup" ? Primary : Secondary,
+                "rollback-failed", "capture-audio-start");
+        string[] released = scenario is "missing-stream-disposal" ? ["recorder"] : ["recorder", "stream"];
+        var fault = scenario is "replaced-primary" ? Secondary : Primary;
+        Verify(scenario, () => AssertCaptureStartCleanup(fault, released, logger.Calls));
+    }
+
+    /// <summary>Checks both cleanup attempts and the original primary and secondary faults.</summary>
+    private static void AssertCaptureStartCleanup(Exception fault, IReadOnlyList<string> released, IReadOnlyList<LogCall> calls)
+    {
+        Assert.Same(Primary, fault);
+        Assert.Equal(["recorder", "stream"], released);
+        AssertLog(Assert.Single(calls), 102, LogLevel.Error, Secondary, "rollback-failed", "capture-audio-start");
+    }
+
+    /// <summary>TEST-APP-EXCEPTION-002/secondary-failure binds both disposal attempts to capture startup rollback.</summary>
+    [Fact]
+    public void Audio_start_cleanup_keeps_primary_when_recorder_disposal_throws()
+    {
+        var logger = new RecordingLogger();
+        var reporter = new AppExceptionBoundary(logger);
+        var released = new List<string>();
+        var recorder = new CaptureStartResource(() =>
+        {
+            released.Add("recorder");
+            throw Secondary;
+        });
+        var stream = new CaptureStartResource(() => released.Add("stream"));
+
+        Action failStart = () =>
+        {
+            try
+            {
+                throw Primary;
+            }
+            finally
+            {
+                CaptureServiceHost.ReleaseFailedAudioStart(reporter, recorder, stream);
+            }
+        };
+        var fault = Assert.Throws<InvalidOperationException>(failStart);
+        AssertCaptureStartCleanup(fault, released, logger.Calls);
+    }
+
+    private sealed class CaptureStartResource(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
+
+    /// <summary>
     /// 2026-11-28: TEST-APP-EXCEPTION-002/secondary-failure binds the assertions
     /// to the registry's actual retirement and finalization of video and audio capture.
     /// </summary>
