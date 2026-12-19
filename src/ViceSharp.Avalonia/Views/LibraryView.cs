@@ -156,6 +156,16 @@ public sealed class LibraryView : UserControl
             UpdateDetail();
             UpdateButtons();
         };
+        _list.DoubleTapped += async (_, e) =>
+        {
+            if (!_viewModel.IsShowingRecents || e.Source is not Visual source
+                || source.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { } item
+                || _list.IndexFromContainer(item) < 0 || _list.SelectedItem is not GameGroup { Primary.Launchable: true })
+                return;
+
+            e.Handled = true;
+            await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
+        };
 
         _azStrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         foreach (char letter in Enumerable.Range('A', 26).Select(c => (char)c).Append('#'))
@@ -171,18 +181,10 @@ public sealed class LibraryView : UserControl
         }
 
         _attachPlay = new Button { Content = "Attach + play", IsEnabled = false };
-        _attachPlay.Click += async (_, _) =>
-        {
-            await _viewModel.AttachAsync(autostart: true).ConfigureAwait(true);
-            UpdateRecentsChrome();
-        };
+        _attachPlay.Click += async (_, _) => await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
 
         _attach = new Button { Content = "Attach", IsEnabled = false };
-        _attach.Click += async (_, _) =>
-        {
-            await _viewModel.AttachAsync(autostart: false).ConfigureAwait(true);
-            UpdateRecentsChrome();
-        };
+        _attach.Click += async (_, _) => await AttachSelectionAsync(autostart: false).ConfigureAwait(true);
 
         _more = new Button { Content = "Load more" };
         _more.Click += async (_, _) =>
@@ -330,6 +332,13 @@ public sealed class LibraryView : UserControl
         UpdateButtons();
     }
 
+    /// <summary>2026-12-18: Share FR-ROMM-LAUNCH-001/recents-double-click-feedback between the Library buttons and the Recents gesture.</summary>
+    private async Task AttachSelectionAsync(bool autostart)
+    {
+        await _viewModel.AttachAsync(autostart).ConfigureAwait(true);
+        UpdateRecentsChrome();
+    }
+
     private static FuncDataTemplate<LibraryCollection> CollectionTemplate() =>
         new((collection, _) => new TextBlock { Text = collection?.Name ?? string.Empty });
 
@@ -363,6 +372,10 @@ public sealed class LibraryView : UserControl
             else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.Collections), global::System.StringComparison.Ordinal))
             {
                 BindCollections();
+            }
+            else if (e.PropertyName is nameof(RomMLibraryViewModel.IsLaunching))
+            {
+                UpdateButtons();
             }
             else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.SelectedDetail), global::System.StringComparison.Ordinal))
             {
@@ -424,7 +437,7 @@ public sealed class LibraryView : UserControl
 
     private void UpdateButtons()
     {
-        bool canAttach = _viewModel.Browse?.CanAttach == true;
+        bool canAttach = !_viewModel.IsLaunching && _viewModel.Browse?.CanAttach == true;
         _attach.IsEnabled = canAttach;
         _attachPlay.IsEnabled = canAttach;
         _more.IsEnabled = !_viewModel.IsShowingRecents && _viewModel.Browse?.HasMore == true;

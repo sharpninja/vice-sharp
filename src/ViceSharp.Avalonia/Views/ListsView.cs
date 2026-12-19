@@ -2,9 +2,11 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ViceSharp.Abstractions;
 using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Library.ViewModels;
@@ -56,6 +58,7 @@ public sealed class ListsView : UserControl
 
         _membersList = new ListBox
         {
+            Name = "RomMListMembers",
             ItemTemplate = new FuncDataTemplate<RomTile>((tile, _) => new StackPanel
             {
                 Spacing = 2,
@@ -75,6 +78,15 @@ public sealed class ListsView : UserControl
         {
             _host.SelectedListTile = _membersList.SelectedItem as RomTile;
             UpdateSelectionChrome();
+        };
+        _membersList.DoubleTapped += async (_, e) =>
+        {
+            if (e.Source is not Visual source
+                || source.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { } item
+                || _membersList.IndexFromContainer(item) < 0 || item.Content is not RomTile tile)
+                return;
+
+            await ActivateRecentAsync(tile, e).ConfigureAwait(true);
         };
 
         _membersGrid = new ItemsControl
@@ -116,6 +128,11 @@ public sealed class ListsView : UserControl
                     _host.SelectedListTile = tile;
                     UpdateSelectionChrome();
                 };
+                border.DoubleTapped += async (_, e) =>
+                {
+                    if (tile is not null)
+                        await ActivateRecentAsync(tile, e).ConfigureAwait(true);
+                };
                 return border;
             }),
         };
@@ -133,17 +150,9 @@ public sealed class ListsView : UserControl
         _gridMode.Click += (_, _) => SetGrid(true);
 
         _attach = new Button { Content = "Attach", IsEnabled = false };
-        _attach.Click += async (_, _) =>
-        {
-            await _host.AttachListSelectionAsync(autostart: false).ConfigureAwait(true);
-            await RefreshRailAsync().ConfigureAwait(true);
-        };
+        _attach.Click += async (_, _) => await AttachSelectionAsync(autostart: false).ConfigureAwait(true);
         _attachPlay = new Button { Content = "Attach + play", IsEnabled = false };
-        _attachPlay.Click += async (_, _) =>
-        {
-            await _host.AttachListSelectionAsync(autostart: true).ConfigureAwait(true);
-            await RefreshRailAsync().ConfigureAwait(true);
-        };
+        _attachPlay.Click += async (_, _) => await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
 
         _newName = new TextBox { PlaceholderText = "New list name", MinWidth = 140 };
         var create = new Button { Content = "Create" };
@@ -180,6 +189,7 @@ public sealed class ListsView : UserControl
         _selected = new TextBlock { Text = "No game selected", FontSize = 12 };
         _status = new TextBlock
         {
+            Name = "RomMLaunchStatus",
             Text = _host.Status,
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.FromRgb(176, 184, 196)),
@@ -223,6 +233,32 @@ public sealed class ListsView : UserControl
         SetGrid(false);
         _ = RunOwnedRailTaskAsync("lists-initialize", InitAsync, message => _status.Text = message,
             AppExceptionBoundary.Process);
+    }
+
+    /// <summary>2026-12-18: Route FR-ROMM-LAUNCH-001/recents-double-click-feedback through the Lists attach-and-play action.</summary>
+    private async Task ActivateRecentAsync(RomTile tile, RoutedEventArgs e)
+    {
+        if (_collectionsList.SelectedItem is not LibraryCollection { Id: -1 } || !tile.Launchable)
+            return;
+
+        e.Handled = true;
+        _host.SelectedListTile = tile;
+        await AttachSelectionAsync(autostart: true).ConfigureAwait(true);
+    }
+
+    /// <summary>2026-12-18: Keep the launch outcome visible while refreshing the rail after successful attachment.</summary>
+    private async Task AttachSelectionAsync(bool autostart)
+    {
+        var outcome = await _host.AttachListSelectionAsync(autostart).ConfigureAwait(true);
+        if (outcome.Success)
+        {
+            await RunOwnedRailTaskAsync("lists-launch-refresh", async () =>
+            {
+                await RefreshRailAsync().ConfigureAwait(true);
+                if (!_host.IsLaunching)
+                    _status.Text = outcome.Message;
+            }, message => _status.Text = $"{outcome.Message} {message}", AppExceptionBoundary.Process).ConfigureAwait(true);
+        }
     }
 
     /// <summary>
@@ -319,7 +355,7 @@ public sealed class ListsView : UserControl
             : tile.Launchable
                 ? $"Selected  {tile.Name} · {tile.FileName}"
                 : $"Selected  {tile.Name} (not launchable)";
-        bool can = tile?.Launchable == true;
+        bool can = !_host.IsLaunching && tile?.Launchable == true;
         _attach.IsEnabled = can;
         _attachPlay.IsEnabled = can;
     }
@@ -346,7 +382,7 @@ public sealed class ListsView : UserControl
             {
                 _status.Text = _host.Status;
             }
-            else if (string.Equals(e.PropertyName, nameof(RomMLibraryViewModel.SelectedListTile), global::System.StringComparison.Ordinal))
+            else if (e.PropertyName is nameof(RomMLibraryViewModel.SelectedListTile) or nameof(RomMLibraryViewModel.IsLaunching))
             {
                 UpdateSelectionChrome();
             }

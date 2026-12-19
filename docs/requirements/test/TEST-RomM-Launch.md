@@ -15,3 +15,4 @@ Verify download completion and cache reuse, slot selection, supported D64/T64 at
 - Functional requirement: FR-ROMM-LAUNCH-001.
 - Technical requirements: TR-LIB-001, TR-ROMM-SEC-001.
 - Regressions: `MediaExtensionMapTests.UnsupportedDiskFormat_NotLaunchable`, `LibraryBrowseViewModelTests.UnsupportedDisk_AttachDisabled`, plus the existing D64/T64 and launcher suites.
+- `RommDesktopContractTests.RecentsDoubleClick_ShowsLoadFailureAndAllowsRetry` covers `recents-double-click-feedback` in the Library grid and Lists tab, with a controlled stalled download and a retry after failure.
