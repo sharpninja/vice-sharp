@@ -10,16 +10,27 @@ class Program
     // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
     // yet and stuff might break.
     /// <summary>2026-11-26: FR-APP-EXCEPTION-001 boundary-coverage and TR-APP-EXCEPTION-001 registration-lifecycle.</summary>
+    /// <remarks>2026-12-18: FR-APP-EXCEPTION-001/desktop-state-config rejects invalid state configuration with exit code 2 before initializing Avalonia.</remarks>
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
         AppExceptionBoundary.Process.InstallProcessObservers();
-        AppExceptionBoundary.Process.Run("desktop-entry", () => RunDesktop(args));
+        return AppExceptionBoundary.Process.Run("desktop-entry", () => RunDesktop(args));
     }
 
     /// <summary>Configures the environment and runs the Avalonia lifetime under the entry boundary.</summary>
-    private static void RunDesktop(string[] args)
+    private static int RunDesktop(string[] args)
     {
+        try
+        {
+            _ = DesktopStatePaths.Current;
+        }
+        catch (ArgumentException fault)
+        {
+            AppExceptionBoundary.Process.ReportTerminal("desktop-entry", fault);
+            return 2;
+        }
+
         // Enable live SID audio for the in-process emulator host by default.
         // Respect an explicit override (VICESHARP_AUDIO=0 disables it); test and
         // headless hosts leave it unset and run silently.
@@ -32,7 +43,7 @@ class Program
         if (Environment.GetEnvironmentVariable("VICESHARP_PUMP_DIAG") is null)
             Environment.SetEnvironmentVariable("VICESHARP_PUMP_DIAG", "1");
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

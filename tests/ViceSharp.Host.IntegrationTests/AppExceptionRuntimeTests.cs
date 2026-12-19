@@ -27,6 +27,75 @@ public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
     private const string HelperCloseFault = "vicesharp-test-helper-close-callback";
     private const string HelperClosed = "vicesharp-test-helper-close-completed";
     private const string HelperShutdownReport = "[Error 101] Application fault at helper-shutdown. Disposition: operation-stopped";
+    private const string InvalidDesktopStateDiagnostic = "VICESHARP_DESKTOP_STATE_DIR must be an absolute directory path.";
+
+    /// <summary>Qualifies TEST-APP-EXCEPTION-001/desktop-state-config diagnostics and process status.</summary>
+    [Theory]
+    [InlineData(2, InvalidDesktopStateDiagnostic, false, true)]
+    [InlineData(134, InvalidDesktopStateDiagnostic, false, false)]
+    [InlineData(0, InvalidDesktopStateDiagnostic, false, false)]
+    [InlineData(2, "unrelated diagnostic", false, false)]
+    [InlineData(2, InvalidDesktopStateDiagnostic, true, false)]
+    public void Desktop_state_configuration_assertions_discriminate(int exitCode, string diagnostic, bool unhandled, bool expected)
+    {
+        var error = unhandled ? "Unhandled exception. " + diagnostic : diagnostic;
+        if (expected)
+            AssertDesktopStateConfigurationFailure(exitCode, error);
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertDesktopStateConfigurationFailure(exitCode, error));
+    }
+
+    /// <summary>Exercises the shipped desktop entry point for TEST-APP-EXCEPTION-001/desktop-state-config.</summary>
+    [Fact]
+    public async Task Desktop_entry_rejects_relative_state_override_without_abort()
+    {
+        var child = await RunChildAsync("relative-state", runDesktopEntry: true);
+        AssertDesktopStateConfigurationFailure(child.ExitCode, child.Error);
+    }
+
+    private static void AssertDesktopStateConfigurationFailure(int exitCode, string error)
+    {
+        Assert.Equal(2, exitCode);
+        Assert.Contains(InvalidDesktopStateDiagnostic, error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unhandled exception.", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>Qualifies the host content-root and startup checks for TEST-CFG-001/desktop-host-config-root.</summary>
+    [Theory]
+    [InlineData(0, "settings", true)]
+    [InlineData(0, "launch", false)]
+    [InlineData(1, "settings", false)]
+    public void Desktop_host_root_assertions_discriminate(int exitCode, string root, bool expected)
+    {
+        void Verify() => AssertDesktopHostConfigRoot(exitCode, $"Content root path: {root}", "settings");
+        if (expected)
+            Verify();
+        else
+            Assert.ThrowsAny<XunitException>(Verify);
+    }
+
+    /// <summary>Checks that a launch directory with malformed configuration does not affect the real desktop host.</summary>
+    [Fact]
+    public async Task Desktop_host_uses_settings_directory_instead_of_working_directory()
+    {
+        var scratch = Directory.CreateTempSubdirectory("vicesharp-host-config-");
+        try
+        {
+            var child = await RunChildAsync("desktop-host-config-root", scratch.FullName);
+            AssertDesktopHostConfigRoot(child.ExitCode, child.Output, Path.Combine(scratch.FullName, "state", "settings"));
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    private static void AssertDesktopHostConfigRoot(int exitCode, string output, string expectedRoot)
+    {
+        Assert.Equal(0, exitCode);
+        Assert.Contains(output.Split('\n'), line =>
+            string.Equals(line.Trim(), $"Content root path: {expectedRoot}", StringComparison.Ordinal));
+    }
 
     /// <summary>
     /// 2026-11-28: TEST-APP-EXCEPTION-002/fault-isolation qualifies the
@@ -568,7 +637,8 @@ public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
     }
 
     /// <summary>Starts the selected probe in a disposable CLR child and captures its raw process streams.</summary>
-    private async Task<(int ExitCode, string Output, string Error)> RunChildAsync(string mode, string? scratch = null)
+    private async Task<(int ExitCode, string Output, string Error)> RunChildAsync(string mode, string? scratch = null,
+        bool runDesktopEntry = false)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -588,10 +658,20 @@ public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
             start.ArgumentList.Add(dotnet);
         }
 
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ViceSharp.AppException.Probe.dll"));
-        start.ArgumentList.Add(mode);
-        if (scratch is not null)
-            start.ArgumentList.Add(scratch);
+        if (runDesktopEntry)
+        {
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ViceSharp.Avalonia.dll"));
+            start.Environment["VICESHARP_DESKTOP_STATE_DIR"] = mode;
+            start.Environment.Remove("DISPLAY");
+            start.Environment.Remove("WAYLAND_DISPLAY");
+        }
+        else
+        {
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "ViceSharp.AppException.Probe.dll"));
+            start.ArgumentList.Add(mode);
+            if (scratch is not null)
+                start.ArgumentList.Add(scratch);
+        }
         start.Environment["DOTNET_DbgEnableMiniDump"] = "0";
         start.Environment["VICESHARP_REMOTECONTROL_ENABLE"] = "0";
 

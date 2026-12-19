@@ -596,6 +596,8 @@ Resource files, ROM/romset selection, palettes, hotkeys, autostart, peripherals,
 
 Desktop C64 bootstrap coverage verifies complete local-set reuse, configured-root precedence over the per-user cache, acquisition of only missing default ROMs, canonical filenames, pinned-hash rejection, offline cache reuse, and actionable acquisition failure/cancellation. Startup coverage verifies a ROM-backed C64 with video after provisioning and no silent minimal-machine fallback. Generic/headless factories and remote-host connections must not trigger local downloads; UI/runtime boundary tests remain applicable.
 
+`desktop-host-config-root` Start the desktop in-process host from a separate directory with a malformed `appsettings.json` and verify startup succeeds with the resolved ViceSharp settings directory as its content root. Covers FR-CFG-001/desktop-host-config-root.
+
 ### Traceability
 
 - **Related FR Area(s):** FR-CFG

@@ -11,6 +11,7 @@ Cover managed unhandled-exception boundaries of supported ViceSharp application 
 - `boundary-coverage` Every inventoried supported entry point and managed startup, UI, owned worker or asynchronous callback, and shutdown boundary either routes to an owner that handles the fault or an installed terminal observer, according to the platform contract.
 - `terminal-disposition` A terminating runtime notification or a fault with no safe recovery goes through the applicable failure or shutdown path without resuming the affected operation.
 - `normal-lifecycle` Successful execution and expected cancellation retain their existing behavior and do not report an unhandled failure.
+- `desktop-state-config` When `VICESHARP_DESKTOP_STATE_DIR` is relative, the desktop entry point reports that the variable requires an absolute directory path and returns exit code 2 before initializing the desktop, without an unhandled runtime exception.
 
 ## Recover ViceSharp from locally contained failures
 
@@ -42,6 +43,7 @@ Verify supported app coverage, owner wiring, notification semantics, and normal-
 - `registration-and-task-owner` Inject startup and owned asynchronous work failures. Verify once-only observer registration and timely observation. Reject missing or duplicate registration and a dropped task failure Covers TR-APP-EXCEPTION-001/registration-lifecycle, TR-APP-EXCEPTION-001/observe-on-owner.
 - `terminal-and-unobserved` Simulate dispatcher, unobserved-task, and CLR terminating notifications. Reject attempted continuation of terminal state or an unconditional framework handled flag. Use a child process for real terminating probes Covers FR-APP-EXCEPTION-001/terminal-disposition, TR-APP-EXCEPTION-001/notification-semantics.
 - `success-and-cancel` Exercise successful paths and expected cancellation. Reject an injected unhandled-fault record or a changed normal result Covers FR-APP-EXCEPTION-001/normal-lifecycle.
+- `desktop-state-config` Qualify the wrong exit, missing diagnostic and unhandled-exception controls, then launch ViceSharp.Avalonia with a relative `VICESHARP_DESKTOP_STATE_DIR` and verify exit code 2, the actionable diagnostic and no unhandled runtime exception. Covers FR-APP-EXCEPTION-001/desktop-state-config.
 
 ## Exception recovery and containment tests
 

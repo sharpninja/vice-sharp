@@ -51,6 +51,8 @@ internal static partial class Program
             return RunNativeHelperClose();
         if (args is ["native-helper-dispatcher-fault"])
             return RunNativeHelperClose(faultDispatcher: true);
+        if (args is ["desktop-host-config-root", var configScratch])
+            return await RunDesktopHostConfigRootAsync(configScratch).ConfigureAwait(false);
 
         if (args is [WorkerMarker])
         {
@@ -69,6 +71,19 @@ internal static partial class Program
 
     /// <summary>Observe the CLR notification for the deliberately unobserved task fault.</summary>
     private static async Task<int> RunUnobservedTaskAsync()
+    /// <summary>Starts the real desktop host with separate state and launch directories for TEST-CFG-001/desktop-host-config-root.</summary>
+    private static async Task<int> RunDesktopHostConfigRootAsync(string scratch)
+    {
+        var launchDirectory = Directory.CreateDirectory(Path.Combine(scratch, "launch")).FullName;
+        Environment.CurrentDirectory = launchDirectory;
+        Environment.SetEnvironmentVariable(DesktopStatePaths.OverrideVariable, Path.Combine(scratch, "state"));
+        File.WriteAllText(Path.Combine(launchDirectory, "appsettings.json"), "{ invalid JSON");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var host = await InProcessGrpcHost.StartAsync(timeout.Token, Path.Combine(scratch, "attach.json")).ConfigureAwait(false);
+        await host.DisposeAsync().ConfigureAwait(false);
+        return 0;
+    }
+
     {
         using var delivered = new ManualResetEventSlim();
         void ObserveDelivery(object? sender, UnobservedTaskExceptionEventArgs eventArgs)

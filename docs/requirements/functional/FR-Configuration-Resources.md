@@ -28,6 +28,7 @@ The emulator shall support persistent resource configuration and command-line or
 3. Invalid resource names or values are rejected with diagnostics and do not corrupt the active configuration.
 4. Machine-specific resources are scoped to the active profile.
 5. Effective resource values can be queried for diagnostics.
+6. `desktop-host-config-root` The desktop in-process gRPC host loads and watches file-based configuration only under the resolved ViceSharp settings directory regardless of the process working directory.
 
 ### Source References
 
