@@ -1,0 +1,627 @@
+# Phase E QBrain plan migration ledger
+
+Recorded 2026-12-12T06:36:28 in America/Chicago.
+
+See the [task group and PR delivery plan](PLAN-PHASEE-001.parallel-delivery.md) for audit task ownership, parallel dispatch and merge sequencing.
+
+## Scope and authority
+
+The selected scope is the active Phase E five-item charter in the current handoff. Detailed CPU and VSF plans are incorporated by exact content digest and source anchor. Phase F, Phase G, VSF Slices 6 and 7, release and UI changes retain their original boundaries. The new YAML is a draft. Existing product approvals remain attached to their original revisions. Root HEAD is da032b9a1dda64687140aa78a3d924906d9947dc. Phase E worktree HEAD is 34a630e1693b5fe3b3c79b689098d4bf77c9fa92 with pending candidate changes.
+
+## Current migration blockers
+
+- Five independent slice TODO identities were not returned by the complete Phase E TODO query. Proposed identities SLICE-C64E-001 through SLICE-C64E-005 are proposals only. Create authority was not supplied by this format-migration request. No native group lookup was made, so native groups are unverified. Each defaultSlice intentionally omits sliceRef. The canonical schema must report those five unresolved paths.
+- Exact Structurizr DSL, model revision, tool version and rendered C4 evidence remain unverified. Existing architecture is linked.
+- Canonical AC ownership and FR-to-TEST mappings are read back. Exact unit-case and separate-validation ownership per AC must still be reconciled against the source ledger. Empty unitTestRefs carry this gap.
+- Artifact-to-slice edges cannot bind before the five identities resolve. Planned consumes and produces are retained below.
+- The R2 review and R3 findings remain historical. Pre-edit chronology and the Gate 0 sequence require evidence or the recorded operator disposition. No verdict is copied to this revision.
+- This new plan, schema and ledger have no immutable Git candidate or approval record. This migration does not authorize a commit or HV launch.
+
+## Schema-to-design transformation
+
+- Format, identity and provenance. representation-only. Destination metadata and references. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Outcome, ship boundary and roles. representation-only. Destination intent and roles. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Authority, baselines and ownership. representation-only. Destination authority and ownership. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- C4 architecture and conditional CQRS. unresolved. Destination authority.c4Model and architectureTailoring. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Changed UI artifact applicability. representation-only. Destination intent.uiImpact and authority.uiDesign. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Phases and slice identity. representation-only. Destination delivery.phases. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Versioned artifact dependencies. unresolved. Destination artifactDependencies. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Gates and mock-first evidence. representation-only. Destination gates and reviewPolicy. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- QBrain execution workflow. representation-only. Destination qbrain. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Risks, decisions and exceptions. representation-only. Destination risks and openDecisions. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Completion and receipt authority. representation-only. Destination completionTracking and receiptTracking. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+- Examples and handoff. representation-only. Destination example omitted; this ledger. Authority is the Phase E charter, linked detailed plans and current operator memories. Existing behavior, exclusions, ordering and historical evidence remain source-owned. The migration introduces no product behavior or recorded acceptance.
+
+## Slice and artifact proposals
+
+- E1 maps to delivery.phases[0], PHASE-C64E-001. Proposed TODO SLICE-C64E-001, under existing umbrella PLAN-VICEORACLE-001. Owner Codex on LAB-OMARCHY. Scope 1. Extend `LockstepValidator` to compare the full field set from the Phase C observer for x64sc (today it compares registers and CIA timers); mock fixtures accept equal records and reject each field mismatch at the exact half-cycle.. Input versions are the pinned requirements snapshot, native VICE pin and referenced contract. Proposed output is the reviewed implementation and evidence for E1 at implementation-exit. Exact typed artifact edges and QBrain prerequisites await verified slice IDs. Legacy E ordinals remain unchanged.
+- E2 maps to delivery.phases[1], PHASE-C64E-002. Proposed TODO SLICE-C64E-002, under existing umbrella PLAN-VICEORACLE-001. Owner Codex on LAB-OMARCHY. Scope 2. Remediate the five preexisting CPU/NMI failures named in Phase A and the red `Fr*AcceptanceTests` criteria that touch the CPU, CIA, VIC-II, and port (`FR-MOS6510-PORT-001`, `FR-CIA-005`, `FR-VIC-006`, `FR-VIC-010`); reconcile each to its VICE-derived AC first, never by weakening assertions. `FR-MOS6510-PORT-001` criteria depend on decision D2.. Input versions are the pinned requirements snapshot, native VICE pin and referenced contract. Proposed output is the reviewed implementation and evidence for E2 at implementation-exit. Exact typed artifact edges and QBrain prerequisites await verified slice IDs. Legacy E ordinals remain unchanged.
+- E3 maps to delivery.phases[2], PHASE-C64E-003. Proposed TODO SLICE-C64E-003, under existing umbrella PLAN-VICEORACLE-001. Owner Codex on LAB-OMARCHY. Scope 3. `PLAN-VICBA-001`: port VICE's stateful 3-cycle BA to AEC `prefetch_cycles` model (`viciisc/vicii-cycle.c`), model-aware PAL/NTSC, with `RasterBarLockstepTests` and `X64ScVariantLockstepTests.FirstTenProfileFramesMatch` green together (`TR-CYCLE-001` AC2).. Input versions are the pinned requirements snapshot, native VICE pin and referenced contract. Proposed output is the reviewed implementation and evidence for E3 at implementation-exit. Exact typed artifact edges and QBrain prerequisites await verified slice IDs. Legacy E ordinals remain unchanged.
+- E4 maps to delivery.phases[3], PHASE-C64E-004. Proposed TODO SLICE-C64E-004, under existing umbrella PLAN-VICEORACLE-001. Owner Codex on LAB-OMARCHY. Scope 4. If the per-instruction phase flags in `Mos6502.cs` cannot satisfy the full-field comparison, execute locked decision 7 of the goal plan: one per-cycle engine whose phases are the VICE macros in `6510dtvcore.c`, 256 opcodes, decimal ADC/SBC, indirect JMP page wrap, JAM; pin each closed mismatch in `CpuVisiblePcTimingTests`. This is the architectural break the plan already approved; it still gets its own decision-complete slice plan before code.. Input versions are the pinned requirements snapshot, native VICE pin and referenced contract. Proposed output is the reviewed implementation and evidence for E4 at implementation-exit. Exact typed artifact edges and QBrain prerequisites await verified slice IDs. Legacy E ordinals remain unchanged.
+- E5 maps to delivery.phases[4], PHASE-C64E-005. Proposed TODO SLICE-C64E-005, under existing umbrella PLAN-VICEORACLE-001. Owner Codex on LAB-OMARCHY. Scope 5. Restored-checkpoint lockstep: VSF Slices 2 and 3 (production C64 bridge, full pipeline and media state transfer, `C64ViceSnapshotLockstepTests.RestoredCheckpoint_MatchesX64ScFor100000Cycles`). D5 authorizes this scope. Use the supplied READY fixture and the existing VSF gate order.. Input versions are the pinned requirements snapshot, native VICE pin and referenced contract. Proposed output is the reviewed implementation and evidence for E5 at implementation-exit. Exact typed artifact edges and QBrain prerequisites await verified slice IDs. Legacy E ordinals remain unchanged.
+
+## Source inventory
+
+Each source block below is linked by exact file digest, line range and block digest. Every nonempty paragraph is accounted for. Detailed implementation and evidence prose remains with its original source. Superseded directions are resolved by the operator memories and the current handoff, with remaining conflicts explicitly open.
+
+
+### Current handoff
+
+Source HANDOFF.md. SHA-256 496F9B91EFBA32A5A26640FA5BC4096E6E9FED2EA7CF8376C6F0EA7DC8F77310. Canonical destination intent, risks, openDecisions. Classification linked, with representation-only summaries in YAML.
+
+- Linked source lines 1 through 1, block SHA-256 47904AF5F2770F066B41EE834A7169C5F87859AFFDE6FAA2C0B3202DD33297F8. Destination intent, risks, openDecisions.
+- Linked source lines 3 through 3, block SHA-256 218D5C3C583228376BDBB761FEF490812A253044AD47E6150D3157C3659C3E63. Destination intent, risks, openDecisions.
+- Linked source lines 5 through 13, block SHA-256 F3FE3BAD9572CE60B1EEE59A76F7B18A1F5466E24B96007F1C296B7393117F7A. Destination intent, risks, openDecisions.
+- Linked source lines 15 through 15, block SHA-256 2EEAB151FD9282DDF2BDBD290DDFB8F5FEF667D052BE4F037F6AF0FED28C92A5. Destination intent, risks, openDecisions.
+- Linked source lines 17 through 36, block SHA-256 95F6A952F87F1D33293C515A46176F78D5270F3AAD1234E4294B2A199489085D. Destination intent, risks, openDecisions.
+- Linked source lines 38 through 38, block SHA-256 CEDA1A9FD3B0679D01B38A51C376CCC8538CD65B362631CC1BD2E2175A259828. Destination intent, risks, openDecisions.
+- Linked source lines 40 through 61, block SHA-256 D5A0AA96EF1873AEB6974E2995381789DB2E562BB4F4E3C50EF5D7D661A61943. Destination intent, risks, openDecisions.
+- Linked source lines 63 through 67, block SHA-256 D6F288AB27B2825DC2EAFAE611B54AFE389910D4A0E1C93668333B440FE5B367. Destination intent, risks, openDecisions.
+- Linked source lines 69 through 69, block SHA-256 82D89128BEC561E91A5EDB1A5EEC56966E685D8BCC9F5D21485A43CE78C24651. Destination intent, risks, openDecisions.
+- Linked source lines 71 through 71, block SHA-256 FF45C82B26160D3861E90556C8078EC4387BBD3195D9609ABFCA10CE68311E09. Destination intent, risks, openDecisions.
+- Linked source lines 73 through 73, block SHA-256 69BB7352C658A780A01D2AEB73826F95DB4FB39F554F36A1A4CF3EB50ED6A9AE. Destination intent, risks, openDecisions.
+- Linked source lines 75 through 82, block SHA-256 9D942B74AB453B5BECF5F6BDF1D850754F4CE1E64C478C242E3B628A9AD7F7F1. Destination intent, risks, openDecisions.
+- Linked source lines 84 through 84, block SHA-256 D213801A7628B0F207C885A1EF47FA22429E22B342E392C9F66E35D53886AF32. Destination intent, risks, openDecisions.
+- Linked source lines 86 through 89, block SHA-256 298F79AD75A14D13C963A7C8D8CBDA4FD6109B50CCC1D87111E65A2287A6AE81. Destination intent, risks, openDecisions.
+- Linked source lines 91 through 97, block SHA-256 C78F80771BB664FF3A0BEF878F6E6AFCD1DEDD37955FBB9C344ACC52F2F06739. Destination intent, risks, openDecisions.
+- Linked source lines 99 through 108, block SHA-256 701BF458FE38A14B89DB75A3CD6BCF667F8A2E78D80C8F9B55C4AD5B91BE3355. Destination intent, risks, openDecisions.
+- Linked source lines 110 through 110, block SHA-256 2C63F17786985BAAFF888F8FCF496A1AA4D2931A42E771988BFF31296AD818B9. Destination intent, risks, openDecisions.
+- Linked source lines 112 through 112, block SHA-256 FBFB6DDC20F0B4980D73A73D4BF0505EF91FEA9E72A6821D7FA90C40F72CF79A. Destination intent, risks, openDecisions.
+- Linked source lines 114 through 114, block SHA-256 0752663662136D770F14F66A587CABE6B37CFA43875A5DF8DBE1576A380DE0EC. Destination intent, risks, openDecisions.
+- Linked source lines 116 through 116, block SHA-256 D73B15FB4655363C6913A9806BD00674FDA76B9B081D5072B3ECC50BD1103E83. Destination intent, risks, openDecisions.
+- Linked source lines 118 through 118, block SHA-256 36BF1D2E6D28C12B1A46CAA2EF61E2A22F33639C085E9D086B3390C2AB6AC258. Destination intent, risks, openDecisions.
+- Linked source lines 120 through 120, block SHA-256 A6CC55E43BBA26BEE59E374B89D8C5DDDEC0CEFF268E13B089B5A6D1BA690D58. Destination intent, risks, openDecisions.
+- Linked source lines 122 through 122, block SHA-256 07140F9E3936C9B60F89EA6CDDB5BC59CB429CA21BE51E8B23B9B797FBE2983E. Destination intent, risks, openDecisions.
+- Linked source lines 124 through 124, block SHA-256 C073F22FD8474CCB2027E329FD17C503A73EA836728B04717A76CAB5D05958D1. Destination intent, risks, openDecisions.
+- Linked source lines 126 through 126, block SHA-256 BDF9B7C7EF0CE101B30E8BDD9EE2AD3F71D4F4461501A9E4B441ED0F59196A9D. Destination intent, risks, openDecisions.
+- Linked source lines 128 through 128, block SHA-256 33B790A9821B4AC393677AA8B92A73C1D4373B29486A91DFE1A3B0FBCB2E65BE. Destination intent, risks, openDecisions.
+- Linked source lines 130 through 130, block SHA-256 1A07625FA0B4615157CDA2ABDA0E3757BA7E16873217113D92DF7EAC93514360. Destination intent, risks, openDecisions.
+- Linked source lines 132 through 132, block SHA-256 329D268DE4A90CAC15A8724AFEB0B6006073F394E1591434CFB1D43F73AC3D79. Destination intent, risks, openDecisions.
+- Linked source lines 134 through 134, block SHA-256 4EB5A9D8BA3D58B230EF370C08BD23EF2CC0431CA797CCCEAF2363FD8CD833C3. Destination intent, risks, openDecisions.
+- Linked source lines 136 through 136, block SHA-256 4D8BFA9536D96A01FAD63445A5F370C8A6B8E521E53E01FB5994473B741DBF4C. Destination intent, risks, openDecisions.
+- Linked source lines 138 through 138, block SHA-256 1225B4935A4F56BD56F673F5FAB6DDAFF8E80FECA9A11354947F193D4EB6CB4A. Destination intent, risks, openDecisions.
+- Linked source lines 140 through 140, block SHA-256 F6350B253795E0FA52D9BEE5CBB02F8BBCEA1639868AB64476C120D2334CC0F1. Destination intent, risks, openDecisions.
+- Linked source lines 142 through 142, block SHA-256 AF645387C45A908C0FA230F690FA738277A6BCD681954D26CC635387E8042B5C. Destination intent, risks, openDecisions.
+- Linked source lines 144 through 144, block SHA-256 56DC5D5196930B1D09677836F3A6BCD09D402A8C4E928A5C69FCBDEBBBF900DA. Destination intent, risks, openDecisions.
+- Linked source lines 146 through 146, block SHA-256 076FF2B9956BD1A34F0888F8811A4A833BEC500D4D05809AC3D57621DAFE3C04. Destination intent, risks, openDecisions.
+- Linked source lines 148 through 161, block SHA-256 D60D1DF03DE52063FB7C5891807846FCADACCECCB36F17EE483183C528B8574D. Destination intent, risks, openDecisions.
+- Linked source lines 163 through 163, block SHA-256 8BB2338B10DAD926E6A7C9076B1355C4BBF559ABCBB9C3F721CB4934DE678BD6. Destination intent, risks, openDecisions.
+- Linked source lines 165 through 165, block SHA-256 38931BE524F76F18AEAAB9E26C6491560A1FC57D5020C65D67EAB92EEBA1ACF6. Destination intent, risks, openDecisions.
+- Linked source lines 167 through 177, block SHA-256 6073A5D61F7D584F145DE6DDFA35A31C2358DF2D47618621B8FFD5685CF03882. Destination intent, risks, openDecisions.
+- Linked source lines 179 through 179, block SHA-256 3A64D8ED232B3A6CDA0D286735A44B267818362485318314AFD45CBCB1FEC40E. Destination intent, risks, openDecisions.
+- Linked source lines 181 through 181, block SHA-256 9F53967CA8518FA6E58EE453A7F9E58D81ED9B4D54F2AA91357276C6984C2C47. Destination intent, risks, openDecisions.
+- Linked source lines 183 through 186, block SHA-256 5EAFAEC0E37BB520CD85DE83F540C08E687AE00E9C62A4B70BFA29B0DF757521. Destination intent, risks, openDecisions.
+- Linked source lines 188 through 188, block SHA-256 574C1D26D87E8DCFA620E3B2D93D4C80ED9C9C4216B994410AC6877D99D6469F. Destination intent, risks, openDecisions.
+- Linked source lines 190 through 190, block SHA-256 B3B3169CF7E19458B044A02708DAC5B81CB7F95908D5E1FB589004B22E9F7B17. Destination intent, risks, openDecisions.
+- Linked source lines 192 through 192, block SHA-256 F7570FD5EB9925EE59614AA9586707610BCA7D81F7197B03B9CCF296566972B7. Destination intent, risks, openDecisions.
+- Linked source lines 194 through 194, block SHA-256 B382A318D4F4491F19F1C5E8E29F365FCA899DF41076F6329ABBB490EB6A2ADF. Destination intent, risks, openDecisions.
+- Linked source lines 196 through 196, block SHA-256 C03E1E0AFD21644B8B7DFB48353F994AF172C867C7E5A2475125EBE23A7BD7CB. Destination intent, risks, openDecisions.
+- Linked source lines 198 through 198, block SHA-256 69438ADA34C65A1262452EB93B9AAEB1C47B7F24F52F9B995E44701B21609DC3. Destination intent, risks, openDecisions.
+- Linked source lines 200 through 205, block SHA-256 44D248D5A8130DBD993007CF3015C69EEBB836B9BF0768FC6479D9C7A47ABA1C. Destination intent, risks, openDecisions.
+- Linked source lines 207 through 207, block SHA-256 BA8039ED38133B4C650AFDFD8A35708391D9C8E24830FA8BB8EB85A771E761B0. Destination intent, risks, openDecisions.
+- Linked source lines 209 through 209, block SHA-256 9D3137B0594D296872FE530B8672D5259B6FB9BB878352F0EA4824DF68682CD9. Destination intent, risks, openDecisions.
+- Linked source lines 211 through 211, block SHA-256 3C71C11D3800661D746E0DA78DE38F131496188979CAB5DE956DC0632FD9F413. Destination intent, risks, openDecisions.
+- Linked source lines 213 through 213, block SHA-256 DDEE98ABD051801D66EDEC19F73046890E9B2757C29B9D34EBAB7684AA471875. Destination intent, risks, openDecisions.
+- Linked source lines 215 through 215, block SHA-256 9D4EE24A217849D4D73C87F5D7C710FCB96D7ED6761081F5D8A52E2F80ADC91A. Destination intent, risks, openDecisions.
+- Linked source lines 217 through 217, block SHA-256 214EC9A02D1CC00A93DF4E1A13B70745AF95215CD44C61B8345984F8BF026BAC. Destination intent, risks, openDecisions.
+- Linked source lines 219 through 219, block SHA-256 5509332651BB91980983AECBBAB32EF5E4C92A6C83ABEB28EBB28F6F94138E53. Destination intent, risks, openDecisions.
+- Linked source lines 221 through 227, block SHA-256 09786A24AF5227C4F487130E9A60EBDB1D654C9B8C5E8DDFCD24812D52AEB493. Destination intent, risks, openDecisions.
+- Linked source lines 229 through 229, block SHA-256 91CDEE01614A6B899FEF29C9D090979B0942666A3EF7737AE432AD6BD05BCB5C. Destination intent, risks, openDecisions.
+- Linked source lines 231 through 238, block SHA-256 3553003F744790E2C97BB0CCFB57F21762B5B5D8582BECF0E8321923C52369D1. Destination intent, risks, openDecisions.
+- Linked source lines 240 through 240, block SHA-256 E318C145E2846F4542944AA08ABB5A823F88C72D844A1074B7345C834172A954. Destination intent, risks, openDecisions.
+- Linked source lines 242 through 247, block SHA-256 2A67BF9E99CD7EB4FF82767C8F8A7008EC25F880D471FCD934EEC076EA1B249A. Destination intent, risks, openDecisions.
+- Linked source lines 249 through 249, block SHA-256 454B4A5E7B1AC72FFCD866CB8E6E586CC1C14926435AFD5C7746E908492BEE0A. Destination intent, risks, openDecisions.
+- Linked source lines 251 through 251, block SHA-256 CA6B575C0A511F12A30298131629821A8663777D39AFB4099DE1AEA58F14B1F4. Destination intent, risks, openDecisions.
+- Linked source lines 253 through 253, block SHA-256 43EA082F845818798A0394FB7DE0872C66BD927EC7F8C75B60A4818BCEDA4EC1. Destination intent, risks, openDecisions.
+- Linked source lines 255 through 255, block SHA-256 6FB25DB9C8BB007D0AA85825E393FF9CC388B36AEC39D1365BDBBE1894A6E46A. Destination intent, risks, openDecisions.
+- Linked source lines 257 through 257, block SHA-256 4A965C7837F35B8A55B4BDAA9FE4459B3A2E18FAFD592D9CE0E2D0395F0922A0. Destination intent, risks, openDecisions.
+- Linked source lines 259 through 259, block SHA-256 5B6E48837740B4A5F15EA4FDD24C209A6A75D4AD6D0E194BEB422C118D100935. Destination intent, risks, openDecisions.
+- Linked source lines 261 through 261, block SHA-256 990B1FA1FAC1FF80A7760C3890E9ACF635B4B3FF3DE031E22051F7829FEC1B5F. Destination intent, risks, openDecisions.
+- Linked source lines 263 through 263, block SHA-256 E67C03CF4C08C43362B52B0B09E109EE72835E099A5BBFA44CDC2E94102BDD48. Destination intent, risks, openDecisions.
+- Linked source lines 265 through 265, block SHA-256 A95F354C4A25F52E8A3D422151472E6D825D90307AB726829EC80EFFD153EB01. Destination intent, risks, openDecisions.
+- Linked source lines 267 through 267, block SHA-256 6346512948A235E4FDA4E353308A8F75704991EDD3D37E7EA81191F167C4661D. Destination intent, risks, openDecisions.
+- Linked source lines 269 through 269, block SHA-256 43E80927FD9074398E169199FF79D6397748FB07B1405F2007F648882DB7880B. Destination intent, risks, openDecisions.
+- Linked source lines 271 through 271, block SHA-256 A934B7D85DC2B22D49261D66E46F1471A936B1C149A75C3A333CC45318F8D616. Destination intent, risks, openDecisions.
+- Linked source lines 273 through 273, block SHA-256 0F72617DDABBC9A70DBE7041D383C2AFECF10BF32F8BDDB662F710960BB6E674. Destination intent, risks, openDecisions.
+- Linked source lines 275 through 275, block SHA-256 CDA82BC62BD27849AD138DD73F19808BDE35728941BEBFA8B8BAE7D306E670F6. Destination intent, risks, openDecisions.
+- Linked source lines 277 through 277, block SHA-256 978C92EB961E82A83C2A29F245D45A1120D45CB882A5E8942F0F64A5C08F1740. Destination intent, risks, openDecisions.
+- Linked source lines 279 through 279, block SHA-256 6116B3BA4112612E137D7CC696B686D091507DB47FFE6AA1A004E7A31C2225F4. Destination intent, risks, openDecisions.
+- Linked source lines 281 through 281, block SHA-256 7C4E127CA78E875C79BC718E4C9E9FA714469BCAC9E7A60F731ACB48BEC1DF4A. Destination intent, risks, openDecisions.
+- Linked source lines 283 through 283, block SHA-256 F58BE86335784C7FE5A3AD240CBBA1AA2A2BA54383BCD68D28B2BD06549D9D81. Destination intent, risks, openDecisions.
+- Linked source lines 285 through 285, block SHA-256 1F3098553FB612F4D96E7468A9CECB50DDEDBF2D4EE6BCBB8080891A29473F09. Destination intent, risks, openDecisions.
+- Linked source lines 287 through 287, block SHA-256 4EF4DCA160EDE22FA5E479D52B991142A40768116AC71DC07EE69911A83D5BE7. Destination intent, risks, openDecisions.
+- Linked source lines 289 through 289, block SHA-256 619F7AAC21B0AFEE2FDB8144C3DC367C11C94C1B68646185CB89728DEB74B44C. Destination intent, risks, openDecisions.
+- Linked source lines 291 through 291, block SHA-256 39A3FA2AA08A20FD5A0E2175C616DC1A33DD208B2BEE1D5362BB6367D1D551A7. Destination intent, risks, openDecisions.
+- Linked source lines 293 through 293, block SHA-256 1F9A00672DDBDB25554AB0903D75234AAAF680507A3CC33F47ADC554BC5BD363. Destination intent, risks, openDecisions.
+- Linked source lines 295 through 295, block SHA-256 EFD8F39FFC5CAE8893C7CF6B241C11864B14BB1EC815CE22BC6F8AAE56FD7E41. Destination intent, risks, openDecisions.
+- Linked source lines 297 through 297, block SHA-256 44B722378C8EAD018C85F41AD3BA4887D102138EA7239943D379E2E3095D1F91. Destination intent, risks, openDecisions.
+- Linked source lines 299 through 299, block SHA-256 CE78B2E853DEA9B65CCC98A30BACABE4153FC66A3DE84018B7D9A808F9A2DEEA. Destination intent, risks, openDecisions.
+- Linked source lines 301 through 301, block SHA-256 B543E41B3910D93F8A0D1681EC9CFFD8C3414222B0D6B6DA44A825700133A0A2. Destination intent, risks, openDecisions.
+- Linked source lines 303 through 303, block SHA-256 03AF8BA4DBA960DE30106201BCE127DFBFD6F511A23F8241F39FB86AC52772D9. Destination intent, risks, openDecisions.
+- Linked source lines 305 through 305, block SHA-256 64F2988E3D8C0DA3956D996C0F2901EC1A5C975A3F799196C9EDF691D3A8B391. Destination intent, risks, openDecisions.
+- Linked source lines 307 through 307, block SHA-256 AF29022956050730924C69E0E35BD059485CDBE4FFEE1CF636040B2A70D90A34. Destination intent, risks, openDecisions.
+- Linked source lines 309 through 309, block SHA-256 76342CE62ADE50E9E721254AC873F3769A8D5614FC2BD937A2D5AB52905B5C70. Destination intent, risks, openDecisions.
+- Linked source lines 311 through 311, block SHA-256 42CDE504BF67FFCC1766D70D4E82A0803C5947F25B8385669C356DAABF164B40. Destination intent, risks, openDecisions.
+- Linked source lines 313 through 313, block SHA-256 7DE855A6E21614742823C0C08C3BCD5ECFF12CB1B827EF3EFDC6B0425226C589. Destination intent, risks, openDecisions.
+
+### Phase E charter
+
+Source .worktrees/phase-e-c64/docs/receipts/handoff/HANDOFF.lockstep-plan.md. SHA-256 A6AABCF3D69319BDB7AE21CD5859C3F8D32008A266B61C94EF06C425095F54D5. Canonical destination delivery.phases. Classification linked, with representation-only summaries in YAML.
+
+- Linked source lines 1 through 1, block SHA-256 AA4DF4917073E21AF465D593FA698E32FA1907CE8EDB4C92BA99D0F69405C76C. Destination delivery.phases.
+- Linked source lines 3 through 3, block SHA-256 56C3F4FE8F5880A4B3E3CFF1AAC77381930C4DA73F4367680864414CE113C6F7. Destination delivery.phases.
+- Linked source lines 5 through 5, block SHA-256 7E3C5A98C796A4D725373303E4558E90A845AE9AAC54A3948354D8CA58921381. Destination delivery.phases.
+- Linked source lines 7 through 7, block SHA-256 878954273B442141B0D4F5D59A0C50415BC2785AFF65BBD0C1927A46F25DF936. Destination delivery.phases.
+- Linked source lines 9 through 9, block SHA-256 C478B8423F1AC0158B6B4EC73F5504CA87224C92BF4E45B82C28242AE6E71AF3. Destination delivery.phases.
+- Linked source lines 11 through 11, block SHA-256 5E4D152F282D4B54EDD2BAB5A17E67E6E1B8A48DA958B9C738A75C2EA9C763B6. Destination delivery.phases.
+- Linked source lines 13 through 13, block SHA-256 BB7A5F5DB2770DDEA0DA5247400D2AC87598F7533DABABE386D0F8AE9B1E57E7. Destination delivery.phases.
+- Linked source lines 15 through 15, block SHA-256 C77EFFACC3C9E8B40787CCCCFB41E4E09FF204E8074BCFBD4388F69C5D0268A6. Destination delivery.phases.
+- Linked source lines 17 through 17, block SHA-256 9E4A44E1D2327EAEB606AB238EAF26E4BEF9B047A56E08757BEBCC30312C8813. Destination delivery.phases.
+- Linked source lines 19 through 19, block SHA-256 53FD7D3D8534E56C0EFAB4C28C6F299058342438584811458B68E59D83A96B9B. Destination delivery.phases.
+- Linked source lines 21 through 21, block SHA-256 6117AAC2C6C623982641DAB0A1CC59EDD6856C9245DA6B40E6E6E61A3A23FBBB. Destination delivery.phases.
+- Linked source lines 23 through 27, block SHA-256 7B9D02427D1ADDF91888BC1570147BA37BA9AB419E152A7C828B2B97C12F3D77. Destination delivery.phases.
+- Linked source lines 29 through 29, block SHA-256 A2B8700476B0CB5FFA4D1B4250B239D745A4255F13F7A8AD90980C30B8E7EE7B. Destination delivery.phases.
+- Linked source lines 31 through 31, block SHA-256 2E3DD569CB5E757F0965E085FB2119F9E236EA269EB83A535B584649638A5DBD. Destination delivery.phases.
+- Linked source lines 33 through 33, block SHA-256 808E5D1462FF22A454BBC6A260194E26256E1A05C7D9D2CD156F2CC27531B547. Destination delivery.phases.
+- Linked source lines 35 through 35, block SHA-256 76C8D1EFE20B5AE1B27C98EBF2B2A1989CDFFA681B511EF880BAC4919082209A. Destination delivery.phases.
+- Linked source lines 37 through 37, block SHA-256 4543E5A735EF4105CD5FBCF2D6D1AAB440E40D91C9CFEF7BC98A4CFA8591FCA3. Destination delivery.phases.
+- Linked source lines 39 through 39, block SHA-256 34E5223AAF061EB0C985BDE7B8E22106CCA814A689BAB19A7B851E15BF739F55. Destination delivery.phases.
+- Linked source lines 41 through 41, block SHA-256 F6024C085CDEFB6F9248FA77DDAE2B538A2A678AA75B958AD6E8C970B9DDB2E7. Destination delivery.phases.
+- Linked source lines 43 through 43, block SHA-256 B441AF6AAAF5A6E481995C33BF633F0F245C9305AE561C2E9B8AF244C4574D59. Destination delivery.phases.
+- Linked source lines 45 through 52, block SHA-256 E860B3FC9EEC1924DB0BCAA9746B9410DF31E974E55FB66251951B9DCEDA6CE2. Destination delivery.phases.
+- Linked source lines 54 through 54, block SHA-256 753088FF50E12F5D34FCFD016732F993F5A6DD5F861747ECAA5790BC864E91D2. Destination delivery.phases.
+- Linked source lines 56 through 56, block SHA-256 AF0E2A48EB753D11AA4CB721D0E93703877BFF32DAEAF8E00118256F5352B334. Destination delivery.phases.
+- Linked source lines 58 through 65, block SHA-256 D829CAC0BF4675C0229B06544357DB02B41C4BFB986EE3400272DFD2867D61DF. Destination delivery.phases.
+- Linked source lines 67 through 67, block SHA-256 217E97075BDB4DAC08BD73CF6E5C2A0690B5AD355A38463C650BE7972E0E36AE. Destination delivery.phases.
+- Linked source lines 69 through 69, block SHA-256 7C10453496A25B0BCF1AF70AAA4C56A8A0787FB85E9AEF8D3AD1D875995BC8C5. Destination delivery.phases.
+- Linked source lines 71 through 71, block SHA-256 652CB5D3D158C3D0C8EFEA8A522A1B56C8ABDD7B61E8B516A7954331AE011F50. Destination delivery.phases.
+- Linked source lines 73 through 73, block SHA-256 6A512C1EE8EC5F4239F2EEE6741589934E10D351D5A768C60908E86891BA7EEF. Destination delivery.phases.
+- Linked source lines 75 through 79, block SHA-256 8990F0C5FE5267A9129E6B98FBA769D3A2289BF02E39364F8A9406162735C72D. Destination delivery.phases.
+- Linked source lines 81 through 81, block SHA-256 01EDA9D60F64C0270DEC934E814EE8142267B31DCDE255868CFB3BDAE5367ACF. Destination delivery.phases.
+- Linked source lines 83 through 83, block SHA-256 3E7874665965B4EBA10B15ABFC879B711448B287FB5EB4C9DF1FE0FAD1AFFF0D. Destination delivery.phases.
+- Linked source lines 85 through 85, block SHA-256 2CFEF55DBE34B0A0DC6F26F92B6BD48934882F7948E76ECCE52D701DC719139F. Destination delivery.phases.
+- Linked source lines 87 through 87, block SHA-256 891D0CD29069144109436AD7A9B3D67DEAA6984B549606930D6409C98E924B38. Destination delivery.phases.
+- Linked source lines 89 through 89, block SHA-256 0F2BEDBD86BC0FEC2DA5C903F5A367EE149B2803A6370A46AC3A3C7F3B061244. Destination delivery.phases.
+- Linked source lines 91 through 91, block SHA-256 B4777A804AAFD3368F481C818501DBB257A52C98C4B5473D64BF98424878DC08. Destination delivery.phases.
+- Linked source lines 93 through 93, block SHA-256 A0D33D03A7495DFED862964CED5607B5F4083C74B731112920538179E6AD7E31. Destination delivery.phases.
+- Linked source lines 95 through 100, block SHA-256 121D04EA5B279EFC4FA36CD7B842BDD61B2EC85B1003CED55DE8318ED0502CF6. Destination delivery.phases.
+- Linked source lines 102 through 102, block SHA-256 D5BA34A8D158DBCE97497642797563B5A38631BC5E6CCB920E282E174A4C1F59. Destination delivery.phases.
+- Linked source lines 104 through 104, block SHA-256 15882D57F85165837D54BE91CFC07F92B86C064F34492E4B0D01095BFD2A6476. Destination delivery.phases.
+- Linked source lines 106 through 106, block SHA-256 AF504E133898C3B45824507CC61F75CAB56AD7B90E29ED5AE6F498BA4274B631. Destination delivery.phases.
+- Linked source lines 108 through 113, block SHA-256 F73A9F92687DC427F7FC78D4A3320CA2CAF1698D046AB6DAB114D563746688E9. Destination delivery.phases.
+- Linked source lines 115 through 115, block SHA-256 5294D2C269EE6DFA08958C0108D9000D1E24106966B4923CE369A89ABA560195. Destination delivery.phases.
+- Linked source lines 117 through 117, block SHA-256 C8BCEA078D578B1F986DAFFEE4DC47B1F9C1C821ACC30841FD01FE21688787A1. Destination delivery.phases.
+- Linked source lines 119 through 119, block SHA-256 6C082C891B144494C1250A0A52B4CA9C260BA8F069C4CFA79E2D152FEC67AF72. Destination delivery.phases.
+- Linked source lines 121 through 121, block SHA-256 50F519A14DF36F11310C1EF0881F6778066A71F4E90D67B09664A1548B8057A4. Destination delivery.phases.
+- Linked source lines 123 through 128, block SHA-256 07927C7091305346250FA9D8EB6578E5A8CC5EAAC61154566490A34F25F3777B. Destination delivery.phases.
+- Linked source lines 130 through 130, block SHA-256 8DF0AB2D191E3CC23A9AE7D57D8CC54A75FD2C427B99F860F374872FDAF1C2E6. Destination delivery.phases.
+- Linked source lines 132 through 132, block SHA-256 7A693134C80CCC10237D2C34B81E628C29A0325F4FD3A1E007E8BE3B4493005E. Destination delivery.phases.
+- Linked source lines 134 through 134, block SHA-256 41202A40540B4F3070C184C703949A37F0C810E8ADEEF2B524DC7A00DB91BB1B. Destination delivery.phases.
+- Linked source lines 136 through 142, block SHA-256 BDA87ACDF279236CDC3C644ACC7E8E1A61ADAF598C1EF77BF6A6B33C4C4AA54F. Destination delivery.phases.
+- Linked source lines 144 through 144, block SHA-256 71EF198BAD6DAD77F66C4B79C30E600EFEC5EBC8E11DBA591A5BCF8EB762F02A. Destination delivery.phases.
+- Linked source lines 146 through 146, block SHA-256 C96C3F3441F07DEE8540F6E95325A57755A0811B2136F7E81630383CC5ECB12F. Destination delivery.phases.
+- Linked source lines 148 through 148, block SHA-256 37EA6B66D97C722FE3761378DB994EDAB8C8A04D39E54C694613B6D43AB7E723. Destination delivery.phases.
+- Linked source lines 150 through 150, block SHA-256 3254D8C18740069046C1515817C753E14A9317877581A856306823774C19CD9F. Destination delivery.phases.
+- Linked source lines 152 through 152, block SHA-256 50B4D7A9B8CEC4AA25EA4E8C00D542F20ABCFCC2BD1DBE2C8279F0ACC8B524BE. Destination delivery.phases.
+- Linked source lines 154 through 154, block SHA-256 8F5ADC886149BA3B8A38E316EB7F9FFEE76960824900E64AC6A171C6C4B4F9EA. Destination delivery.phases.
+- Linked source lines 156 through 161, block SHA-256 8BC70721E03C052A87E761CBF1C92F4739E6FD096D51208016DF6974D0C14EEF. Destination delivery.phases.
+- Linked source lines 163 through 163, block SHA-256 E2BADBE1BC9D04AB8AC6163368D15DCF2C9C4FE18E4A9288815D722F5586CC33. Destination delivery.phases.
+- Linked source lines 165 through 165, block SHA-256 58DE49E661D442009CF1879DCB921038C5945674FEB0E92057DC8501BBD48168. Destination delivery.phases.
+- Linked source lines 167 through 173, block SHA-256 A77F359C7599F80CC91606A0155F57D8E540C40566C15FE41E8E60281FB3B5D0. Destination delivery.phases.
+- Linked source lines 175 through 175, block SHA-256 74F5C6CCF873774643F96322F65C368BE3A30ADEC7156FD0BEDF19A38A9A2106. Destination delivery.phases.
+- Linked source lines 177 through 181, block SHA-256 77FFA33BC459D5CDB26B6C8DA030E63E27A629BC28A6FDCC66BC0755C8E29227. Destination delivery.phases.
+- Linked source lines 183 through 183, block SHA-256 4E37F8270D516EED80F83E5E92517ADF285032F0444B4864D278C7E18F1579CD. Destination delivery.phases.
+- Linked source lines 185 through 196, block SHA-256 2A25EB2323C8F23C7238766B6FCC2CEB32A9E59BBE664CF9D8C7BA4DA5FFC18C. Destination delivery.phases.
+- Linked source lines 198 through 198, block SHA-256 90D31BF5FF0DF3C7491FD512DCF74CD9E1A7162FBD17B1A9E705BD8DB8DC3AF1. Destination delivery.phases.
+
+### Detailed CPU plan
+
+Source .worktrees/phase-e-c64/docs/plans/PLAN-PHASE-E-CPU-CYCLES.md. SHA-256 040BB65BC0DA980F925649B41E71F5FF03FCFEAF00FFF30656D4D199700C509E. Canonical destination authority.architectureBaseline and artifactDependencies.versions. Classification linked, with representation-only summaries in YAML.
+
+- Linked source lines 1 through 1, block SHA-256 3CD0FCDDC54883C84990EB7DB2416FA68D12B6E189040A7FCBAE5759511655A4. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 3 through 3, block SHA-256 BD53158D82956AEA80FA8CE1EE20DB9B77303FE24C8B378CBEC27A72BD1756CB. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 5 through 11, block SHA-256 8F10403C405D4233F64DA7CDA276F38E9C93350953AC1C48ABB1DAB95325A488. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 13 through 13, block SHA-256 DD968AE08BE55466A3928A630D678297F30FEFD26D876E641014A93278F587B9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 15 through 80, block SHA-256 182665F25FBE89A18119DC332C27CF34EBF450C031EEB6E371F68B42937BF575. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 82 through 82, block SHA-256 A6A679B6345A7AFFCED0E169DE1B57E1C2D55A39FBD2AE38C26D6DCE98E569BD. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 84 through 90, block SHA-256 45387E10B380B37B3419C14C45D1F0BC49FA6D62DC6937697A2058BF9705ADE2. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 92 through 92, block SHA-256 F799F99E7D5EA4BBCA437A8D37010EDBFEEF24F6DA53333447A0C14B2C7D1A7C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 94 through 94, block SHA-256 B5CCC6840B9A5142E3EFE69225175F4C7C25BCAB62A59F0886DF841E62035B1D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 96 through 100, block SHA-256 860BE0ADFB7EA23E5CFAC264F5E03BD1EFB1EAB55DFDE4F4345FB9E00CD0021F. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 102 through 102, block SHA-256 620FA16D8592968BDE7421224C5A484222447A090410864BE37A5711B7D95071. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 104 through 107, block SHA-256 3482EA70B42F8590BD67A40D723FE49E6FFFDE03147FA1C5A2BD3B603B2ECF01. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 109 through 139, block SHA-256 D040D625AAD19CB2A9CFFC949A393E74798624A17F0A0B82A98D2087B210E57D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 141 through 141, block SHA-256 5F615C80EC9D7C3DFEA019B586EC38888F326BE746978CFC21CDDAC2F396EBF9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 143 through 145, block SHA-256 08676558F113BCF64E25D1DC8177C282721BD93EC0A752FA14032681EA98A300. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 147 through 147, block SHA-256 1415883EC6F7F10E36DBA0A70B98CD16A4BDF8E3FBB3827F04D63861E0A02615. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 149 through 157, block SHA-256 E0630356C892DFF79C921730F13859913D1F48E01C4E1A803561B251CA9F95B9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 159 through 165, block SHA-256 6B40D75B6918F42CDB33F2BD8F10B6F40CB111FFB1B90A7F919DC65C01B339C5. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 167 through 182, block SHA-256 FDD79E8161AA52AB309D19858BE0C5AF42ED6C570ADAB7F6BDCB76E5C12024D5. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 184 through 194, block SHA-256 1EB257988FA7C508EA6DBF684C6BA75AB6377A60DB574145F46626F01FD5DE67. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 196 through 214, block SHA-256 B9DB2DCC4883D40C8B6898A548EF45981E22BCD94EFEB600B898EC0363139063. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 216 through 228, block SHA-256 8C1EA1ED81D3626F7DCA4F1AD4784F02AB544DBEC064791F0A7886AC8D1E4F6D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 230 through 238, block SHA-256 DF76C9A017A736404CA24B9C74ACACD8F60E6BF00DD3F4802F9D585DFF7615DB. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 240 through 247, block SHA-256 B887E004C4E8439C3FC6F0439D570E2A5909918E0F2048F27E9391DEF2AE9F8A. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 249 through 255, block SHA-256 5F104B580EB1FF72AD58B33DBF763A55730826A46E103E57CE2AC49455E201A9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 257 through 261, block SHA-256 A1C7F0802D05A9BE5E59854C89C6D5F6DBBACE6D570A5ADEDD5B12608C3DAEF4. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 263 through 269, block SHA-256 06F798C27116B95102209D7F3D805FACFEE579B7D6B2C24161C7EA54AF6D63E8. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 271 through 279, block SHA-256 7EDC041B94219AF884B733BE019F506D18A451BDB7E14DAA1B8D5D9C8449CE37. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 281 through 286, block SHA-256 7B889E58C145F984127E48AB2992927300B1B5073AFE06DD47BC98EA617C640C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 288 through 294, block SHA-256 D762139B5A442ED5AB77F46049236D383EB195C812474B974993D382BFE56146. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 296 through 305, block SHA-256 B9F457C690C3DCDCB84F3B3E2E7FC0C4E0B5B338858D4886C4DBE2D1BC3CBA2D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 307 through 315, block SHA-256 C389D2936F6E16AF8D670435DDB35D33DD906F1E46BF685969ED604AAB4C0405. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 317 through 325, block SHA-256 859CCA4A74A4FE399F18B282FDE52F28808A8EABD2C9D1D5DED469419A8BB4DC. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 327 through 341, block SHA-256 79099EB60CA686923C5093C062F87A6DDD294AD12C022F31B9694C69257F8DB4. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 343 through 350, block SHA-256 F2E88FF0E08C687D816C070ED4D570CBD934E3A9424B5E62EFC08FD4B86240F2. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 352 through 360, block SHA-256 C2ABA2D7B5F1CAC411C46E51A808D04FE1993E649AAA32B2DF4F465822E26989. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 362 through 371, block SHA-256 31EC39370A8FF63EBB7C0F2DF7FF3133D07BA5A0E7FCBD14278A0C99656524C5. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 373 through 380, block SHA-256 38E02E748C53B3AE680D58398D23710B890C06D43F2C2FC9855C55B239D334A6. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 382 through 390, block SHA-256 445BF82C973342F632F7802676CFF033D8B08F285E8B63F14F09C94A38AD5ABB. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 392 through 406, block SHA-256 359846C0E757CBE866A1D52DBE2E79977D07D5C9B01F6DF5B5A99270589C3FD9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 408 through 415, block SHA-256 7E9A48E56D553C652B52473552041EA9DC5CFD8B2171084F1E1F85F339AC42D2. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 417 through 432, block SHA-256 901E17F0835D197A65B67F95DFEC8A73ED40AAF57BDAB0A089EA55BF66ED6C29. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 434 through 447, block SHA-256 104305FC5DCE0B076928BE47B66BE9A8115C7D460C93CAF0DC08FFFD73756EFC. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 449 through 461, block SHA-256 5B57A56A3641089A465DA544886315C71FB6B37082F85DECD64BDAB16D56CA15. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 463 through 472, block SHA-256 A1FEA4138A9E9C6627054F9563413B1573783EC5093601471402037FE548DB25. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 474 through 481, block SHA-256 306EBF8B82333F5A5DDA19032904E19FFD84A31CE93ABA281E3C2E2DC9118193. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 483 through 489, block SHA-256 5CB1DE0E10284B22C48436A48713A9A691EBE3B07E23DC7F4B48A3C810C71903. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 491 through 497, block SHA-256 570A97DBD4E8CF99066380CD0EADB81AC29014B79890DBE53225F2F1C749FF3C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 499 through 507, block SHA-256 4DBFE8660A8E1A6D43A25D5B36CB0A61EA199C85DAFEBA9A051AC26536E00381. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 509 through 516, block SHA-256 6D58A32CD760360B251CBE750E1D0E1C15370B0ADBC0D244372833D492DCBC1F. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 518 through 526, block SHA-256 3C33EECE327AECE7855EB72ECDBDB36AAFFD8E80ED0522FB923A68A0F1B4C27F. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 528 through 536, block SHA-256 808A7C94D8500F35AF9AC180C82BD826E00F838AA78FBF7CA4985BA281FFDBE6. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 538 through 547, block SHA-256 9BE86B9F7CC1690CAF6F7A9B131296FFAC10A5FAA2AB26B7A207E74D7CCB4655. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 549 through 557, block SHA-256 E6735092931468AD6C5BE6F1DBEDE2BCDF4A0239DF87CEC7CC45F9799701097D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 559 through 569, block SHA-256 48CBEFF0174763C851BD5A2C220B20F792EF7CF764E8DE5F42B305A02DDB7908. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 571 through 577, block SHA-256 7D6E36E367301236EC75702EF5C2B7F207E04D828121943D75DAD546D3CC53D3. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 579 through 590, block SHA-256 FCD352E809CDC827C2A39F039EE0EAF939CE0998AE18EFBA66240A92123B9F06. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 592 through 605, block SHA-256 B39FE8E3DCB0550FFC08DCDBDF736D0DAE86D02644AB1A551E02F3724BA9EEC9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 607 through 615, block SHA-256 905D9744285B46FCFD956DD3788B5973F45999AA3395AB8B213F544A85C91926. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 617 through 617, block SHA-256 FB83BBF96FEAAC6D52F66C7F3B787E20974D96B148D3CD03279D9D81F06088CD. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 619 through 644, block SHA-256 6891B4E35A9F58F3481FFB00DFBEC901AC6B58E5B7DD75C4E5529FEEBA5B40C8. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 646 through 652, block SHA-256 6DA2758E042793B0AF99F1710F534CAA06DD29D342247D402B7E66071C1731F4. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 654 through 677, block SHA-256 B8D96D581F5F9550E89D7A0CEFBACFD6F1C36EB50F83D1B9D80E0DEAF0F0B9FC. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 679 through 690, block SHA-256 9CA8AE633D766243FE27826BCE5D414286711FA97E981770A6FC9920C5766C9B. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 692 through 700, block SHA-256 5739263207ED8046C6A9012AF0C3A83134F24217AD910A4EAC7067EEFF595DEF. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 702 through 710, block SHA-256 1A2799E9ED83F6364F526BAAEDDE81E836F869E50F21A1E6A3F97DCCCC065251. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 712 through 717, block SHA-256 0916CDB4F7B9947833F8BA3041741B3EA07E339F0C3FAC8DBAFDFC1D1F5A3D23. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 719 through 727, block SHA-256 2E6ADC62C1955C78F75E3ACDE4B0C24E70337CBC1861C5F738BC639F9A6D9759. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 729 through 739, block SHA-256 2A26C95F8229918E277E19D880B143D62A7CE8BE035C56E05868789232931DE0. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 741 through 746, block SHA-256 FB86B0584AC5541AFE0226E9E2A7439D99796F131D14DC1C8B34B07F102F73EC. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 748 through 755, block SHA-256 7849DEE88DA7795AB1EE0CB38AA3DA1F64F593CBE217BBF4F4AE65701D1A6B65. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 757 through 765, block SHA-256 5EFA0B04FFE01AEFA7479FAD44AB51BB93D65CF8CB6DEAE8A5836096DDA6A018. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 767 through 772, block SHA-256 FFBD11952394C2CCAFA9D9558E5F6878B376F130707B8A0FE1C04004818CD13D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 774 through 781, block SHA-256 4DF1B2D57FB8633060C82498EA58CD12C5DA4A1F6E74E88128670DCEBAA78145. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 783 through 794, block SHA-256 51269575E7AF643F1842232E2EC6F32751A50ADE7D1F7A35C15DF24E53E8A658. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 796 through 802, block SHA-256 E78BB0B6F4D66DAA5AD1E43AF143287D93F14569F5B9FEC026132AEC35169BD5. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 804 through 812, block SHA-256 2C2554547FBC6D586581924664151D39787058E512448855928A2471A968D22E. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 814 through 821, block SHA-256 657BCEB610C516B97AFBCED1A2E70B24B3AC6F49EE52CF358A02B016DD000790. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 823 through 831, block SHA-256 C819D31304ED1E5580071708CA1C7836524405343F967DB6B7CC5A7074848E6F. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 833 through 844, block SHA-256 206334FE0C5E973ECCCA570D590D918862896668684C90420B2CE7F4D1D4E76C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 846 through 853, block SHA-256 E9DBE01BBF75D7E6DE600D6F6768093ABDF227877D5D2C3D51F568FF72F484DE. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 855 through 865, block SHA-256 C00A44936D707F7858311ABB960C2C37946C7F0FE95C93E7C5C41D4A47EA02A2. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 867 through 874, block SHA-256 B16D4A30E2FF0B4DEF1DFC62FE5E3B1AAD5DF4A2DFC14AFD4A1163ADFA876081. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 876 through 884, block SHA-256 12420981B18254D93831164C74FF121BD4D8AFC29CB26F9246EB51FF7AE97169. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 886 through 892, block SHA-256 0CD29BB31B0147043EE5E7E448071503765E292899270BBCCBD13F8D9A3B7345. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 894 through 897, block SHA-256 B13C9A61FD5F342FEA45C153F817C73E9EF986A4BB320AB64104AD094693994E. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 899 through 906, block SHA-256 B170999601B8919B6EBB5DA4F6E70BE91C8A2EF641A292AB49D6FA9063EF141F. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 908 through 918, block SHA-256 8300B9D75096F03DFBBF095B362A4692EBE1DF8035D1F1C6942A5B5C8155C0C0. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 920 through 926, block SHA-256 46F0DC5D48BD364000AA588AEFE8D56B8668DD6137CF48E59B3357A88591DF88. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 928 through 936, block SHA-256 0F4567073D53F22F66A643ACCFAAD46C55758F9B94FC1F5AFC3E04A109E354DD. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 938 through 941, block SHA-256 AA9A8E11FD5508915517FDD0B109BF7F318B3E24DBD5EAAB7F5231E584CA0B9C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 943 through 951, block SHA-256 B5375908D7EF5A58768B9235B5ED9E163453A6044E66578EB8DDAE39C44AF7FF. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 953 through 960, block SHA-256 DC2D2640AB7F3DABF2E4950F66080787B0E3835AD89C85395D0DD1E06DB3B857. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 962 through 968, block SHA-256 E0D59739570894BA813367AA14C9BA084502BA5E0F3BAE8AC7FACE488731375E. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 970 through 976, block SHA-256 9C6E006940A5956E3C90286DCFF4F12F8A30AC286AC5EEA46C91383CA2B87EA7. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 978 through 983, block SHA-256 1C568360366F30E9EF7688524C0A180EB735811323F1B18E746C38A51C6CC5C6. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 985 through 991, block SHA-256 72096406B5B6CC79F297AF68364C157B36E152FCCD2DBBB7A284C69C985062AF. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 993 through 999, block SHA-256 C215E6288793742FEF3024475469E71027FF141EB08AD5BD06ACC44FE5FCB2E8. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1001 through 1009, block SHA-256 14B29C0256F904AE93611B39A34B93C18B0EF8049CC5E2FEECDAB04675C4A5FE. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1011 through 1017, block SHA-256 D7EDE38C4EB97775D0F1548AF4A731CE837047EC2B2D5E73B82B6CD038C7C1E4. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1019 through 1029, block SHA-256 120A5909C0ABE2148B70DA8C03E847323C715BDAF534DB009E9D462F342919A0. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1031 through 1037, block SHA-256 795A9BCDBE80E5E06451D4F5FEB706BB11B0BE8CDE73DD4F64CA2D4DDD1DEA02. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1039 through 1048, block SHA-256 30E3AFC72E68BCC863B73EEAE15554BC4DB2D66221002C65EDA0E4AF8BEAE126. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1050 through 1058, block SHA-256 E052E9D8125163ADEAA1EAAFE64A2BA7EFBA913CA5B659FD1C1148195D55815C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1060 through 1067, block SHA-256 42E2EA75B929F481DD5E7F9FB2B9302709CCA94D051B85A1F43105B52578E77B. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1069 through 1075, block SHA-256 425B396E79AA03040292FC41220C31C96DE9E0DBFDBB7248146913F46F492010. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1077 through 1082, block SHA-256 2FBF39567485ED4DEB643FE1C2758FCD8C7D5DDD349652BD4251210E0239200D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1084 through 1092, block SHA-256 9372D4F8CCDEBAAC3E3947CD72998D478EBD9895F7FFC915BA427B690B1AFBD9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1094 through 1099, block SHA-256 0B82C276C0B9724E9D882DC71196AB1D77B769F7DBC1603EC57EF97A349BC5D5. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1101 through 1106, block SHA-256 4B52BE65872D1138D2885E8D1399A89E834445AEF16139E9C5F85DA3ED5A0701. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1108 through 1115, block SHA-256 CE5881A409E4B328BE4E21FBBD6B7DB2D55466B8C6B7E35F0AB528069292095D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1117 through 1125, block SHA-256 B95176C997A17F614D3D84210CC570418B3E8329F74A9CB4612632E8E52EC391. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1127 through 1129, block SHA-256 FE693FFC6C51F4884A54C1958416EBD7C9667B5E79CE9A86ADBB6F29CB60B691. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1131 through 1137, block SHA-256 239EF42655FCB2DE2B7A4180714125A51B44821920DD12CE2998E9201385D13C. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1139 through 1145, block SHA-256 0778284A92C588DB004939E42A8B8E377F756D99DB5AB9A12B92D96A055932D3. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1147 through 1151, block SHA-256 784C6AF6D4B0431F18A6434CDF17ABB1DD157EF1C7092D0FB42C6EE46F550260. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1153 through 1158, block SHA-256 F5842CD15D3966ADF08EB77B65B2F44B723896C228D1482E3A7B0DFECE103E4A. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1160 through 1168, block SHA-256 D51526162E5B1BE852ED6E5CEF8B08FB720ABAD8B5AA6B0A2F078D8C88CDFF23. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1170 through 1199, block SHA-256 E18CB602F915B8170E175CE7AB4B66123F6DC2E31B10A266D3A9F9A4CFA12370. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1201 through 1201, block SHA-256 39BB341DFC9B0BC6E008B640A60B358662CFAE2D6BA6BCB02204677413ECBA76. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1203 through 1207, block SHA-256 EA3CC1CAFB82625E20673BFB01343A76CB9CAE0C40C4842FA1FC3E962B5620C9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1209 through 1219, block SHA-256 A3F40116C7D55AE92CB5A34195BC2705EE3C997F2C22414045670F8D93C6822D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1221 through 1221, block SHA-256 20D862E8C62C38D0DF68D6B7DF9BAB09633E78690ABAC002155A491D552D229B. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1223 through 1226, block SHA-256 6FCA8F1D9D622ED9C2AB44D7F007D6332B2694A74047347FD5C8C4F858F0679A. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1228 through 1270, block SHA-256 1F169B3B1276753B2040905E6F0BA955ACFA26E31AD19ADC67DD5418A58E5D0E. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1272 through 1278, block SHA-256 C895C511EB560B8913A90AFE30C961E8980A905BA90DAB393AE34E5273A5F246. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1280 through 1280, block SHA-256 9FBFF0E5E58A1AD8F766A31B1C510A6DFFACDF7484E876BA64982E22B8285CDB. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1282 through 1285, block SHA-256 13CC5410FB180858F7BF2EE7872B1B5BB2181BD177138F58B61B50773ABA015F. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1287 through 1309, block SHA-256 E6D77D4F61DF00B1E6D83FDC19CBF89CA5C865FDC847E0C44A4D18C7A10FFA7D. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1311 through 1503, block SHA-256 0B4815751916CF7C6A77BECE04D76675DDAD04A6A01149F45A016BB3ECD762B9. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1505 through 1505, block SHA-256 D66AE1C73E0C374CD58ADFA167C78E9796A4F0585E800568C85E5484A794DF88. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1507 through 1507, block SHA-256 61A677FBBD2918E2FE9308FED6C391B4E20CE90B2D670F35A916C192B5A1AE33. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1509 through 1509, block SHA-256 FC5B025374516A7A4CA1A7772B476DE4656D7C630A04F56864A5F9C6FD63B012. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1511 through 1514, block SHA-256 4A543EFE7D67D016586A9B6A86D4A947873A4AB0D133D475513813B3553289E3. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1516 through 1516, block SHA-256 8D93189685880626460C74B49C9281C69DF7A8E6FFBC5E1A2553C19AC50E84B4. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1518 through 1518, block SHA-256 1986F6C2908504EF0B7595AE73E12284B69F2F9830F9A7BA5983746814D5EF43. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1520 through 1520, block SHA-256 A0CF4D9C8C228A10634F712B60047CBA6631F94E41DCE41AD28EEFA3B508624E. Destination authority.architectureBaseline and artifactDependencies.versions.
+- Linked source lines 1522 through 1522, block SHA-256 093509038EB0866BD73C8D6217C3F4405E5929536F662FDE667712DF059DDEED. Destination authority.architectureBaseline and artifactDependencies.versions.
+
+### Native VSF plan
+
+Source .worktrees/phase-e-c64/docs/plans/PLAN-VSFLOCKSTEP-001.md. SHA-256 8DE520FAD02A2119FA0879EBFF95C2E69AD4A922B1C84EBAAB686865034B279F. Canonical destination artifactDependencies.versions. Classification linked, with representation-only summaries in YAML.
+
+- Linked source lines 1 through 1, block SHA-256 0E29E1B910043197A2B7795B7316279A77A3C9A9931955797BD817C11FB2453A. Destination artifactDependencies.versions.
+- Linked source lines 3 through 3, block SHA-256 349F281501439B3E40BC92878258B6B998B03AB0D387AB3744448E9F7E986210. Destination artifactDependencies.versions.
+- Linked source lines 5 through 5, block SHA-256 805911247C43219616BD128CA0FED67D7068A51DD9B199A4070B61A585EBF415. Destination artifactDependencies.versions.
+- Linked source lines 7 through 7, block SHA-256 1822119E405F668745FBBB55D238368780E48C77E6C5AD00AF141B01A99B80EC. Destination artifactDependencies.versions.
+- Linked source lines 9 through 9, block SHA-256 4E9B409F590C0714068AAE77D4435525E5466753E23AB71AC7F6B031608E4D73. Destination artifactDependencies.versions.
+- Linked source lines 11 through 11, block SHA-256 3EED03B9F55EA7ABE5A257DD9CC6443FC956FE43942FEA21F8471F2B8AE7FF6A. Destination artifactDependencies.versions.
+- Linked source lines 13 through 13, block SHA-256 0B4940EBD7678B35220FFDD1170065C2242383E5BF463D013379629CA5653EFD. Destination artifactDependencies.versions.
+- Linked source lines 15 through 15, block SHA-256 310D677775B08131B2AD0581E0213478B4F7E75CCF3B2A1257D5A2E15D8F8026. Destination artifactDependencies.versions.
+- Linked source lines 17 through 17, block SHA-256 691201BDC9004254C951E984276D677993072910B3B61D28E4450FBA3866DCEA. Destination artifactDependencies.versions.
+- Linked source lines 19 through 19, block SHA-256 0327B241580DB5D79B35A1A99ABB7B73A98D4D039EC393228B4F50E7B560D034. Destination artifactDependencies.versions.
+- Linked source lines 21 through 23, block SHA-256 25637CBA31ED3295C0228E06931E8D5D210E2CB7E27DB124CE6FE453B0EF08BB. Destination artifactDependencies.versions.
+- Linked source lines 25 through 25, block SHA-256 58BDC0450EF746646939EA22FF16FB61F4C18964022887F76411275279CA4144. Destination artifactDependencies.versions.
+- Linked source lines 27 through 29, block SHA-256 99E8363633B7783B629CDEF61B01B3AD197AF8DC825FE8DF89281021886E78CA. Destination artifactDependencies.versions.
+- Linked source lines 31 through 31, block SHA-256 5B10E33D6B15DC3D1020E26884E047A8F2ED3C9966DAF500DFC32615DEDC6D97. Destination artifactDependencies.versions.
+- Linked source lines 33 through 33, block SHA-256 6D4FD71E5AACD4C945B102C5A081E7CF9D8871C90F7E4DF7F4235CE2A5C90B65. Destination artifactDependencies.versions.
+- Linked source lines 35 through 35, block SHA-256 06F13ECEAE24BD0EB87002E30400999346DA1AC5F0F9E44BA02101AB01D1F6A3. Destination artifactDependencies.versions.
+- Linked source lines 37 through 37, block SHA-256 3F3C3C9D50FAF151982D842C14DD1E69C8C50EB6D30747C3CDEB237B9130ADF6. Destination artifactDependencies.versions.
+- Linked source lines 39 through 44, block SHA-256 0B2361EAD14C9DCF8715DC697AA82E6CDBBD5F6104D2D0F0DB32292E4013BA94. Destination artifactDependencies.versions.
+- Linked source lines 46 through 46, block SHA-256 6949555D4F3C249CCDB167E7001365FFEE6F11F66A34A9D5A827041DD547ECAE. Destination artifactDependencies.versions.
+- Linked source lines 48 through 51, block SHA-256 862882F3FA2B70917CD5E466EAA6A9113DB930B204ED1357E5749C240648A11C. Destination artifactDependencies.versions.
+- Linked source lines 53 through 53, block SHA-256 88B5CC00EC0E1A24710036722E73D74ACE1047A73BF944FE88E2CC1F5B16B197. Destination artifactDependencies.versions.
+- Linked source lines 55 through 55, block SHA-256 61E1C16F0FB8667875E453C203ED38D14BBA5B85033DC0EEEABC6E5D8CD41E77. Destination artifactDependencies.versions.
+- Linked source lines 57 through 63, block SHA-256 2C2F4584D1B285DC1F28790C9B49D04E4F88E3BF21E9CF6ED700D91F5392AB44. Destination artifactDependencies.versions.
+- Linked source lines 65 through 65, block SHA-256 8A90517CEDBE51627D90E4241873437406653DF71C6EFDE6071F24590EB35116. Destination artifactDependencies.versions.
+- Linked source lines 67 through 67, block SHA-256 74D23EAE1B69C40AC21A96D16F7784A915AD9B60CAAA2E0CD8131E08B4A4124B. Destination artifactDependencies.versions.
+- Linked source lines 69 through 69, block SHA-256 E9FE8B2A7564A20EB1636DEC8F943119D9F4D9D3F8C104A6628E5A50D16E6966. Destination artifactDependencies.versions.
+- Linked source lines 71 through 76, block SHA-256 8D704CE8F277CF37560695BE8AE58AF989825B52E3FD2189105110520A8C2CA2. Destination artifactDependencies.versions.
+- Linked source lines 78 through 78, block SHA-256 5A832E217AC291C6ECACEFA62BEBBE0E06987F9090B51BF4C446BA256B1A09F5. Destination artifactDependencies.versions.
+- Linked source lines 80 through 82, block SHA-256 397A0C525D5DE29D856F6989D79651CDE750CBEF273E4FF17561F853E79597A3. Destination artifactDependencies.versions.
+- Linked source lines 84 through 84, block SHA-256 C869DCA0D2754B8250283125A62504F7D46744C61BDB6EC45B3A39243F4A5BFD. Destination artifactDependencies.versions.
+- Linked source lines 86 through 90, block SHA-256 1151C82CEEC2904F6D23ECA239526FB6C2AFA67D1FE8E3A6ED284FFFA9A1840F. Destination artifactDependencies.versions.
+- Linked source lines 92 through 92, block SHA-256 36708B162B94979180C662979B70B0584F57B5B3844B8DCE8A1307A3ACF00CAC. Destination artifactDependencies.versions.
+- Linked source lines 94 through 94, block SHA-256 20AC828133F7F2DC7A4E6B5A9621B165EAC5C265C7E248F3DAC2994E33ADECB7. Destination artifactDependencies.versions.
+- Linked source lines 96 through 96, block SHA-256 8E8C7044DF527A367806E5038E23174D70926AA52E122043C3D526D8659CF1D9. Destination artifactDependencies.versions.
+- Linked source lines 98 through 103, block SHA-256 78B6B2CE5D188852BB8F9BF2BD0B117036AA0BCCBE09ED47D8DCFB7C1F740425. Destination artifactDependencies.versions.
+- Linked source lines 105 through 105, block SHA-256 0B79D3371E567EAD450CA9895D2D6541E8E29091392CDC6AB7D3A69101D124E3. Destination artifactDependencies.versions.
+- Linked source lines 107 through 109, block SHA-256 AE89E018A63EC0592C6E43136B26DB44BD64D4991846DF3104BC5894C90DC9CB. Destination artifactDependencies.versions.
+- Linked source lines 111 through 111, block SHA-256 53F6905D1C978626ED4644FC0574F28FAF3421377E4896AEF3207E6CB9E29CD6. Destination artifactDependencies.versions.
+- Linked source lines 113 through 114, block SHA-256 D400C26BB8CC635199C51EB769C8315C128436014214A85D23BC94F11B940932. Destination artifactDependencies.versions.
+- Linked source lines 116 through 121, block SHA-256 A67928161CFC71CC3F9F0B61A6070A1B45295979F19663E334BFE1D657D66EBA. Destination artifactDependencies.versions.
+- Linked source lines 123 through 130, block SHA-256 E7E63DC7FC2B0581806D12CCBE1142553BE1DB236D512A9857DA79D0D5905AED. Destination artifactDependencies.versions.
+- Linked source lines 132 through 135, block SHA-256 31A278FA761E975C28C9A5CCC4E5A5A4969DB1E3D4E90998BB4EA835FD3CEB8C. Destination artifactDependencies.versions.
+- Linked source lines 137 through 143, block SHA-256 48F57B9B075B3C3485BC7DC4A0701F18DC59D92F9FD84F7199455E67FFEB08BA. Destination artifactDependencies.versions.
+- Linked source lines 145 through 154, block SHA-256 2C1419D77B410D91491BCC921B779CF811844C80402DF1D2B400D974FB5F577E. Destination artifactDependencies.versions.
+- Linked source lines 156 through 156, block SHA-256 A6DE093DE0EBF2DA3AFD4664BA8C0A0DF7D9CF784716BDF2E72DA3585E60C1B7. Destination artifactDependencies.versions.
+- Linked source lines 158 through 158, block SHA-256 FF4758C2387592B84FB0A70DEA7A27110202D80A532AF3692EBF1BB7067AF5E1. Destination artifactDependencies.versions.
+- Linked source lines 160 through 181, block SHA-256 8C36C4F2119A2EE80A328F5E5A2FAACE706444EB7BF7EEA4B10F5853A37937A6. Destination artifactDependencies.versions.
+- Linked source lines 183 through 183, block SHA-256 375BF4655E2B566C71E7F2102B510983E38C8B76CA64094428148594D5EA5FD1. Destination artifactDependencies.versions.
+- Linked source lines 185 through 185, block SHA-256 39E9A29298C2C4D1C185D3371F1DE82DAFE9B1A9539661E09F6F44D785CC6CA2. Destination artifactDependencies.versions.
+- Linked source lines 187 through 187, block SHA-256 DBF1F0FA904AD0B0CDF9A26B8E72E2A32A4773F65EFC5FE34A3989B91045D316. Destination artifactDependencies.versions.
+- Linked source lines 189 through 189, block SHA-256 8C788F0512A0B857CE7D0830432F67884CDB02BBE13E59A86ACD9B392DB0DF6E. Destination artifactDependencies.versions.
+- Linked source lines 191 through 191, block SHA-256 29D46CD29DA299804B5A822121CD7732B62C2574627B027F61CE626EF729C5E5. Destination artifactDependencies.versions.
+- Linked source lines 193 through 198, block SHA-256 16E1EAC01CCFC4897E06CEFAE35EEB06C0B5747551FE80FBA8002F9FF4635E29. Destination artifactDependencies.versions.
+- Linked source lines 200 through 200, block SHA-256 6958B1012096FF47147AF9ADBFC287689D66E77D01C02779D20D8BFE68CE4FA6. Destination artifactDependencies.versions.
+- Linked source lines 202 through 205, block SHA-256 44EAE04E51ADA1C5A2CD9F7F30599B8181583A3E90E83A6C63DF42B067935917. Destination artifactDependencies.versions.
+- Linked source lines 207 through 207, block SHA-256 4E55A6E5A7BB30812E6B75247D1B022F36CDC9AA88BD321B00559D026D8CD998. Destination artifactDependencies.versions.
+- Linked source lines 209 through 209, block SHA-256 527F0892A3FED5871E3FD9A84BE585C5B4B39C4C4891D83942AD6B7343A2CD91. Destination artifactDependencies.versions.
+- Linked source lines 211 through 211, block SHA-256 75F94BF2ACB42646E2E4F5AA8BF34C6542A8EDD81BDD2BB47E8B5ED926DACEAE. Destination artifactDependencies.versions.
+- Linked source lines 213 through 213, block SHA-256 D4B37DC71EBD232162377F5017DAF27D2BC46A2B1D625CFA572B65328702ACAD. Destination artifactDependencies.versions.
+- Linked source lines 215 through 215, block SHA-256 7DB731EFB3AF7AAC460C7B89D5F6F64A53C348F57CF4BB5F2DD2C10D0E2DC3F4. Destination artifactDependencies.versions.
+- Linked source lines 217 through 225, block SHA-256 7F22F304D8746347918FC1404C0FE8C610F52B52110CCD80EC1D0047ECFB3122. Destination artifactDependencies.versions.
+- Linked source lines 227 through 227, block SHA-256 D19B5DD2AE0C561E9C0165DED24330D7CB59231B1A504E57824FD5D66A97B107. Destination artifactDependencies.versions.
+- Linked source lines 229 through 229, block SHA-256 DA6FD2BE6ED89C2DE432D5E73E8F88DF8B14920357528DBF485B1B725412EDAE. Destination artifactDependencies.versions.
+- Linked source lines 231 through 231, block SHA-256 3EA09359AAFC9D39BCE85E34A697ED2CF3CF51AF78CBBE01CB712A3E8C1482C5. Destination artifactDependencies.versions.
+- Linked source lines 233 through 237, block SHA-256 1E209702EAC02F78375680706C2EDF81CFA3D69C96FE113748D3A342AE2EA9A0. Destination artifactDependencies.versions.
+- Linked source lines 239 through 239, block SHA-256 FFB8CA4EE431519FB1B1CD502300001660FC4905591E901477A595FCD4909CDE. Destination artifactDependencies.versions.
+- Linked source lines 241 through 246, block SHA-256 66BB0FAE381A15663C56F319B4492CAA1924B3683025C52E36E9E86C4CE85F40. Destination artifactDependencies.versions.
+- Linked source lines 248 through 248, block SHA-256 65B6B7D9288C1BF99D79788CE9BA7EAB7657E3F162D12C804D415D7881C25BBA. Destination artifactDependencies.versions.
+- Linked source lines 250 through 258, block SHA-256 2DF629817E08370623DC144C69E5DE97E715CB6F64488918237685BA127A731D. Destination artifactDependencies.versions.
+- Linked source lines 260 through 260, block SHA-256 29605DA404D904F8CA1D65DA4A0C48DF2F9AE0EE8F0A4CD3795E59E4929F29D7. Destination artifactDependencies.versions.
+- Linked source lines 262 through 267, block SHA-256 307E4FD7A50A655BD3D3E37089C3DDC83755663B5268D80EE1341A93BECC334A. Destination artifactDependencies.versions.
+- Linked source lines 269 through 269, block SHA-256 F64DC0ECA6A3A3B515BC030321CFFD9F0172BFB9D5FAC3383B0DF31B27FAFF8A. Destination artifactDependencies.versions.
+- Linked source lines 271 through 272, block SHA-256 DA5547A7AA91F9F891FFE776F961BFE7EC96B74FE4F60998C1CD6FB2B54B4965. Destination artifactDependencies.versions.
+- Linked source lines 274 through 274, block SHA-256 F4ADDAEAA46449D0B195C0473A0919B9EEEFC5C8443E0DEAD1722A6061FAB931. Destination artifactDependencies.versions.
+- Linked source lines 276 through 276, block SHA-256 DE63E712807020F254F91EC5BFC36EA524CEC26DF54C276C42E351F7BBD6265D. Destination artifactDependencies.versions.
+- Linked source lines 278 through 285, block SHA-256 56CF8BE6CF69C3CB4C6E53A916AD44C694487DFF0C17C63F58961662D6E40606. Destination artifactDependencies.versions.
+- Linked source lines 287 through 287, block SHA-256 98078F97475DC69677AA2BA605C206415EC14CEBAFAC0E2C1BACE5A6D879F4A3. Destination artifactDependencies.versions.
+- Linked source lines 289 through 289, block SHA-256 72CE53B9BC17697712BC0AAAF803F33D1D046FC2AEFEAE1419C8F6CD779C88CD. Destination artifactDependencies.versions.
+- Linked source lines 291 through 291, block SHA-256 B247DE8173CB7BA4738B0B1FC25D0554CA7507ABB7F33FA7797DAAE8BA60EFCE. Destination artifactDependencies.versions.
+- Linked source lines 293 through 293, block SHA-256 77E50E4498AD81208407B9A5E3D0330C1C798A59637FB2BDB5B5416B015E66D3. Destination artifactDependencies.versions.
+- Linked source lines 295 through 298, block SHA-256 1F7E6428D0D9EA277119DF034DEAD8FE087965BB25512C19E17BE7EAC33709E2. Destination artifactDependencies.versions.
+- Linked source lines 300 through 300, block SHA-256 9861B36A194E881B7A5A437318C54E1C03A3A810F3BB0888BE608F86B7D33161. Destination artifactDependencies.versions.
+- Linked source lines 302 through 302, block SHA-256 4C5DF6F660FC32A362D4857C3CC1401D08682885F8EDA2B48FDC2E24C413D1DD. Destination artifactDependencies.versions.
+- Linked source lines 304 through 306, block SHA-256 1514AEA3BF428C1107A37A44D133E4F748A59CDCE5929F9B459F7C3B138EE7DA. Destination artifactDependencies.versions.
+- Linked source lines 308 through 308, block SHA-256 7A0B4DC8B804DD4C49A4A3BA2F59581002BA6387457C39191B68BBAA433DA345. Destination artifactDependencies.versions.
+- Linked source lines 310 through 310, block SHA-256 2883758A836D58D130BED9A632D2FC0199A63D15F610EDDA8342F874296FB03F. Destination artifactDependencies.versions.
+- Linked source lines 312 through 312, block SHA-256 BCEB0DAC8B4C92500481385A1B7D8C9676BF43E0EAD60382C2FFF20E3A6C5EBE. Destination artifactDependencies.versions.
+- Linked source lines 314 through 314, block SHA-256 F645ECC2426D5D9E089C5E179846A7C24E1A8E1D4C332A83FCF2FBCF9FC78751. Destination artifactDependencies.versions.
+- Linked source lines 316 through 316, block SHA-256 1C7D79AC4FD51B8B4F9B38AE6C2112AD89F356E87219C566DD27F660FE3075B2. Destination artifactDependencies.versions.
+- Linked source lines 318 through 318, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 320 through 323, block SHA-256 82497033D6A0930ED2DA569A36F8630282406CFBE50ED968D4E345A8E6DD0018. Destination artifactDependencies.versions.
+- Linked source lines 325 through 325, block SHA-256 3C059097784894DE6F83BEF48BEEEC24063322EE89DC66C048CD07AAF8FFBA55. Destination artifactDependencies.versions.
+- Linked source lines 327 through 332, block SHA-256 36B4D478ED97B66B8F3AB1E63581B0D861BA05D15B8C11B40E4DBD4D1A7A15BC. Destination artifactDependencies.versions.
+- Linked source lines 334 through 334, block SHA-256 E31A67B91DCCC3E17BFCD9B6CA7AB309B93088E9CB08774D745B7523756DFF95. Destination artifactDependencies.versions.
+- Linked source lines 336 through 336, block SHA-256 D840F388263CD9D9165E5895108463A8B3661C49B6354A373C3538D9D9CFFED0. Destination artifactDependencies.versions.
+- Linked source lines 338 through 340, block SHA-256 9856E45129D2C355022F62F915486651C601B95C4142822F8387893FF39ADF1A. Destination artifactDependencies.versions.
+- Linked source lines 342 through 342, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 344 through 355, block SHA-256 A07FEBFD0366532C811C937F6FAEE05EBB0E6968EFB386B3912951EA8FC6B154. Destination artifactDependencies.versions.
+- Linked source lines 357 through 357, block SHA-256 EB28D45B83749E3CD54C8813E8B8FB61A2B6B071B16BC36B17D75E572C1EE283. Destination artifactDependencies.versions.
+- Linked source lines 359 through 359, block SHA-256 08FF0692DF9ECC3B704E1C93DC65296E03810F291F2F4184C88567FE0B090F5E. Destination artifactDependencies.versions.
+- Linked source lines 361 through 361, block SHA-256 F333A63AE4EB14E9A787E9A1343C69C794800F79B17D3820FC4B521E054D2460. Destination artifactDependencies.versions.
+- Linked source lines 363 through 363, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 365 through 369, block SHA-256 6005B65530CBC02F39492B37D132CE2096872EA7BAF5E28F9B220087241AE5B6. Destination artifactDependencies.versions.
+- Linked source lines 371 through 371, block SHA-256 A0328AC380BB4B18803BF08A7AE116B509AE1C96274FDBAADE1926ECB5D90887. Destination artifactDependencies.versions.
+- Linked source lines 373 through 373, block SHA-256 4AE152B86794C99125985A9C932F6133B980A072EF50A5591934CE96809E86F4. Destination artifactDependencies.versions.
+- Linked source lines 375 through 381, block SHA-256 68F5B25C51CE2D64AFD1463AB57C4DBF1C7199A162C9B08C0BBC00B750ADCA17. Destination artifactDependencies.versions.
+- Linked source lines 383 through 395, block SHA-256 D7843A9FC44B4643D0B5B6EADF1D9A9FD77DA2BE00035ACEAADCE960F773A5F9. Destination artifactDependencies.versions.
+- Linked source lines 397 through 416, block SHA-256 67571578E193F8B2F3A361D7C207A72E419275A39C01362545B1617CA1E2A50E. Destination artifactDependencies.versions.
+- Linked source lines 418 through 430, block SHA-256 4EA559D855044D34F3A80815A1CD6CA5E9712F1E2675F8718B9EA762C8A56AD0. Destination artifactDependencies.versions.
+- Linked source lines 432 through 452, block SHA-256 464B4C7E5DFB1EBC5E61AF9479098FAA901E572B662B33449F44F12C061E71EB. Destination artifactDependencies.versions.
+- Linked source lines 454 through 463, block SHA-256 7CBE80C5F04F232224D06039322966AB22FA96C8CC60E287F8B2DF425E9916FE. Destination artifactDependencies.versions.
+- Linked source lines 465 through 520, block SHA-256 22CC76E7C8B22D45F8422C16411255AC1B1B0FACBC137E15402431DB8AA08229. Destination artifactDependencies.versions.
+- Linked source lines 522 through 538, block SHA-256 85771C1A514C4DEBE60F9347AA7F58E08A81035C425F2CAD9852F01CA7D93F21. Destination artifactDependencies.versions.
+- Linked source lines 540 through 551, block SHA-256 57B815119A9A742CB121FD4BCAFB9E86CB3CDF7554126B8B1E8C0BD9B06B9673. Destination artifactDependencies.versions.
+- Linked source lines 553 through 559, block SHA-256 75C213318EC0D5F5FCF51244145F6BDF945DDBE4CF0E03335DB9EF8D423EEACC. Destination artifactDependencies.versions.
+- Linked source lines 561 through 569, block SHA-256 9E17DC804121B7A07C3DF19EF93FFF7D20F53C1C3A4C9A62ABE116F0C308C03D. Destination artifactDependencies.versions.
+- Linked source lines 571 through 581, block SHA-256 1D627553E36D0CE8A6FB6F4FFE5C9D71BF980BF2DE61B3D781A4C1357C0D8977. Destination artifactDependencies.versions.
+- Linked source lines 583 through 595, block SHA-256 AC3A45374437193A10D90DDF26A1B5186F9BDDF0D0B63C5E4AC960CAE84C4698. Destination artifactDependencies.versions.
+- Linked source lines 597 through 607, block SHA-256 6BBE80AC70D0314B97836A0E1C216E8AB322013C2CD172AC0490090EF7CBF02F. Destination artifactDependencies.versions.
+- Linked source lines 609 through 618, block SHA-256 B406CF3C4457ABFF0C706782B9AD74BC471B1B8E6C26C6A0EF5806B851FBCB44. Destination artifactDependencies.versions.
+- Linked source lines 620 through 634, block SHA-256 612E5AD540703555ECBD3EA8F4739F5FB452402BBBEB2B6C91EC955557C3682E. Destination artifactDependencies.versions.
+- Linked source lines 636 through 667, block SHA-256 49BA6B58241D368043A3966E27B0E5C5D00607B19321F4C01F6AA1CFF3F32043. Destination artifactDependencies.versions.
+- Linked source lines 669 through 678, block SHA-256 2576C3034508F3D19FE5D4483EE21AC23A4ED5FF7A78518E21F8D305A91DEECD. Destination artifactDependencies.versions.
+- Linked source lines 680 through 689, block SHA-256 34F7F39E3412715DDB09496AEE6AD17C33BFD4816D2B2120C3C30FD6008B252C. Destination artifactDependencies.versions.
+- Linked source lines 691 through 699, block SHA-256 D23849AB33F24A1446CC718127CE171038E27F58B66310CE4105DF4122FEB99E. Destination artifactDependencies.versions.
+- Linked source lines 701 through 716, block SHA-256 4E558068EA9781F6FEB96629D255526DEAC16CD92D3350136709E7D843951E36. Destination artifactDependencies.versions.
+- Linked source lines 718 through 746, block SHA-256 DD99A4A88B34863672430836FF6B3C8EC7E49755731E0605371190CC07A856DD. Destination artifactDependencies.versions.
+- Linked source lines 748 through 758, block SHA-256 2E3316D2502C35295DB097A5A35BA9BA898D12DC1E462D6CB5DC049DF730DCF2. Destination artifactDependencies.versions.
+- Linked source lines 760 through 797, block SHA-256 48D349B01B9C5E5EFB9D6707326995E32B484C67EC05E31679314C79574577BE. Destination artifactDependencies.versions.
+- Linked source lines 799 through 805, block SHA-256 6E8282CC0A4AA483F78993D9875B78E3716BB2FCAEE9676D5182D06B9B078CF3. Destination artifactDependencies.versions.
+- Linked source lines 807 through 814, block SHA-256 ED9E1DC1C740DB83AEEC9B6D519DD698A38514A6C32A6E653C9A4362277C5AA7. Destination artifactDependencies.versions.
+- Linked source lines 816 through 822, block SHA-256 1AD5D963D1CDA744FDAE5A086A3D0E60604C0623D9D48CA96D63EC27E955E002. Destination artifactDependencies.versions.
+- Linked source lines 824 through 831, block SHA-256 126E116260B6D4745B39F198C81377400BE9AB146F44148DCC7A6DB1DBA9FB1E. Destination artifactDependencies.versions.
+- Linked source lines 833 through 1112, block SHA-256 9EB99E9F70898AC06B1D77A117FB3FA04379B4FD62D18F085459354B6C52BDF2. Destination artifactDependencies.versions.
+- Linked source lines 1114 through 1125, block SHA-256 2CFA9B8BD8E379B2B35896F006A98CA68440596F52BCD18EF32B81BDD38E8A75. Destination artifactDependencies.versions.
+- Linked source lines 1127 through 1127, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 1129 through 1136, block SHA-256 6D56F4FF8A055E039DCFD4002D2D757168BB4F4AD1F1D0698311F6563B8D0100. Destination artifactDependencies.versions.
+- Linked source lines 1138 through 1138, block SHA-256 CECFBE2B860C9B8C714F6B03750E4A86897F732DD26C80BF90B29E06CFB001F6. Destination artifactDependencies.versions.
+- Linked source lines 1140 through 1140, block SHA-256 34517FD81460FB1E0A053EF5A16782A1009F3ED8E7830F436BAF4B047BCE1885. Destination artifactDependencies.versions.
+- Linked source lines 1142 through 1142, block SHA-256 D605D28F588C4D67C604CFC7699A5ECF52EAADBE769970A12B27A05507B46060. Destination artifactDependencies.versions.
+- Linked source lines 1144 through 1144, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 1146 through 1148, block SHA-256 CABBD957B252F41F73C3A5E148BFE66030AA44C281299DC672FB62CE3044B834. Destination artifactDependencies.versions.
+- Linked source lines 1150 through 1150, block SHA-256 71D6D65147655E60682466AAC3D86876E6CA558D40A37C12181ECD68E06DF8E4. Destination artifactDependencies.versions.
+- Linked source lines 1152 through 1152, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 1154 through 1158, block SHA-256 B72B474C2634479345AC486067281AFCAF4CE0DF252265FFF3224264A67F0643. Destination artifactDependencies.versions.
+- Linked source lines 1160 through 1160, block SHA-256 70E3557D2E1052DA18D5BD6F43F0651FF358398CE114B346214AA4B675471EEC. Destination artifactDependencies.versions.
+- Linked source lines 1162 through 1162, block SHA-256 D9CA0FCEEC6071FC8567C7701CAD719379C98A8A359EAC05D05733A8C18EF6EE. Destination artifactDependencies.versions.
+- Linked source lines 1164 through 1164, block SHA-256 2FC9A6B21FC1C1F851377A0C15050764289AA0AB4E3DA40A4C52ADA972B0EBBD. Destination artifactDependencies.versions.
+- Linked source lines 1166 through 1173, block SHA-256 C07CAA2461A2E8E25A8E1F14D5C0E2CB25160E67EBF2FB4870A133C90E58B307. Destination artifactDependencies.versions.
+- Linked source lines 1175 through 1182, block SHA-256 2043A2660040E101984D04E53EFC412F7EA87C2EE87E24458B1D139B028AA2FE. Destination artifactDependencies.versions.
+- Linked source lines 1184 through 1189, block SHA-256 A0E5E0F8D9334927220F5352478DFDE067072CEC63F99B43086230AFF445FAD0. Destination artifactDependencies.versions.
+- Linked source lines 1191 through 1196, block SHA-256 23F3E6B0A6A7628154EB24D33F714D5EAF026C0DFB36F3D1F7B6F71261C504A0. Destination artifactDependencies.versions.
+- Linked source lines 1198 through 1204, block SHA-256 16BE288C7053D31C0ED7BDD5991D0499F9AF71D096A25A941B32B943161C55A4. Destination artifactDependencies.versions.
+- Linked source lines 1206 through 1213, block SHA-256 4685C2776442102FCE833C1FCF6BD766079F629C2C772A49A01F36D910B3AE07. Destination artifactDependencies.versions.
+- Linked source lines 1215 through 1219, block SHA-256 C826ED4049549510434ADA1D7C25878E7F46A46B398AF3C391E56A1CEDFFB27B. Destination artifactDependencies.versions.
+- Linked source lines 1221 through 1234, block SHA-256 7876CA321207DE8C68173795D1E5BF7B4136EF4731F1F5D5F30BE09B0A1FE892. Destination artifactDependencies.versions.
+- Linked source lines 1236 through 1245, block SHA-256 6EB7761E3F7838D094748E3D9A9C0E756C5957BE2D4DB4667D4BF2484744C8B9. Destination artifactDependencies.versions.
+- Linked source lines 1247 through 1258, block SHA-256 06D8120067E6F6FD757BD17EC22BEBBECC18B2EADF8D01A7378CBF362DE143EB. Destination artifactDependencies.versions.
+- Linked source lines 1260 through 1268, block SHA-256 0B6D39DBCAE9C9C38312B3344D5274BE0DAF2DE44503BADF4855B71A60093544. Destination artifactDependencies.versions.
+- Linked source lines 1270 through 1282, block SHA-256 75AD43F7348156EFAE9B1D113A7278C8633C1827D684EA4A3FEC2D733308A369. Destination artifactDependencies.versions.
+- Linked source lines 1284 through 1298, block SHA-256 8D42917F6CA8D28977B222C71A2D7790A347E69F8BAE54BBAEE94BC39E47A99F. Destination artifactDependencies.versions.
+- Linked source lines 1300 through 1300, block SHA-256 34DC84338D1223CB1387F0432BCBE1BB9192243EAA350D2093E7275CBA287955. Destination artifactDependencies.versions.
+- Linked source lines 1302 through 1302, block SHA-256 6343BF0327B78BC065AC1910FD845A9F98F2CEDEEEA5C706CAECC85763986306. Destination artifactDependencies.versions.
+- Linked source lines 1304 through 1304, block SHA-256 A009B4A56FAD32BCEC4D53E71714ABB0EC7C18B0F35EF96301FCB13D786D3F2C. Destination artifactDependencies.versions.
+- Linked source lines 1306 through 1307, block SHA-256 860013DD4FFB70CBB454FE40B74C8F864193452136B39F92CC2A1CA24B24439C. Destination artifactDependencies.versions.
+- Linked source lines 1309 through 1309, block SHA-256 76FD24568AEF3339934C64F76C4F52943CD784F2187C7681F3CEF14B482C904C. Destination artifactDependencies.versions.
+- Linked source lines 1311 through 1311, block SHA-256 BD7718B28EA425FEEE1C006FD14B8216CF16DACCE92F1432D6827B4D37611350. Destination artifactDependencies.versions.
+- Linked source lines 1313 through 1313, block SHA-256 0FE1172159FEE27D475C21A3548ADD1E02EDAC209644ED81133CD2F501EE2213. Destination artifactDependencies.versions.
+- Linked source lines 1315 through 1315, block SHA-256 BFDD1ACA4546861FDB68F6916D5BD17122062520BFA75EC10C5E13E04BA7B3F9. Destination artifactDependencies.versions.
+- Linked source lines 1317 through 1317, block SHA-256 D7224C1D514ADD51F59BAA4F5C3B3A6ABE4CFF653295B1CCED51DB12C5A6A133. Destination artifactDependencies.versions.
+- Linked source lines 1319 through 1319, block SHA-256 B3ECE0B147F033E412424CAEE3696473746407C7309B5D4998CFA52F3FA951AD. Destination artifactDependencies.versions.
+- Linked source lines 1321 through 1321, block SHA-256 0986582BD5AF4CD1D2EB3A878BAED34B65CB6814245678D1968F927CE873EC19. Destination artifactDependencies.versions.
+- Linked source lines 1323 through 1323, block SHA-256 43BC93BFD04ED2897357CA26B836BBC74C614E490C8133A289D018305084A4A7. Destination artifactDependencies.versions.
+- Linked source lines 1325 through 1325, block SHA-256 1A8B01A8A5AE486D1845EC5AC33B87050D9D8C132630A60821C8EA61DBF02961. Destination artifactDependencies.versions.
+- Linked source lines 1327 through 1327, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 1329 through 1331, block SHA-256 3AA63A7CD5706E7C5BFF74DA913FC0BEF884B6819308F82D00E24861B5714D8C. Destination artifactDependencies.versions.
+- Linked source lines 1333 through 1339, block SHA-256 B020D496918B2E6BD95C5DBD0FBFC4456482EAF86AE6F05E0002B025528489A4. Destination artifactDependencies.versions.
+- Linked source lines 1341 through 1346, block SHA-256 CC905FD2FB8575AD00BF414110B546A071A9DF368C9628F7183D3A06B2F2EF6B. Destination artifactDependencies.versions.
+- Linked source lines 1348 through 1363, block SHA-256 514B0C9A0F12404034F8EC50A5E785CE8BA66F1B550180C8EE4BD98B3C29FD4F. Destination artifactDependencies.versions.
+- Linked source lines 1365 through 1372, block SHA-256 93E8E9406F6B838C35F72B205E5B2868CA72926FCABC2632B4A0DD5BB475421B. Destination artifactDependencies.versions.
+- Linked source lines 1374 through 1400, block SHA-256 D3E108F1B757E09D94F5D92CC7E3D6C999EE3A9E348A0B7A0FB3753FD08ED09F. Destination artifactDependencies.versions.
+- Linked source lines 1402 through 1405, block SHA-256 CA01B34995FCF82DA9A1285D7A4C12D8A44FC506EEB2B26B8B58D441B11D6AD6. Destination artifactDependencies.versions.
+- Linked source lines 1407 through 1415, block SHA-256 8CEE4A72F755F9584F1A9A6138FF85E77A0C4B87B8EA100B86880BA683ECD21D. Destination artifactDependencies.versions.
+- Linked source lines 1417 through 1425, block SHA-256 90FD43B5FD21459BAE51F7E2D10DBFB518CDA80DB1E72E3EED6224C120BE29BB. Destination artifactDependencies.versions.
+- Linked source lines 1427 through 1439, block SHA-256 83067299EDFBCFE14EE1F4EBE7EB53E492554535E4183A27CCD814B5DA2C821D. Destination artifactDependencies.versions.
+- Linked source lines 1441 through 1450, block SHA-256 F7F110D7503401D7A455D93E9575F31B425FF74628AF7C894965500904A456C8. Destination artifactDependencies.versions.
+- Linked source lines 1452 through 1462, block SHA-256 7ADD906BC009D4932A4A1A1C7413BEE7B7A5D176B53329E5C6035B83AEF55451. Destination artifactDependencies.versions.
+- Linked source lines 1464 through 1477, block SHA-256 FBF292E499B49F7D9E89B11592A7475C20F76DAEED7FE725800CA3E6C6FB164A. Destination artifactDependencies.versions.
+- Linked source lines 1479 through 1497, block SHA-256 3A4021D51514B6A559157C18CCBBD47FC11DD7D861D9C3C111B20E2AE057AC8B. Destination artifactDependencies.versions.
+- Linked source lines 1499 through 1512, block SHA-256 DC9744E5C247229AF547998212543629E541FC7DE1682620C4C85A46623061A0. Destination artifactDependencies.versions.
+- Linked source lines 1514 through 1531, block SHA-256 41C475B8A8A4192724CA51DE11AD31E47B1DC35C6FCB223D412FCBC2A04A426B. Destination artifactDependencies.versions.
+- Linked source lines 1533 through 1541, block SHA-256 6ED595952F328A3ED5B4DE08FBA75A1D0889EFE540402F1578B52E5CEE65B67D. Destination artifactDependencies.versions.
+- Linked source lines 1543 through 1555, block SHA-256 24198D0D9F8F764CA360019D5722E6AE7C6BDC49973DDE2CE01C447BD1D3C39B. Destination artifactDependencies.versions.
+- Linked source lines 1557 through 1565, block SHA-256 A6CC1F7120A3C436033A31F14E55D0828A9FF10244971BB3EABFE8DF1D0BEDAB. Destination artifactDependencies.versions.
+- Linked source lines 1567 through 1586, block SHA-256 C4FB3E6D9E8048560D119A0156DAD38E76CCC2E34111F4F338968E644E79AC5B. Destination artifactDependencies.versions.
+- Linked source lines 1588 through 1595, block SHA-256 741461FDCB7881CCD81ED4EC8405090376D6D4B9DCB75BC80D9B7B850A0BA719. Destination artifactDependencies.versions.
+- Linked source lines 1597 through 1606, block SHA-256 700A3D4F8EBF04402D57C457FC6DC3695E203C83A1DC0B28022B75981D3D4110. Destination artifactDependencies.versions.
+- Linked source lines 1608 through 1619, block SHA-256 5F1F3DA58FC1E7D97B24A8A53ED53F0CA4255C4CBA526199386855D18F81A78A. Destination artifactDependencies.versions.
+- Linked source lines 1621 through 1629, block SHA-256 FA30E56FF9A59A2B5E6974799B4AE1DBCDC91142058DFBC6D29E2F2DC462D723. Destination artifactDependencies.versions.
+- Linked source lines 1631 through 1644, block SHA-256 03C6C17D349C410B0999118BD4D4258462D6CD796B5E165152D3F4FEF5716DBC. Destination artifactDependencies.versions.
+- Linked source lines 1646 through 1654, block SHA-256 41415712142CF5B0A86DD7CF58C718CAF04CF49DD40D984268848A03112C815D. Destination artifactDependencies.versions.
+- Linked source lines 1656 through 1667, block SHA-256 84B978FB7838144157B6A8BA3D895573FB7D34117F532454356542BA31A06BF7. Destination artifactDependencies.versions.
+- Linked source lines 1669 through 1681, block SHA-256 B4F05BF10D0BA7ACE5C7AF0C6522BAF9496B80AA9468EB33AC831B1CFFE0C121. Destination artifactDependencies.versions.
+- Linked source lines 1683 through 1698, block SHA-256 01A7301252EA8BDA29F7CE60F8F9114F94DF90581FD5D36002C0F6F72334EA53. Destination artifactDependencies.versions.
+- Linked source lines 1700 through 1700, block SHA-256 54686FEF3962826122C9CA67F416A8B77301A27E102A69A1279754B526D93F68. Destination artifactDependencies.versions.
+- Linked source lines 1702 through 1708, block SHA-256 35FA00905BFE89DE559E50430838A9B18780EB927E4254CC958CC15EB11DBCA7. Destination artifactDependencies.versions.
+- Linked source lines 1710 through 1710, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 1712 through 1716, block SHA-256 D38EC627CA28135C6089C892A982D6DECD36EDBBA8C4589A91D45C83F135F852. Destination artifactDependencies.versions.
+- Linked source lines 1718 through 1718, block SHA-256 49D5893565B94FD4873CA0EC544396E0311F4DF2A07788FD0D2E6CA26C0BBC32. Destination artifactDependencies.versions.
+- Linked source lines 1720 through 1720, block SHA-256 6C5EDA346A3F37391AACD153DCB3B84A93C877498CB4062FB8BD4C57F0723A92. Destination artifactDependencies.versions.
+- Linked source lines 1722 through 1722, block SHA-256 4611C6187670AE03CEC9127862E2BE3D3DCD0066929D59454350A809499AE04E. Destination artifactDependencies.versions.
+- Linked source lines 1724 through 1724, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 1726 through 1728, block SHA-256 5F9A38E0286E648D401BFC57CBA7784A6B58BAE3387193F9D55CAF382DD6FFC1. Destination artifactDependencies.versions.
+- Linked source lines 1730 through 1730, block SHA-256 C6997AE952178876AD80FEA57D5F2202201A98446CA6E4C1EF328E6BCDCDAD60. Destination artifactDependencies.versions.
+- Linked source lines 1732 through 1735, block SHA-256 4456EE0D19047009DC6D72E7FFF89E6EBFBE0F99E25BE89194DA5F4928EACAB0. Destination artifactDependencies.versions.
+- Linked source lines 1737 through 1737, block SHA-256 80069CA8F1ACD8B147B5787DD0B2E8A452775719315BBE2C62BD2540D9D3369A. Destination artifactDependencies.versions.
+- Linked source lines 1739 through 1808, block SHA-256 B016C2CE39B1B5BBB30338BC4452427A9F1DE46F23AF1788C5C72D53D1A6F167. Destination artifactDependencies.versions.
+- Linked source lines 1810 through 1845, block SHA-256 FF936D2B84CCBF8E42885B0FD3568F896E44E8C85FB299B0B61BA82017CC6741. Destination artifactDependencies.versions.
+- Linked source lines 1847 through 1942, block SHA-256 84736DB7E3E3AD96CFA765DAA27B767FC2BE8C6F2FFD127F4629D64043726921. Destination artifactDependencies.versions.
+- Linked source lines 1944 through 1995, block SHA-256 516BA127936A81FA705700651B9B8B96A92697659C8491E1A1B60D6011AE4ABE. Destination artifactDependencies.versions.
+- Linked source lines 1997 through 1997, block SHA-256 C7A6B6C15961C658B66C1A0FC395329004DC8323B42B21CD08AC146369FD82E4. Destination artifactDependencies.versions.
+- Linked source lines 1999 through 1999, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 2001 through 2005, block SHA-256 AF4476A3BB4433C68C7311A94BF3C6C3065C6CE727BEE84659999812534E66EC. Destination artifactDependencies.versions.
+- Linked source lines 2007 through 2007, block SHA-256 46136CAB6A60AFED4949893D10470E28197D82F1FC1E61E5CDE1AAB6F46EA540. Destination artifactDependencies.versions.
+- Linked source lines 2009 through 2009, block SHA-256 65DE455C6A6D6BE40933A351E62F1312840BF2E7E4C19CFA14DA30E57EDAB800. Destination artifactDependencies.versions.
+- Linked source lines 2011 through 2011, block SHA-256 9E4158692A85C5F53F87D50AE44A340FB4CE98D10B54A78310151D6D91468EBB. Destination artifactDependencies.versions.
+- Linked source lines 2013 through 2013, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 2015 through 2017, block SHA-256 1F569A47EB4FD31789F8F27067EB4668D2B248B44C4DD7D2E4ECD059AF8365A2. Destination artifactDependencies.versions.
+- Linked source lines 2019 through 2019, block SHA-256 AE02D5E5AF2B92C26E50192BE29DF74EA1CFED4508F1AE184AD5DE9817699BCE. Destination artifactDependencies.versions.
+- Linked source lines 2021 through 2021, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 2023 through 2034, block SHA-256 2C2454878F2F64F9CD955F701AA5267B4E2A98E98CCBB25FA9C0AD9E8F78CE80. Destination artifactDependencies.versions.
+- Linked source lines 2036 through 2036, block SHA-256 170C16DF1362C73FB0E2D88B51BA236162E1116079854338489A3BB891BC10A6. Destination artifactDependencies.versions.
+- Linked source lines 2038 through 2038, block SHA-256 6BC2A1D996B121C32BB069D01729417AF883341D1CDF14A77FC7FAA159940537. Destination artifactDependencies.versions.
+- Linked source lines 2040 through 2040, block SHA-256 183FF236AA956B74E7195DD3DF56E15576C4921F9AB3A244BEC01B48A90280D4. Destination artifactDependencies.versions.
+- Linked source lines 2042 through 2042, block SHA-256 451808030F5FF5A4E73EEC37F764BB4B276B1F1739624B7EAA9A61EB524397A2. Destination artifactDependencies.versions.
+- Linked source lines 2044 through 2044, block SHA-256 E30C635DAAA118453023F6EA7504F1CE16A9871AF74BE963F8EAD827674C6449. Destination artifactDependencies.versions.
+- Linked source lines 2046 through 2046, block SHA-256 3ED056BED405A4C73ED239FA623B05CAC0F3D033DDC8C26F14E0F24A680097D1. Destination artifactDependencies.versions.
+- Linked source lines 2048 through 2048, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 2050 through 2055, block SHA-256 438A1A6EB4ABE98A9871122D099B9F8F7FA7267A7C8EFE4FA428801F251E61AB. Destination artifactDependencies.versions.
+- Linked source lines 2057 through 2057, block SHA-256 5EF5E7ED8681FD122801D2A01A9FF158EBA69B87C6147C0B0977B27151E9AE40. Destination artifactDependencies.versions.
+- Linked source lines 2059 through 2059, block SHA-256 9AC7FE31F1E9FC6B8651D6D000B7C013916BA3C0D5E9C40CD65711B7490D7EB5. Destination artifactDependencies.versions.
+- Linked source lines 2061 through 2068, block SHA-256 13B81BEE88F6CD2F1061AA8D905B138753917458B18C1A6058A60E7DBD59C11D. Destination artifactDependencies.versions.
+- Linked source lines 2070 through 2070, block SHA-256 0A277682DAD571E13AF7EC06A3F55A8012619156A0C79A03A93A7D51401DB14D. Destination artifactDependencies.versions.
+- Linked source lines 2072 through 2072, block SHA-256 D7967CD51B3E7E9685DF6B3451D966C5321AD4B457A827AF852441D7C9DD57A3. Destination artifactDependencies.versions.
+- Linked source lines 2074 through 2074, block SHA-256 7B518FD4D35AF5D384D104C5F5747C113A69196DE01316225AFF52CF70F7EC8B. Destination artifactDependencies.versions.
+- Linked source lines 2076 through 2076, block SHA-256 207BDA2F0C4DFED155E829126F7A731E5E3A2C9329E7C612071342B01A0D58D8. Destination artifactDependencies.versions.
+- Linked source lines 2078 through 2078, block SHA-256 A89C1CEB66B5975F61897933D48E2EF2CACB8BAA61B4E83E50FF69086230AE01. Destination artifactDependencies.versions.
+- Linked source lines 2080 through 2086, block SHA-256 2B5879739713269A0BFABCFA3290A64B48A7F9AF0761933A5DA9B239AA584213. Destination artifactDependencies.versions.
+- Linked source lines 2088 through 2088, block SHA-256 C207857B9E10B3B4281F38436895BEDBA87FDC25E7267AD5E88EA5CFF9A51CD4. Destination artifactDependencies.versions.
+- Linked source lines 2090 through 2090, block SHA-256 634D764E657DE2182B4C9B0FCF2382C8ECFB1338439B5DC56A0EC583BC0B3D16. Destination artifactDependencies.versions.
+- Linked source lines 2092 through 2092, block SHA-256 2AF2D83FE754E2B03FB089EA90FFED82C40A33FFC454CF3D9E52BC2478EB8B08. Destination artifactDependencies.versions.
+- Linked source lines 2094 through 2094, block SHA-256 E397BDFE4BBE622C3A6593EB7ADE7F8C6321772A10A67766BC21D2952C3B6FFB. Destination artifactDependencies.versions.
+- Linked source lines 2096 through 2096, block SHA-256 EFC8DB112D903EB645074E1C275CE0A1A7EA3EAC9F554761751F56304FD9F57C. Destination artifactDependencies.versions.

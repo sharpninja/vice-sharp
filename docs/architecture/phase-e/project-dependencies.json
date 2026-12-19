@@ -1,0 +1,172 @@
+[
+  {
+    "project": "ViceSharp.Abstractions",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Abstractions/ViceSharp.Abstractions.csproj",
+      "bytes": 210,
+      "sha256": "11C0C110E19C9EAEAEF66A0382F7A3E4FF6AB395D99CA6664E1BA378371CC47C"
+    },
+    "outputType": [],
+    "projectReferences": [],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Architectures",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Architectures/ViceSharp.Architectures.csproj",
+      "bytes": 931,
+      "sha256": "28DA6E97E9991011680A4CBCB0AEA848ABEF6F8372C0B64D39D4AC9C2ECE4EB9"
+    },
+    "outputType": [],
+    "projectReferences": [
+      "..\\ViceSharp.Core\\ViceSharp.Core.csproj",
+      "..\\ViceSharp.Abstractions\\ViceSharp.Abstractions.csproj",
+      "..\\ViceSharp.Chips\\ViceSharp.Chips.csproj",
+      "..\\ViceSharp.RomFetch\\ViceSharp.RomFetch.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Avalonia",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Avalonia/ViceSharp.Avalonia.csproj",
+      "bytes": 4962,
+      "sha256": "50982E342A26A5760B5B93570E7A78574C2F30ED161BDC92F8EC330BD79D35EC"
+    },
+    "outputType": [
+      "WinExe"
+    ],
+    "projectReferences": [
+      "..\\ViceSharp.Host\\ViceSharp.Host.csproj",
+      "..\\ViceSharp.Protocol\\ViceSharp.Protocol.csproj",
+      "..\\ViceSharp.Xbox.ViewModels\\ViceSharp.Xbox.ViewModels.csproj",
+      "..\\ViceSharp.Library.ViewModels\\ViceSharp.Library.ViewModels.csproj",
+      "..\\ViceSharp.RomM\\ViceSharp.RomM.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Chips",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Chips/ViceSharp.Chips.csproj",
+      "bytes": 1137,
+      "sha256": "B0328D37D97508497C6B3CAFFD7CA26349E43F3C94AAEF97A691D351F818E45A"
+    },
+    "outputType": [],
+    "projectReferences": [
+      "..\\ViceSharp.Abstractions\\ViceSharp.Abstractions.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Console",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Console/ViceSharp.Console.csproj",
+      "bytes": 1523,
+      "sha256": "66DE29ADD5AFBFB0336CA25A022E8AF442A466B8F1FD74C78D5EC93DC878AE7E"
+    },
+    "outputType": [
+      "Exe"
+    ],
+    "projectReferences": [
+      "..\\ViceSharp.Core\\ViceSharp.Core.csproj",
+      "..\\ViceSharp.Abstractions\\ViceSharp.Abstractions.csproj",
+      "..\\ViceSharp.Chips\\ViceSharp.Chips.csproj",
+      "..\\ViceSharp.Architectures\\ViceSharp.Architectures.csproj",
+      "..\\ViceSharp.Launcher\\ViceSharp.Launcher.csproj",
+      "..\\ViceSharp.Monitor\\ViceSharp.Monitor.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Core",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Core/ViceSharp.Core.csproj",
+      "bytes": 1544,
+      "sha256": "E73E0FAA96BF6EEED513987B6270DB9F8A99F444712441DA344E4712BEB72F8A"
+    },
+    "outputType": [],
+    "projectReferences": [
+      "..\\ViceSharp.Abstractions\\ViceSharp.Abstractions.csproj",
+      "..\\ViceSharp.Chips\\ViceSharp.Chips.csproj",
+      "../ViceSharp.Peripherals.C64/ViceSharp.Peripherals.C64.csproj",
+      "..\\ViceSharp.RomFetch\\ViceSharp.RomFetch.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Host.InProcess",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host.InProcess/ViceSharp.Host.InProcess.csproj",
+      "bytes": 1754,
+      "sha256": "2E7BAF5A8164E8C92B39F23F3D8300DC177A722518D95FC0A5D431C548A6A193"
+    },
+    "outputType": [],
+    "projectReferences": [
+      "..\\ViceSharp.Abstractions\\ViceSharp.Abstractions.csproj",
+      "..\\ViceSharp.Architectures\\ViceSharp.Architectures.csproj",
+      "..\\ViceSharp.Chips\\ViceSharp.Chips.csproj",
+      "..\\ViceSharp.Core\\ViceSharp.Core.csproj",
+      "..\\ViceSharp.Monitor\\ViceSharp.Monitor.csproj",
+      "..\\ViceSharp.Protocol\\ViceSharp.Protocol.csproj",
+      "..\\ViceSharp.RomFetch\\ViceSharp.RomFetch.csproj",
+      "../ViceSharp.ViceCompatibility/ViceSharp.ViceCompatibility.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Host",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Host/ViceSharp.Host.csproj",
+      "bytes": 1178,
+      "sha256": "CA9E676E7BC94DB4E38A791C6361A35550E6001BA06172E87A4976FEBD29AD71"
+    },
+    "outputType": [],
+    "projectReferences": [
+      "..\\ViceSharp.Host.InProcess\\ViceSharp.Host.InProcess.csproj",
+      "..\\ViceSharp.Abstractions\\ViceSharp.Abstractions.csproj",
+      "..\\ViceSharp.Architectures\\ViceSharp.Architectures.csproj",
+      "..\\ViceSharp.Chips\\ViceSharp.Chips.csproj",
+      "..\\ViceSharp.Core\\ViceSharp.Core.csproj",
+      "..\\ViceSharp.Monitor\\ViceSharp.Monitor.csproj",
+      "..\\ViceSharp.Protocol\\ViceSharp.Protocol.csproj",
+      "..\\ViceSharp.RomFetch\\ViceSharp.RomFetch.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Protocol",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Protocol/ViceSharp.Protocol.csproj",
+      "bytes": 344,
+      "sha256": "23313DE854D50C341BB6837C6EA860605C53B5C053408D9A8C4A7B69CE8020D9"
+    },
+    "outputType": [],
+    "projectReferences": [],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.ViceCompatibility",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.ViceCompatibility/ViceSharp.ViceCompatibility.csproj",
+      "bytes": 117,
+      "sha256": "70572A81D192E8B2FF41D042F5F98F36B597B33ED6C226E6B506B3AB6A4D8E82"
+    },
+    "outputType": [],
+    "projectReferences": [],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  },
+  {
+    "project": "ViceSharp.Peripherals.C64",
+    "source": {
+      "path": "/home/sharpninja/github/vice-sharp/.worktrees/phase-e-c64/src/ViceSharp.Peripherals.C64/ViceSharp.Peripherals.C64.csproj",
+      "bytes": 305,
+      "sha256": "A29B581F982BD25EA29C4D9D58344372D893094C2F3C677C0A9D992A5B557A82"
+    },
+    "outputType": [],
+    "projectReferences": [
+      "../ViceSharp.Abstractions/ViceSharp.Abstractions.csproj"
+    ],
+    "direction": "Compile-time project references only; runtime calls are separately labeled in workspace.dsl"
+  }
+]

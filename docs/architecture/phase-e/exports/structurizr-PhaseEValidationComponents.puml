@@ -1,0 +1,91 @@
+@startuml
+title <size:24>Component View: ViceSharp - Managed validation process role</size>
+
+set separator none
+left to right direction
+skinparam ranksep 60
+skinparam nodesep 30
+hide stereotype
+
+<style>
+  root {
+    BackgroundColor: #ffffff;
+    FontColor: #444444;
+  }
+  // Element,Component
+  .Element-RWxlbWVudCxDb21wb25lbnQ= {
+    BackgroundColor: #dbeef5;
+    LineColor: #99a6ab;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+    MaximumWidth: 450;
+  }
+  // Element,Container,Store
+  .Element-RWxlbWVudCxDb250YWluZXIsU3RvcmU= {
+    BackgroundColor: #b9ddeb;
+    LineColor: #819aa4;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+    MaximumWidth: 450;
+  }
+  // Relationship
+  .Relationship-UmVsYXRpb25zaGlw {
+    LineThickness: 2;
+    LineStyle: 10-10;
+    LineColor: #444444;
+    FontColor: #444444;
+    FontSize: 24;
+  }
+  // Managed validation process role
+  .Boundary-TWFuYWdlZCB2YWxpZGF0aW9uIHByb2Nlc3Mgcm9sZQ== {
+    BackgroundColor: #ffffff;
+    LineColor: #819aa4;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+  }
+  // ViceSharp
+  .Boundary-VmljZVNoYXJw {
+    BackgroundColor: #ffffff;
+    LineColor: #99a6ab;
+    LineStyle: 0;
+    LineThickness: 2;
+    FontColor: #172f3a;
+    FontSize: 24;
+    HorizontalAlignment: center;
+    Shadowing: 0;
+  }
+</style>
+
+rectangle "ViceSharp\n<size:16>[Software System]</size>" <<Boundary-VmljZVNoYXJw>> {
+  rectangle "Managed validation process role\n<size:16>[Container: TestHarness / Host integration / runtime leaves]</size>" <<Boundary-TWFuYWdlZCB2YWxpZGF0aW9uIHByb2Nlc3Mgcm9sZQ==>> {
+    rectangle "==Cases and independent fixtures\n<size:16>[Component: FR / TR / TEST-bound test sources]</size>\n\nExisting opcode contracts, mock controls, reset/restored checkpoints, native regressions and workload inputs." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Managedvalidationprocessrole.Casesandindependentfixtures
+    rectangle "==Managed subject composition\n<size:16>[Component: Core / Chips / Host.InProcess]</size>\n\nIn-process reuse of existing machine/clock/CPU/bus and selected Host restore libraries. Same library boundaries as runtime view." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Managedvalidationprocessrole.Managedsubjectcomposition
+    rectangle "==Managed observation capture\n<size:16>[Component: Clock / CycleExecution observer callbacks]</size>\n\nCapture completed CPU transfers, PHI1/PHI2, BA/AEC, interrupts and ordered reset extras through existing observation seams." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Managedvalidationprocessrole.Managedobservationcapture
+    rectangle "==Raw native observation decoder\n<size:16>[Component: LockstepValidator reader partials]</size>\n\nDecode actual VICE_OBS and exact observer rows; keep missing/invalid records distinguishable." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Managedvalidationprocessrole.Rawnativeobservationdecoder
+    rectangle "==Exact comparator and receipts\n<size:16>[Component: LockstepValidator]</size>\n\nCompare ordered field contracts and required lengths; fail closed on missing, extra or different observations." <<Element-RWxlbWVudCxDb21wb25lbnQ=>> as ViceSharp.Managedvalidationprocessrole.Exactcomparatorandreceipts
+  }
+
+  database "==Retained validation evidence\n<size:16>[Container: Files]</size>\n\nExisting raw logs, ordered ledgers, TRX and manifests with provenance. Passing execution is not acceptance." <<Element-RWxlbWVudCxDb250YWluZXIsU3RvcmU=>> as ViceSharp.Retainedvalidationevidence
+}
+
+ViceSharp.Managedvalidationprocessrole.Casesandindependentfixtures --> ViceSharp.Managedvalidationprocessrole.Managedsubjectcomposition <<Relationship-UmVsYXRpb25zaGlw>> : "Binds existing cases to selected managed implementation"
+ViceSharp.Managedvalidationprocessrole.Casesandindependentfixtures --> ViceSharp.Managedvalidationprocessrole.Exactcomparatorandreceipts <<Relationship-UmVsYXRpb25zaGlw>> : "Supplies independent expected contracts and negative controls"
+ViceSharp.Managedvalidationprocessrole.Managedsubjectcomposition --> ViceSharp.Managedvalidationprocessrole.Managedobservationcapture <<Relationship-UmVsYXRpb25zaGlw>> : "Supplies actual managed observation callbacks"
+ViceSharp.Managedvalidationprocessrole.Managedobservationcapture --> ViceSharp.Managedvalidationprocessrole.Exactcomparatorandreceipts <<Relationship-UmVsYXRpb25zaGlw>> : "Supplies ordered managed observations"
+ViceSharp.Managedvalidationprocessrole.Rawnativeobservationdecoder --> ViceSharp.Managedvalidationprocessrole.Exactcomparatorandreceipts <<Relationship-UmVsYXRpb25zaGlw>> : "Supplies decoded raw native observations"
+ViceSharp.Managedvalidationprocessrole.Rawnativeobservationdecoder --> ViceSharp.Retainedvalidationevidence <<Relationship-UmVsYXRpb25zaGlw>> : "Reads retained native observation streams"
+ViceSharp.Managedvalidationprocessrole.Exactcomparatorandreceipts --> ViceSharp.Retainedvalidationevidence <<Relationship-UmVsYXRpb25zaGlw>> : "Retains differences, lengths and execution receipts"
+
+@enduml

@@ -1,0 +1,26 @@
+{
+  "tool": "Structurizr DSL",
+  "workspaceDslRef": "docs/architecture/phase-e/workspace.dsl",
+  "modelRevision": "phase-e-existing-20261213-1",
+  "toolVersion": "Structurizr CLI 2025.11.09; structurizr-java 5.0.2",
+  "viewKeys": {
+    "container": [
+      "PhaseEContainers"
+    ],
+    "supplemental": [],
+    "component": [
+      "PhaseERuntimeComponents",
+      "PhaseEValidationComponents"
+    ],
+    "systemContext": [
+      "PhaseEContext"
+    ]
+  },
+  "renderedViewRefs": [
+    "docs/architecture/phase-e/exports/structurizr-PhaseEContext.svg",
+    "docs/architecture/phase-e/exports/structurizr-PhaseEContainers.svg",
+    "docs/architecture/phase-e/exports/structurizr-PhaseERuntimeComponents.svg",
+    "docs/architecture/phase-e/exports/structurizr-PhaseEValidationComponents.svg"
+  ],
+  "coverageMappingRef": "docs/architecture/phase-e/coverage-mapping.json"
+}
