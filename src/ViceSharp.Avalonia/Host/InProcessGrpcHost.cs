@@ -66,6 +66,7 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
     /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume rolls back the
     /// published host and its discovery file when the binding throws.
     /// </summary>
+    /// <remarks>2026-12-18: FR-CFG-001/desktop-host-config-root scopes file-backed host configuration and its watcher to the ViceSharp settings directory.</remarks>
     private static async Task<T> StartCoreAsync<T>(Func<InProcessGrpcHost, T> bind,
         bool provisionDefaultRoms, CancellationToken cancellationToken, string? debugAttachPath,
         Action? rollbackFailed = null)
@@ -79,7 +80,8 @@ public sealed class InProcessGrpcHost : IAsyncDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = [],
-            ApplicationName = typeof(InProcessGrpcHost).Assembly.FullName
+            ApplicationName = typeof(InProcessGrpcHost).Assembly.FullName,
+            ContentRootPath = Directory.CreateDirectory(DesktopStatePaths.Current.SettingsDirectory).FullName
         });
 
         builder.WebHost.ConfigureKestrel(options =>
