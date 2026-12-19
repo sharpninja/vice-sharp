@@ -69,8 +69,6 @@ internal static partial class Program
         return await RunUnobservedTaskAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Observe the CLR notification for the deliberately unobserved task fault.</summary>
-    private static async Task<int> RunUnobservedTaskAsync()
     /// <summary>Starts the real desktop host with separate state and launch directories for TEST-CFG-001/desktop-host-config-root.</summary>
     private static async Task<int> RunDesktopHostConfigRootAsync(string scratch)
     {
@@ -84,6 +82,8 @@ internal static partial class Program
         return 0;
     }
 
+    /// <summary>Observe the CLR notification for the deliberately unobserved task fault.</summary>
+    private static async Task<int> RunUnobservedTaskAsync()
     {
         using var delivered = new ManualResetEventSlim();
         void ObserveDelivery(object? sender, UnobservedTaskExceptionEventArgs eventArgs)
