@@ -252,6 +252,7 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
     /// FR-PRF-005, FR-VIC20-001..006.
     /// 2026-12-12, FR-VIC20-001 and TR-CYCLE-001 ac-04. Factor ordered board setup into private helpers.
     /// 2026-12-18, FR-VIC20-002/ac-blk0-open-video-bus. Bind unmapped BLK0 to the VIC-I latches and color RAM.
+    /// 2026-12-18, FR-VIC20-002/ac-cpu-video-latch-refresh. Supply the unclaimed I/O window and physical color sampler.
     /// </remarks>
     internal IMachine BuildVic20Machine(IArchitectureDescriptor descriptor, Func<IBus, IBus>? decorateCpuBus = null)
     {
@@ -275,7 +276,7 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         // color cells (c=577850 mA=$01 nA=$91 at $966E).
         var colorRam = new Vic20ColorRam(bus);
         bus.RegisterDevice(colorRam);
-        bus.ConfigureOpenVideoBus(Vic20MemoryLayout.Exp3KStart, Vic20MemoryLayout.Exp3KEnd,
+        bus.ConfigureCpuVideoBus((Vic20MemoryLayout.Exp3KStart, Vic20MemoryLayout.Exp3KEnd), (0x9000, 0x9FFF),
             address => colorRam.Span[address & 0x03FF]);
 
         var (via1, via2) = RegisterVic20Vias(bus, nmiLine, irqLine, clock, deviceRegistry);

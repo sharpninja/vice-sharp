@@ -19,7 +19,8 @@ public sealed class BasicBus : IBus
     /// Machine policy for whether mapped ROM reads drive the shared data latch.
     /// </summary>
     private readonly bool _romReadsDriveDataLatch;
-    private (ushort Start, ushort End, Func<ushort, byte> ReadColor)? _openVideoBus;
+    private ((ushort Start, ushort End) VideoDataWindow, (ushort Start, ushort End) IoWindow,
+        Func<ushort, byte> ReadColor)? _cpuVideoBus;
     private IAddressSpace? _instructionReaderDevice;
     private Func<ushort, ushort, byte>? _readInstruction;
     private (IAddressSpace Device, Func<ushort, bool> CanCapture, Func<ushort, uint> Capture,
@@ -131,20 +132,33 @@ public sealed class BasicBus : IBus
     public static bool IsVic20VBusAddress(ushort address)
         => address <= 0x1FFF || address is >= 0x8000 and <= 0x9FFF;
 
-    /// <summary>Configure a board window that uses the video latches when no mapped device responds.</summary>
-    /// <param name="start">The first CPU address in the window.</param>
-    /// <param name="end">The last CPU address in the window.</param>
+    /// <summary>Configure the board's color sample and the two unclaimed video-bus behaviors.</summary>
+    /// <param name="videoDataWindow">The unclaimed range that reads the video data latch.</param>
+    /// <param name="ioWindow">The unclaimed I/O range that reads the CPU latch and refreshes video data.</param>
     /// <param name="readColor">Reads the physical color cell sampled by a CPU read.</param>
-    /// <remarks>2026-12-18: FR-VIC20-002/ac-blk0-open-video-bus keeps the BLK0 address policy on the VIC-20 board.</remarks>
-    internal void ConfigureOpenVideoBus(ushort start, ushort end, Func<ushort, byte> readColor)
-        => _openVideoBus = (start, end, readColor);
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-blk0-open-video-bus and ac-cpu-video-latch-refresh keep the address policy on the VIC-20 board.</remarks>
+    internal void ConfigureCpuVideoBus((ushort Start, ushort End) videoDataWindow,
+        (ushort Start, ushort End) ioWindow, Func<ushort, byte> readColor)
+        => _cpuVideoBus = (videoDataWindow, ioWindow, readColor);
 
-    /// <summary>Looks up the configured open-video-bus policy after all mapped devices decline the address.</summary>
+    /// <summary>Determines which unclaimed reads and peeks return video-bus data.</summary>
     /// <remarks>2026-12-18: FR-VIC20-002/ac-blk0-open-video-bus.</remarks>
-    private Func<ushort, byte>? GetOpenVideoBusColorReader(ushort address)
-        => _openVideoBus is { } window && address >= window.Start && address <= window.End
-            ? window.ReadColor
-            : null;
+    private bool UsesOpenVideoData(ushort address)
+        => _cpuVideoBus is { } bus && address >= bus.VideoDataWindow.Start && address <= bus.VideoDataWindow.End;
+
+    /// <summary>Recognizes I/O that drives video latches even when no attached device responds.</summary>
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-cpu-video-latch-refresh.</remarks>
+    private bool IsUnclaimedVideoIo(ushort address)
+        => _cpuVideoBus is { } bus && address >= bus.IoWindow.Start && address <= bus.IoWindow.End;
+
+    /// <summary>Samples video data and the addressed color cell after a read on the CPU's video bus.</summary>
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-cpu-video-latch-refresh.</remarks>
+    private void RefreshVideoLatchesAfterCpuRead(ushort address)
+    {
+        _vBusLastData = _lastBusValue;
+        if (_cpuVideoBus is { } bus)
+            _vBusLastHigh = bus.ReadColor(address);
+    }
 
     /// <summary>
     /// Connect the machine pub/sub so each write publishes a <see cref="MemoryWriteEvent"/>
@@ -171,24 +185,22 @@ public sealed class BasicBus : IBus
                 var value = device.Read(address);
                 // VICE Vic20: BASIC/KERNAL ROM reads leave vic20_cpu_last_data
                 // unchanged; chargen and non-ROM devices refresh it.
-                if (DeviceReadUpdatesOpenBusLastData(device, address))
-                    _lastBusValue = value;
-                // VICE zero_read / ram_read_v_bus / chargen: after C-bus last
-                // data, refresh V-bus latch (vic20_mem_v_bus_read). Color RAM
-                // updates V-bus inside its own Read (colorram_read).
-                if (device is not Vic20.Vic20ColorRam
-                    && IsVic20VBusAddress(address)
-                    && DeviceReadUpdatesOpenBusLastData(device, address))
-                    _vBusLastData = _lastBusValue;
+                if (!DeviceReadUpdatesOpenBusLastData(device, address))
+                    return value;
+
+                _lastBusValue = value;
+                // Color RAM updates the video data latch in its own handler and leaves the high latch alone.
+                if (device is not Vic20.Vic20ColorRam && IsVic20VBusAddress(address))
+                    RefreshVideoLatchesAfterCpuRead(address);
                 return value;
             }
         }
 
-        if (GetOpenVideoBusColorReader(address) is { } readColor)
-        {
+        bool usesVideoData = UsesOpenVideoData(address);
+        if (usesVideoData)
             _lastBusValue = _vBusLastData;
-            _vBusLastHigh = readColor(address);
-        }
+        if (usesVideoData || IsUnclaimedVideoIo(address))
+            RefreshVideoLatchesAfterCpuRead(address);
 
         // On the remaining unmapped ranges, return the last CPU bus data byte
         // (vic20 read_unconnected_c_bus / store_dummy_c_bus pair).
@@ -305,7 +317,7 @@ public sealed class BasicBus : IBus
 
         // Open-bus write: update last data, no backing store (VICE store_dummy_c_bus).
         _lastBusValue = value;
-        if (GetOpenVideoBusColorReader(address) is not null)
+        if (UsesOpenVideoData(address) || IsUnclaimedVideoIo(address))
             _vBusLastData = value;
     }
 
@@ -324,7 +336,7 @@ public sealed class BasicBus : IBus
         }
 
         // Debugger peeks observe the correct latch without driving either bus.
-        return GetOpenVideoBusColorReader(address) is not null ? _vBusLastData : _lastBusValue;
+        return UsesOpenVideoData(address) ? _vBusLastData : _lastBusValue;
     }
 
     /// <summary>
