@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using ViceSharp.Avalonia.Host;
 using ViceSharp.Avalonia.ViewModels;
 using ViceSharp.Avalonia.Views;
@@ -55,8 +56,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>2026-11-26: permits TEST-APP-EXCEPTION-001 native lifetime probes with isolated host and storage.</summary>
+    /// <remarks>
+    /// 2026-12-18: TEST-APP-EXCEPTION-002/recover-eligible and fault-isolation observe the published host before desktop binding.
+    /// TEST-APP-EXCEPTION-002/secondary-failure binds the normal close path to configurable host dependencies.
+    /// </remarks>
     internal MainWindow(Persistence.SessionPersistence persistence, IHostProtocolClient? hostClient,
-        AppExceptionBoundary? exceptionReporter = null, Action<InProcessGrpcHost>? localHostAcquired = null)
+        AppExceptionBoundary? exceptionReporter = null, Action<InProcessGrpcHost>? localHostAcquired = null,
+        Action<InProcessGrpcHost>? beforeLocalHostBinding = null, Action<IServiceCollection>? configureLocalHostServices = null)
     {
         _persistence = persistence;
         _exceptionReporter = exceptionReporter ?? AppExceptionBoundary.Process;
@@ -71,7 +77,9 @@ public partial class MainWindow : Window
         // always identifies which deployed build produced it (removes "did it deploy?" doubt).
         Title = $"ViceSharp {DesktopProductVersion.Read(typeof(MainWindow).Assembly)}";
 
-        var hostConnection = hostClient is null ? CreateHostClient() : new HostConnection(hostClient, null);
+        var hostConnection = hostClient is null
+            ? CreateHostClient(beforeLocalHostBinding, configureLocalHostServices)
+            : new HostConnection(hostClient, null);
         _hostClient = hostConnection.Client;
         _localHost = hostConnection.LocalHost;
         _localVideoFrameSource = hostConnection.VideoFrameSource;
@@ -144,7 +152,7 @@ public partial class MainWindow : Window
             _exceptionReporter.ReportSecondary("desktop-entry", "rollback-failed", secondary);
         }
 
-        App.FinishShutdown(_exceptionReporter, () => CloseOwnedResourcesAsync(_ownedUiTasks.CancelAsync()),
+        App.FinishShutdown(_exceptionReporter, recordFault => CloseOwnedResourcesAsync(_ownedUiTasks.CancelAsync(), recordFault),
             TimeSpan.FromSeconds(5), rollingBackStartup: true);
     }
 
@@ -478,6 +486,7 @@ public partial class MainWindow : Window
 
     /// <summary>2026-11-26: stop desktop work and report finalization failures before lifetime exit under
     /// FR-APP-EXCEPTION-003 log-before-exit and TR-APP-EXCEPTION-003 early-and-terminal.</summary>
+    /// <remarks>2026-12-18: FR-APP-EXCEPTION-001/terminal-disposition delivers a reported fault to the desktop lifetime without unwinding through a native close callback.</remarks>
     protected override void OnClosed(EventArgs e)
     {
         StopDesktopWork();
@@ -486,7 +495,8 @@ public partial class MainWindow : Window
         try
         {
             var cancellation = _ownedUiTasks.CancelAsync();
-            App.FinishShutdown(_exceptionReporter, () => CloseOwnedResourcesAsync(cancellation), TimeSpan.FromSeconds(5));
+            App.FinishShutdown(_exceptionReporter, recordFault => CloseOwnedResourcesAsync(cancellation, recordFault),
+                TimeSpan.FromSeconds(5));
         }
         catch (Exception fault)
         {
@@ -502,13 +512,18 @@ public partial class MainWindow : Window
             if (shutdownFailure is null)
             {
                 _exceptionReporter.ReportTerminal("desktop-shutdown", fault);
-                throw;
+                shutdownFailure = ExceptionDispatchInfo.Capture(fault);
             }
-
-            _exceptionReporter.ReportSecondary("desktop-shutdown", "cleanup-failed", fault);
+            else
+            {
+                _exceptionReporter.ReportSecondary("desktop-shutdown", "cleanup-failed", fault);
+            }
         }
 
-        shutdownFailure?.Throw();
+        if (shutdownFailure is not null &&
+            (global::Avalonia.Application.Current is not App desktopApp ||
+                !desktopApp.TryRecordDesktopShutdownFault(shutdownFailure.SourceException)))
+            shutdownFailure.Throw();
     }
 
     private void StopDesktopWork()
@@ -523,20 +538,21 @@ public partial class MainWindow : Window
     /// 2026-11-28: TR-APP-EXCEPTION-002/secondary-faults. Finish cancellation and
     /// release every window-owned resource while retaining each original fault.
     /// </summary>
-    private async Task<IReadOnlyList<Exception>> CloseOwnedResourcesAsync(Task cancellation)
+    /// <remarks>2026-12-19: TR-APP-EXCEPTION-002/secondary-faults records each fault before the next stage can stall.</remarks>
+    private async Task CloseOwnedResourcesAsync(Task cancellation, Action<Exception> recordFault)
     {
-        var faults = new List<Exception>();
         try
         {
             await cancellation.ConfigureAwait(false);
         }
         catch (AggregateException cancellationFaults)
         {
-            faults.AddRange(cancellationFaults.InnerExceptions);
+            foreach (var fault in cancellationFaults.InnerExceptions)
+                recordFault(fault);
         }
         catch (Exception fault)
         {
-            faults.Add(fault);
+            recordFault(fault);
         }
 
         DisposeResource(_ownedUiTasks);
@@ -544,17 +560,8 @@ public partial class MainWindow : Window
         var subscription = _warpModeSubscription;
         _warpModeSubscription = null;
         DisposeResource(subscription);
-        try
-        {
-            if (_localHost is not null)
-                faults.AddRange(await _localHost.CollectShutdownFaultsAsync().ConfigureAwait(false));
-        }
-        catch (Exception fault)
-        {
-            faults.Add(fault);
-        }
-
-        return faults;
+        if (_localHost is not null)
+            await _localHost.RunShutdownStagesAsync(recordFault).ConfigureAwait(false);
 
         void DisposeResource(IDisposable? resource)
         {
@@ -564,7 +571,7 @@ public partial class MainWindow : Window
             }
             catch (Exception fault)
             {
-                faults.Add(fault);
+                recordFault(fault);
             }
         }
     }
@@ -579,8 +586,12 @@ public partial class MainWindow : Window
     /// 2026-11-26: preserve the disconnected fallback under FR-APP-EXCEPTION-002 recover-safe.
     /// 2026-11-28: TR-APP-EXCEPTION-002/isolate-before-resume binds video and the
     /// client before transferring ownership of the published host to the window.
+    /// 2026-12-18: TEST-APP-EXCEPTION-002/recover-eligible observes the handoff and uses
+    /// the same exception reporter as the window that owns recovery.
+    /// TEST-APP-EXCEPTION-002/secondary-failure registers dependencies on that same host.
     /// </summary>
-    private static HostConnection CreateHostClient()
+    private HostConnection CreateHostClient(Action<InProcessGrpcHost>? beforeLocalHostBinding,
+        Action<IServiceCollection>? configureLocalHostServices)
     {
         var endpoint = Environment.GetEnvironmentVariable("VICESHARP_HOST_URI");
         if (Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
@@ -594,13 +605,14 @@ public partial class MainWindow : Window
         {
             return InProcessGrpcHost.StartForDesktopAsync(localHost =>
             {
+                beforeLocalHostBinding?.Invoke(localHost);
                 var video = localHost.VideoFrameSource;
                 return new HostConnection(new GrpcHostProtocolClient(localHost.Endpoint), localHost, video);
-            }, () => rollbackFailed = true).GetAwaiter().GetResult();
+            }, () => rollbackFailed = true, configureServices: configureLocalHostServices).GetAwaiter().GetResult();
         }
         catch (Exception ex) when (!rollbackFailed)
         {
-            return AppExceptionBoundary.Process.Recover("host-session", ex,
+            return _exceptionReporter.Recover("host-session", ex,
                 () => new HostConnection(new DisconnectedHostProtocolClient($"Could not start local emulator host: {ex.Message}"), null),
                 static connection => connection.Client is DisconnectedHostProtocolClient);
         }

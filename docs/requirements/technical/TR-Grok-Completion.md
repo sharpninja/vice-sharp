@@ -98,7 +98,7 @@ Audio comparisons require identical sample counts and complete PCM sequences; tr
 
 ### Description
 
-Use published SharpNinja Avalonia RemoteControl Protocol 0.7.4 matching the embedded Server 0.7.4, its generated gRPC client and the existing Grpc.Net.Client dependency.
+Use the published SharpNinja Avalonia RemoteControl Client 0.8.1 with its generated gRPC client and Protocol 0.8.1, matching the embedded Server 0.8.1 and the existing Grpc.Net.Client dependency.
 Own and dispose the channel; propagate bearer metadata and cancellation with bounded calls.
 Add CLI and test projects to ViceSharp.slnx and the exhaustive CompletionTest manifest.
 Calculate effective visibility through ancestors and validate malformed references/cycles rather than assuming a matching node is actionable.
@@ -106,7 +106,7 @@ Validate frame data before writing PNG output and retain machine-readable respon
 
 ### Acceptance Criteria
 
-- **ac-01**: Use published SharpNinja Avalonia RemoteControl Protocol 0.7.4 matching the embedded Server 0.7.4, its generated gRPC client and the existing Grpc.Net.Client dependency.
+- **ac-01**: Use the published SharpNinja Avalonia RemoteControl Client 0.8.1 with its generated gRPC client and Protocol 0.8.1, matching the embedded Server 0.8.1 and the existing Grpc.Net.Client dependency.
 - **ac-02**: Own and dispose the channel; propagate bearer metadata and cancellation with bounded calls.
 - **ac-03**: Add CLI and test projects to ViceSharp.slnx and the exhaustive CompletionTest manifest.
 - **ac-04**: Calculate effective visibility through ancestors and validate malformed references/cycles rather than assuming a matching node is actionable.
@@ -120,7 +120,7 @@ Validate frame data before writing PNG output and retain machine-readable respon
 
 ---
 
-## TR-REMOTECTRL-SERVER-001: Embeddable RemoteControl 0.7.4 integration
+## TR-REMOTECTRL-SERVER-001: Embeddable RemoteControl 0.8.1 integration
 
 **ID:** TR-REMOTECTRL-SERVER-001
 **Priority:** medium
@@ -128,13 +128,13 @@ Validate frame data before writing PNG output and retain machine-readable respon
 
 ### Description
 
-Reference SharpNinja.Avalonia.RemoteControl.Server 0.7.4, with the CLI using matching published Protocol 0.7.4; restore/build is reproducible without sibling source paths through the supported package feeds.
+Reference SharpNinja.Avalonia.RemoteControl.Server 0.8.1 and use the matching published Client and Protocol 0.8.1 in the CLI. Restore and build reproducibly from the supported package feeds without sibling source paths.
 Use AddAvaloniaRemoteControl plus a DI IRemoteControlRootProvider for the live desktop MainWindow, and bind the host lifecycle to the classic-desktop lifetime.
 Preserve loopback/bearer/default-disabled behavior, deny-by-default action/frame gates and compatible central Avalonia/Grpc dependency constraints.
 
 ### Acceptance Criteria
 
-- **ac-01**: Reference SharpNinja.Avalonia.RemoteControl.Server 0.7.4, with the CLI using matching published Protocol 0.7.4; restore/build is reproducible without sibling source paths through the supported package feeds.
+- **ac-01**: Reference SharpNinja.Avalonia.RemoteControl.Server 0.8.1 and use the matching published Client and Protocol 0.8.1 in the CLI. Restore and build reproducibly from the supported package feeds without sibling source paths.
 - **ac-02**: Use AddAvaloniaRemoteControl plus a DI IRemoteControlRootProvider for the live desktop MainWindow, and bind the host lifecycle to the classic-desktop lifetime.
 - **ac-03**: Preserve loopback/bearer/default-disabled behavior, deny-by-default action/frame gates and compatible central Avalonia/Grpc dependency constraints.
 

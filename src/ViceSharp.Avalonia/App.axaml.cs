@@ -7,6 +7,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using ViceSharp.Abstractions;
+using ViceSharp.Avalonia.Host;
 #if REMOTECONTROL
 using System.Net;
 using Avalonia.Controls.Primitives;
@@ -23,6 +24,7 @@ public partial class App : Application
 {
     private readonly Func<Window> _createMainWindow;
     private readonly AppExceptionBoundary _exceptionReporter;
+    private bool _returnsDesktopShutdownStatus;
 
     /// <summary>Starts the regular ViceSharp desktop shell.</summary>
     public App() : this(static () => new MainWindow())
@@ -34,6 +36,25 @@ public partial class App : Application
     {
         _createMainWindow = createMainWindow;
         _exceptionReporter = exceptionReporter ?? AppExceptionBoundary.Process;
+    }
+
+    /// <summary>2026-12-18: preserves the original desktop close fault for TR-APP-EXCEPTION-002/terminal-on-unknown-or-failure.</summary>
+    internal Exception? DesktopShutdownFault { get; private set; }
+
+    /// <summary>Registers the entry point that returns the desktop failure status to the process.</summary>
+    internal void EnableManagedDesktopShutdownStatus() => _returnsDesktopShutdownStatus = true;
+
+    /// <summary>
+    /// 2026-12-18: FR-APP-EXCEPTION-001/terminal-disposition hands a reported close fault to the desktop lifetime.
+    /// Allow the native close callback to return so Windows can finish closing the window.
+    /// </summary>
+    internal bool TryRecordDesktopShutdownFault(Exception fault)
+    {
+        if (!_returnsDesktopShutdownStatus || ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime)
+            return false;
+
+        DesktopShutdownFault ??= fault;
+        return true;
     }
 
 #if REMOTECONTROL
@@ -86,66 +107,62 @@ public partial class App : Application
     /// secondary-failure. Preserve the timeout and report later cleanup faults off the exit path.
     /// </summary>
     internal static void FinishShutdown(AppExceptionBoundary reporter, Func<Task> cleanup, TimeSpan budget) =>
-        FinishShutdown(reporter, async () =>
-        {
-            await cleanup().ConfigureAwait(false);
-            return Array.Empty<Exception>();
-        }, budget);
+        FinishShutdown(reporter, _ => cleanup(), budget);
 
     /// <summary>
     /// 2026-11-28: TR-APP-EXCEPTION-002/secondary-faults preserves the first
     /// original fault and reports each subsequent cleanup failure in order.
     /// </summary>
     internal static void FinishShutdown(AppExceptionBoundary reporter,
-        Func<Task<IReadOnlyList<Exception>>> cleanup, TimeSpan budget, bool rollingBackStartup = false)
+        Func<Task<IReadOnlyList<Exception>>> cleanup, TimeSpan budget) =>
+        FinishShutdown(reporter, async recordFault =>
+        {
+            foreach (var fault in await cleanup().ConfigureAwait(false))
+                recordFault(fault);
+        }, budget);
+
+    /// <summary>Finishes shutdown within its budget and reports faults already observed by individual stages.</summary>
+    /// <remarks>2026-12-19: TR-APP-EXCEPTION-002/secondary-faults and FR-APP-EXCEPTION-003/log-before-exit.
+    /// Keep the first observed fault as the terminal cause even when a later stage misses the deadline.
+    /// 2026-12-22: Forward faults caught after the deadline even if finalization stays pending.</remarks>
+    internal static void FinishShutdown(AppExceptionBoundary reporter,
+        Func<Action<Exception>, Task> cleanup, TimeSpan budget, bool rollingBackStartup = false)
     {
         var boundary = rollingBackStartup ? "desktop-entry" : "desktop-shutdown";
-        var secondaryDisposition = rollingBackStartup ? "rollback-failed" : "cleanup-failed";
-        var finalization = Task.Run(cleanup);
-        IReadOnlyList<Exception> faults = [];
+        var faults = new CleanupFaultBuffer(fault => reporter.ReportSecondary(boundary, "late-cleanup-failed", fault));
+        var finalization = Task.Run(() => faults.RunAsync(cleanup));
+        var finished = Task.WhenAny(finalization, Task.Delay(budget)).GetAwaiter().GetResult() == finalization;
+        var observed = faults.Snapshot();
         try
         {
-            if (rollingBackStartup)
-                Finish();
-            else
-                reporter.Run("desktop-shutdown", Finish);
-        }
-        catch (Exception fault) when (rollingBackStartup)
-        {
-            reporter.ReportSecondary("desktop-entry", "rollback-failed", fault);
+            if (!rollingBackStartup && observed.Length > 0)
+                reporter.Run(boundary, () => System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(observed[0]));
         }
         finally
         {
-            foreach (var fault in faults.Skip(rollingBackStartup ? 0 : 1))
-                reporter.ReportSecondary(boundary, secondaryDisposition, fault);
-        }
+            foreach (var fault in observed.Skip(rollingBackStartup ? 0 : 1))
+                reporter.ReportSecondary(boundary, rollingBackStartup ? "rollback-failed" : "cleanup-failed", fault);
 
-        void Finish()
-        {
-            if (Task.WhenAny(finalization, Task.Delay(budget)).GetAwaiter().GetResult() == finalization)
+            if (!finished)
             {
-                faults = finalization.GetAwaiter().GetResult();
-                if (!rollingBackStartup && faults.Count > 0)
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(faults[0]);
-                return;
+                ReportShutdownDeadline(reporter, boundary, rollingBackStartup, observed.Length > 0);
+                faults.ForwardLateFaults(observed.Length);
             }
-
-            if (rollingBackStartup)
-                reporter.ReportSecondary("desktop-entry", "rollback-timeout", new TimeoutException("Desktop startup rollback exceeded its exit budget."));
-            else
-                reporter.ReportStopped("desktop-shutdown", new TimeoutException("Desktop cleanup exceeded its exit budget."));
-
-            // Work that misses its budget can still fail while managed execution remains available.
-            _ = finalization.ContinueWith(task =>
-            {
-                var lateFaults = task.IsCompletedSuccessfully ? task.Result : task.Exception?.InnerExceptions;
-                if (lateFaults is not null)
-                {
-                    foreach (var fault in lateFaults)
-                        reporter.ReportSecondary(boundary, "late-cleanup-failed", fault);
-                }
-            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         }
+    }
+
+    /// <summary>Reports the deadline separately from faults already observed at shutdown.</summary>
+    /// <remarks>2026-12-22: TR-APP-EXCEPTION-002/secondary-faults records the deadline before forwarding late faults.</remarks>
+    private static void ReportShutdownDeadline(AppExceptionBoundary reporter, string boundary, bool rollingBackStartup,
+        bool observedFault)
+    {
+        var timeout = new TimeoutException(rollingBackStartup
+            ? "Desktop startup rollback exceeded its exit budget."
+            : "Desktop cleanup exceeded its exit budget.");
+        if (rollingBackStartup || observedFault)
+            reporter.ReportSecondary(boundary, rollingBackStartup ? "rollback-timeout" : "cleanup-timeout", timeout);
+        else
+            reporter.ReportStopped(boundary, timeout);
     }
 
 #if REMOTECONTROL

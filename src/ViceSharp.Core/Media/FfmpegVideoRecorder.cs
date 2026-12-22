@@ -183,9 +183,10 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
     /// Starts the recorder before the host registers its capture owner.
     /// 2026-12-18: TR-APP-EXCEPTION-002/secondary-faults retains the startup fault
     /// while independently releasing each partially acquired resource.
+    /// TEST-APP-EXCEPTION-002/secondary-failure can observe the acquired encoder immediately before ownership transfer.
     /// </summary>
     internal void StartForRegistration(Func<TcpListener, CancellationToken, Task<TcpClient>>? acceptAudio = null,
-        AppExceptionBoundary? reporter = null)
+        AppExceptionBoundary? reporter = null, Action<Process>? beforePublish = null)
     {
         reporter ??= AppExceptionBoundary.Process;
         ClaimStart();
@@ -230,6 +231,7 @@ public sealed class FfmpegVideoRecorder : IVideoCaptureSink, IAudioRecorder
                     : acceptAudio(audioListener, audioAcceptOwner.Token);
             }
 
+            beforePublish?.Invoke(ffmpeg);
             PublishStartResources(videoListener, audioListener, ffmpeg, videoClient, videoStream, audioAccept, audioAcceptOwner);
         }
         catch

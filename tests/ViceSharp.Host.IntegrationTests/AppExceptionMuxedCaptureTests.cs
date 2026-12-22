@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using ViceSharp.Abstractions;
@@ -17,9 +18,9 @@ namespace ViceSharp.Host.IntegrationTests;
 [Trait("Capability", "Ffmpeg")]
 public sealed class AppExceptionMuxedCaptureTests
 {
-    /// <summary>TEST-APP-EXCEPTION-002/secondary-failure verifies native startup rollback after competing faults.</summary>
+    /// <summary>2026-12-18: TEST-APP-EXCEPTION-002/secondary-failure verifies native encoder exit and release of a late accepted client.</summary>
     [Fact]
-    public void Video_start_rollback_preserves_original_and_closes_listener_after_cancel_callback_throws()
+    public void Video_start_rollback_releases_encoder_listener_and_late_audio_client()
     {
         var ffmpeg = FfmpegLocator.Locate();
         if (ffmpeg is null)
@@ -36,19 +37,69 @@ public sealed class AppExceptionMuxedCaptureTests
         var logger = new RecordingLogger();
         var reporter = new AppExceptionBoundary(logger);
         SafeSocketHandle? listenerHandle = null;
-        var escaped = Assert.Throws<IOException>(() => recorder.StartForRegistration((listener, token) =>
+        var accept = new TaskCompletionSource<TcpClient>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var audioPeer = new TcpClient();
+        TcpClient? accepted = null;
+        Process? encoder = null;
+        var encoderWasRunning = false;
+        try
         {
-            listenerHandle = listener.Server.SafeHandle;
-            token.Register(() => throw secondary);
-            throw primary;
-        }, reporter));
+            var escaped = Assert.Throws<IOException>(() => recorder.StartForRegistration((listener, token) =>
+            {
+                listenerHandle = listener.Server.SafeHandle;
+                accepted = AcceptFixtureAudioPeer(listener, audioPeer);
+                token.Register(() => throw secondary);
+                return accept.Task;
+            }, reporter, beforePublish: process =>
+            {
+                encoder = Process.GetProcessById(process.Id);
+                encoderWasRunning = !encoder.HasExited;
+                throw primary;
+            }));
 
-        Assert.Same(primary, escaped);
-        Assert.True(listenerHandle is { IsClosed: true });
-        AssertLog(Assert.Single(logger.Calls), 102, Microsoft.Extensions.Logging.LogLevel.Error,
-            secondary, "rollback-failed", "capture-video-start");
-        if (File.Exists(target))
-            File.Delete(target);
+            var pending = !accept.Task.IsCompleted;
+            var lateClient = Assert.IsType<TcpClient>(accepted);
+            var lateClientHandle = lateClient.Client.SafeHandle;
+            accept.SetResult(lateClient);
+            var lateClientClosed = SpinWait.SpinUntil(() => lateClientHandle.IsClosed, TimeSpan.FromSeconds(5));
+            var observation = new VideoStartupRollbackObservation(escaped, encoderWasRunning,
+                encoder is { HasExited: true }, listenerHandle is { IsClosed: true }, pending, lateClientClosed);
+            AssertVideoStartupRollback(observation, primary, secondary, logger.Calls);
+        }
+        finally
+        {
+            accept.TrySetCanceled(TestContext.Current.CancellationToken);
+            accepted?.Dispose();
+            DisposeFixtureEncoder(encoder);
+            if (File.Exists(target))
+                File.Delete(target);
+        }
+    }
+
+    /// <summary>2026-12-18: identifies the accepted native socket independently for TEST-APP-EXCEPTION-002/secondary-failure.</summary>
+    private static TcpClient AcceptFixtureAudioPeer(TcpListener listener, TcpClient peer)
+    {
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        peer.ConnectAsync(endpoint.Address, endpoint.Port, deadline.Token).AsTask().GetAwaiter().GetResult();
+        var accepted = listener.AcceptTcpClientAsync(deadline.Token).AsTask().GetAwaiter().GetResult();
+        // FFmpeg can connect first. Either peer produces a real connection on this listener.
+        if (Equals(endpoint, accepted.Client.LocalEndPoint))
+            return accepted;
+        accepted.Dispose();
+        throw new InvalidOperationException("The accepted audio socket belongs to another listener.");
+    }
+
+    /// <summary>Releases the fixture's process handle and protects against an orphan on test failure.</summary>
+    private static void DisposeFixtureEncoder(Process? process)
+    {
+        if (process is { HasExited: false })
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(5000);
+        }
+        process?.Dispose();
     }
 
     /// <summary>
@@ -210,12 +261,7 @@ public sealed class AppExceptionMuxedCaptureTests
         {
             _cancellationRegistration.Dispose();
             _listener?.Stop();
-            if (_process is { HasExited: false })
-            {
-                _process.Kill(entireProcessTree: true);
-                _process.WaitForExit(5000);
-            }
-            _process?.Dispose();
+            DisposeFixtureEncoder(_process);
             if (File.Exists(target))
                 File.Delete(target);
         }
