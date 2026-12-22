@@ -43,7 +43,7 @@
     <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.0.5" />
   </ItemGroup>
   <ItemGroup Label="Serialization">
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" Version="18.1.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.4" />
   </ItemGroup>
@@ -58,7 +58,8 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.9" />
   </ItemGroup>
   <ItemGroup Label="UI - Remote Control (debug-only Avalonia visual-tree inspection over gRPC)">
-    <PackageVersion Include="SharpNinja.Avalonia.RemoteControl.Server" Version="0.7.4" />
+    <PackageVersion Include="SharpNinja.Avalonia.RemoteControl.Client" Version="0.8.1" />
+    <PackageVersion Include="SharpNinja.Avalonia.RemoteControl.Server" Version="0.8.1" />
     <PackageVersion Include="System.CommandLine" Version="2.0.11" />
   </ItemGroup>
   <ItemGroup Label="RomM library integration (PLAN-ROMM-001; consumed from nuget.org)">

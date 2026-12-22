@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -11,6 +13,7 @@ using ViceSharp.Abstractions;
 using ViceSharp.Avalonia;
 using ViceSharp.Avalonia.Host;
 using ViceSharp.Avalonia.Persistence;
+using ViceSharp.Avalonia.ViewModels;
 
 namespace ViceSharp.AppException.Probe;
 
@@ -27,6 +30,7 @@ internal static partial class Program
     private const string NoStderrMarker = "vicesharp-test-no-stderr";
 
     /// <summary>Runs the selected notification path after two observer-install requests.</summary>
+    /// <remarks>2026-12-19: routes TEST-APP-EXCEPTION-002/secondary-failure to the native shutdown probe.</remarks>
     [STAThread]
     private static async Task<int> Main(string[] args)
     {
@@ -51,8 +55,16 @@ internal static partial class Program
             return RunNativeDesktop(scratch);
         if (args is ["native-desktop-startup-rollback", var rollbackScratch])
             return RunNativeDesktopStartupRollback(rollbackScratch);
-        if (args is ["desktop-host-config-root", var configScratch])
-            return await RunDesktopHostConfigRootAsync(configScratch).ConfigureAwait(false);
+        if (args is ["native-desktop-fallback", var fallbackScratch])
+            return RunNativeDesktopFallback(fallbackScratch);
+        if (args is ["native-desktop-fallback-rejected", var rejectionScratch])
+            return RunNativeDesktopFallback(rejectionScratch, failPublicationCleanup: true);
+        if (args is ["native-desktop-nested-shutdown" or "native-desktop-shutdown-deadline", var shutdownScratch])
+            return DesktopShutdownProbe.Run(shutdownScratch, holdDisposal: args[0] is "native-desktop-shutdown-deadline");
+        if (args is ["desktop-host-config-root" or "native-host-prepublication-rollback", var configScratch])
+            return await (args[0] is "desktop-host-config-root"
+                ? RunDesktopHostConfigRootAsync(configScratch)
+                : DesktopShutdownProbe.RunPrepublicationRollbackAsync(configScratch)).ConfigureAwait(false);
         if (args is ["native-helper-close"])
             return RunNativeHelperClose();
 
@@ -409,20 +421,115 @@ internal static partial class Program
             Console.WriteLine($"handoff-rollback {File.Exists(publication)} {IsListening(endpoint)}");
             return 17;
         }
+    }
 
-        static bool IsListening(Uri endpoint)
+    /// <summary>2026-12-18: TEST-APP-EXCEPTION-002/recover-eligible observes real window recovery after binding failure.</summary>
+    private static int RunNativeDesktopFallback(string scratch, bool failPublicationCleanup = false)
+    {
+        Environment.SetEnvironmentVariable("VICESHARP_DESKTOP_STATE_DIR", scratch);
+        Environment.SetEnvironmentVariable("VICESHARP_HOST_URI", null);
+        Environment.SetEnvironmentVariable("VICESHARP_ARCHITECTURE", "vic20");
+        var publication = DebugAttachFilePublisher.DefaultPath;
+        var original = new IOException("vicesharp-test-window-binding-fault");
+        Uri? endpoint = null;
+        var reports = new ConcurrentQueue<bool>();
+        var reporter = new AppExceptionBoundary(new RecoveryProbeLogger(reports.Enqueue, original));
+
+        var application = AppBuilder.Configure(() => new App(() =>
         {
-            using var client = new TcpClient();
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            try
+            var window = new MainWindow(new SessionPersistence(scratch), hostClient: null, exceptionReporter: reporter,
+                beforeLocalHostBinding: host =>
+                {
+                    endpoint = host.Endpoint;
+                    Console.WriteLine($"desktop-fallback published {File.Exists(publication)} {IsListening(endpoint)}");
+                    if (failPublicationCleanup)
+                        InvalidatePublicationLock(host);
+                    throw original;
+                });
+            window.Opened += (_, _) => ObserveFallbackAtOpen(window, reports.ToArray(), publication, endpoint!, original);
+            window.Closed += (_, _) =>
             {
-                client.ConnectAsync(endpoint.Host, endpoint.Port, deadline.Token).AsTask().GetAwaiter().GetResult();
-                return true;
-            }
-            catch (SocketException fault) when (fault.SocketErrorCode == SocketError.ConnectionRefused)
+                if (reports.Count != 1)
+                    Console.WriteLine($"desktop-fallback report-count {reports.Count}");
+                Console.WriteLine("desktop-fallback closed");
+            };
+            return window;
+        }, reporter));
+        if (OperatingSystem.IsWindows())
+        {
+            application.With(new Win32PlatformOptions
             {
-                return false;
-            }
+                RenderingMode = [Win32RenderingMode.Software],
+                CompositionMode = [Win32CompositionMode.RedirectionSurface],
+            });
+        }
+
+        try
+        {
+            return AppExceptionBoundary.Process.Run("desktop-entry",
+                () => application.UsePlatformDetect().WithInterFont().LogToTrace().StartWithClassicDesktopLifetime([]));
+        }
+        catch (IOException caught) when (failPublicationCleanup && endpoint is not null)
+        {
+            Console.WriteLine($"desktop-fallback rejected {ReferenceEquals(original, caught)} {File.Exists(publication)} {IsListening(endpoint)}");
+            return 17;
+        }
+    }
+
+    /// <summary>2026-12-18: verifies TEST-APP-EXCEPTION-002/fault-isolation at first open, outside the bounded logger callback.</summary>
+    private static void ObserveFallbackAtOpen(MainWindow window, bool[] reportsAtOpen, string publication,
+        Uri endpoint, Exception original)
+    {
+        var stillPublished = File.Exists(publication);
+        var stillListening = IsListening(endpoint);
+        foreach (var same in reportsAtOpen)
+            Console.WriteLine($"desktop-fallback recovered {same} {stillPublished} {stillListening}");
+        var expected = $"Could not start local emulator host: {original.Message}";
+        var reason = ((AttachPanelViewModel)window.DataContext!).StatusText;
+        Console.WriteLine($"desktop-fallback opened {string.Equals(expected, reason, StringComparison.Ordinal)}");
+        Dispatcher.UIThread.Post(window.Close);
+    }
+
+    /// <summary>2026-12-18: forces TEST-APP-EXCEPTION-002/secondary-failure at the acquired publication's disposal step.</summary>
+    internal static void InvalidatePublicationLock(InProcessGrpcHost host)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var publisher = typeof(InProcessGrpcHost).GetField("_debugAttachFilePublisher", fields)!.GetValue(host);
+        var publicationLock = (SemaphoreSlim)typeof(DebugAttachFilePublisher).GetField("_writeLock", fields)!.GetValue(publisher)!;
+        publicationLock.Dispose();
+    }
+
+    /// <summary>2026-12-18: TEST-APP-EXCEPTION-002/fault-isolation independently probes the actual listener.</summary>
+    internal static bool IsListening(Uri endpoint)
+    {
+        using var client = new TcpClient();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        try
+        {
+            client.ConnectAsync(endpoint.Host, endpoint.Port, deadline.Token).AsTask().GetAwaiter().GetResult();
+            return true;
+        }
+        catch (SocketException fault) when (fault.SocketErrorCode == SocketError.ConnectionRefused)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>2026-12-18: captures real recovery disposition and exception identity for TEST-APP-EXCEPTION-002/recover-eligible.</summary>
+    private sealed class RecoveryProbeLogger(Action<bool> recovery, Exception original) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Error;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error && eventId.Id == 101 &&
+                state is IReadOnlyList<KeyValuePair<string, object?>> fields &&
+                fields.Any(static field => field.Key is "Boundary" && field.Value is "host-session") &&
+                fields.Any(static field => field.Key is "Disposition" && field.Value is "recovered"))
+                recovery(ReferenceEquals(original, exception));
         }
     }
 
