@@ -74,6 +74,7 @@ public sealed partial class SystemCoordinator
         var clocks = systems.Select(system => RequireSystemClock(system).CaptureClockRollback()).ToArray();
         var schedules = systems.Select(ReadPeripheralClock).ToArray();
         long hostCycles = _hostCycles;
+        var pendingDriveReset = _pendingDriveHostPowerCycle;
         return () =>
         {
             if (!_systems.SequenceEqual(systems, ReferenceEqualityComparer.Instance))
@@ -82,6 +83,7 @@ public sealed partial class SystemCoordinator
                 restore();
             RestorePeripheralSchedules(schedules);
             _hostCycles = hostCycles;
+            _pendingDriveHostPowerCycle = pendingDriveReset;
         };
     }
 
@@ -89,14 +91,15 @@ public sealed partial class SystemCoordinator
     /// Captures all coordinated clock schedules and their ordered topology.
     /// Callers must exclude stepping. Peripheral device and bus state are not
     /// part of this clock-only snapshot. FR-SNP-001/002, TR-STATE-001, TEST-SNP-001.
+    /// 2026-12-19, ac-jam-host-action. Version three retains a deferred host reset from a drive JAM.
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-clock-schedule. Add version 2 for imported drive schedules.
     /// </summary>
     public byte[] CaptureClockSnapshot()
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        bool hasSchedules = _restoredClocks.Count != 0;
-        writer.Write((byte)(hasSchedules ? 2 : 1));
+        bool hasSchedules = _restoredClocks.Count != 0 || _pendingDriveHostPowerCycle.HasValue;
+        writer.Write((byte)(_pendingDriveHostPowerCycle.HasValue ? 3 : hasSchedules ? 2 : 1));
         writer.Write(_hostCycles);
         writer.Write(_systems.Count);
         foreach (var machine in _systems)
@@ -121,6 +124,8 @@ public sealed partial class SystemCoordinator
                 writer.Write(schedule.Scale);
             }
         }
+        if (_pendingDriveHostPowerCycle is { } powerCycle)
+            writer.Write((byte)(powerCycle ? 2 : 1));
         return stream.ToArray();
     }
 
@@ -138,6 +143,7 @@ public sealed partial class SystemCoordinator
             RequireSystemClock(_systems[i]).RestoreSnapshot(state.Clocks[i]);
         RestorePeripheralSchedules(state.Schedules);
         _hostCycles = state.HostCycles;
+        _pendingDriveHostPowerCycle = state.PendingDriveHostPowerCycle;
     }
 
     /// <summary>Checks all legacy cycle projections without mutation, including signed-range overflow.</summary>
@@ -156,6 +162,7 @@ public sealed partial class SystemCoordinator
             RequireSystemClock(_systems[i]).RestoreLegacyPosition(cycles[i]);
         _restoredClocks.Clear();
         _hostCycles = hostCycle;
+        _pendingDriveHostPowerCycle = null;
     }
 
     private long[] GetLegacyPositions(long hostCycle)
@@ -189,7 +196,7 @@ public sealed partial class SystemCoordinator
             using var stream = new MemoryStream(payload.ToArray(), writable: false);
             using var reader = new BinaryReader(stream);
             byte version = reader.ReadByte();
-            if (version is not (1 or 2))
+            if (version is not (1 or 2 or 3))
                 throw new ArgumentException("Unsupported coordinated clock snapshot version.", nameof(payload));
             var hostCycles = reader.ReadInt64();
             if (hostCycles < 0 || reader.ReadInt32() != _systems.Count || _systems.Count == 0)
@@ -212,9 +219,15 @@ public sealed partial class SystemCoordinator
                 if (i == 0) hostClockCycle = cycle;
             }
             var schedules = ReadPeripheralSchedules(reader, version, hostClockCycle, nameof(payload));
+            bool? pendingDriveHostPowerCycle = version == 3 ? reader.ReadByte() switch
+            {
+                1 => false,
+                2 => true,
+                _ => throw new ArgumentException("Invalid pending drive JAM reset action.", nameof(payload))
+            } : null;
             if (stream.Position != stream.Length)
                 throw new ArgumentException("Coordinated clock snapshot has trailing bytes.", nameof(payload));
-            return new(hostCycles, hostClockCycle, clocks, schedules);
+            return new(hostCycles, hostClockCycle, clocks, schedules, pendingDriveHostPowerCycle);
         }
         catch (Exception ex) when (ex is IOException or FormatException)
         {
@@ -230,7 +243,7 @@ public sealed partial class SystemCoordinator
         long hostClockCycle, string payloadParameter)
     {
         var schedules = new RestoredPeripheralClock?[_systems.Count];
-        if (version != 2)
+        if (version == 1)
             return schedules;
 
         for (int i = 0; i < schedules.Length; i++)
@@ -252,13 +265,14 @@ public sealed partial class SystemCoordinator
     private static SystemClock RequireSystemClock(IMachine machine) => machine.Clock as SystemClock
         ?? throw new ArgumentException("Coordinated snapshots require SystemClock on every system.", paramName: null);
 
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. The optional mode changes continuation behavior for the same ROM.</summary>
     private static string SystemIdentity(IMachine machine) => machine.Architecture switch
     {
-        IDriveArchitectureDescriptor drive => $"{drive.MachineName}|drive:{drive.DeviceNumber}|rom:{drive.DosRomName}",
+        IDriveArchitectureDescriptor drive => $"{drive.MachineName}|drive:{drive.DeviceNumber}|rom:{drive.DosRomName}{(drive.TrapIdle ? "|trap-idle" : "")}",
         IProfiledArchitectureDescriptor profiled => $"{profiled.MachineName}|profile:{profiled.MachineProfile.Id}",
         var architecture => architecture.MachineName
     };
 
     private sealed record CoordinatorClockState(long HostCycles, long HostClockCycle, byte[][] Clocks,
-        RestoredPeripheralClock?[] Schedules);
+        RestoredPeripheralClock?[] Schedules, bool? PendingDriveHostPowerCycle);
 }

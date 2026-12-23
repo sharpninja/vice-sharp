@@ -112,11 +112,13 @@ public sealed class Vic20ExpansionCartTests
         port.Eject();
         Assert.Equal(Vic20ExpansionCartKind.None, port.AttachedKind);
     }
+    /// <summary>2026-12-22, FR-VIC20-005 and TR-SYSTEM-CORE-001/ac-vic20-startup-reset-order. Issue flash commands after the stock cartridge reset and observe the full erase clock.</summary>
     [Fact]
     public void ExpansionCartPort_Fe3EraseAdvancesWithMachineClock()
     {
         var machine = MachineTestFactory.CreateVic20Machine(
             new Architectures.Vic20.Vic20Descriptor("vic20"));
+        MachineTestFactory.CompleteVic20Startup(machine);
         var port = machine.Devices.GetAll<IVic20ExpansionCartPort>().Single();
         var flash = new byte[FinalExpansion3Cartridge.FlashSize];
         Array.Fill(flash, (byte)0x11);

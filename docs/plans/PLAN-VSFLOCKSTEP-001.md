@@ -1745,7 +1745,9 @@ open with the BEQ opcode at `$FDBA`, its operand at `$FDBB` and the
 taken-branch dummy read at `$FDBC`. Raw traces and their hashes are
 recorded in `xvic-ready-pal-observer-r1.receipt.json` and
 `xvic-ready-ntsc-observer-r1.receipt.json` in the Phase E evidence.
-The managed 100,000-cycle comparison remains open.
+The Linux native gate compares 100,000 restored cycles per model for
+both the published READY snapshots and the combined cartridge, tape,
+and disk checkpoints. The grouped VIC-20 run includes all four windows.
 
 Tests first:
 
@@ -1895,16 +1897,24 @@ records that boundary for PAL and NTSC. Public cases await the batch run.
   The original PAL and NTSC fixtures both have IK_TRAP with no callback
   in the VSF. `ac-vic20-native-maincpu-empty-trap` covers resuming those
   files after the stock empty host-trap dispatch.
-  Live IRQ-to-NMI redirection during the stack sequence remains open.
+  IRQ-to-NMI redirection during stack entry now shares the BRK vector
+  arbitration. A pinned PAL and NTSC paired-timer capture confirms the
+  first vector read selects NMI with two elapsed clocks and IRQ with one.
+  The ordered IRQ stack writes are unchanged. The managed board checks
+  also verify I at vector low and whether the pending edge was consumed.
+  See TR-SYSTEM-CORE-001/ac-vic20-irq-nmi-vector-redirection.
 - **VIC20**. Map physical RAM blocks, banking, optional ROM and cartridge
   state from `vic20/vic20memsnapshot.c` to the existing memory and expansion
   port implementation. The paused xvic export carries the loaded KERNAL,
   BASIC and character ROMs when VIC20ROM is present. The transaction
   installs those images in the live CPU and VIC-I overlays and restores
   the original images on rollback. `TR-LOCKSTEP-VSF-001/ac-vic20-native-board-rom`
-  records the source-derived behavior. Relink r5 exports the loaded ROM
-  arrays and keeps them isolated between native leases. The independently mapped KERNAL
-  fetch view remains open. The public path installs the raw generic ROM
+  records the source-derived behavior. The paused export also retains the
+  translated KERNAL image separately from the saved data ROM. Both packed
+  and scalar fetch use that image, and rollback restores the prior view.
+  The pinned differentiated PAL and NTSC fixture reads $08 and fetches $F7
+  at $FFE0. See TR-LOCKSTEP-VSF-001/ac-vic20-native-kernal-fetch-rom.
+  The public path installs the raw generic ROM
   layouts BLK5, BLK1+BLK2 and BLK1+BLK2+BLK3 through the existing block port,
   with read-only media publication and rollback.
   `ac-vic20-native-standard-cart` covers those layouts. Generic RAM,
@@ -1924,7 +1934,16 @@ records that boundary for PAL and NTSC. Public cases await the batch run.
   effective PA5 on both PRA addresses and DDRA. The stock joystick's
   unshifted bit 5 stays high even when its mapped Fire input is active.
   `FR-VIC20-001/ac-vici-via1-pa5-pen-schedule` covers both standards.
-  Interlaced continuation and other input-device payloads remain open.
+  The restored VIC-I uses the stock NTSC effective field height, including
+  the first rollover after a fresh load, and PAL stays noninterlaced.
+  The public restore retains both padded interlaced banks and the independent
+  raster cursor, serialized selector, and actual write bank. Pinned NTSC
+  writes bank one after serializing selector zero, then switches the write
+  pointer at a later canvas refresh. At the first resumed unblanked line, the
+  unpainted span retains its prior pixels. The native case compares complete
+  bank hashes at clocks 39,000, 56,001 and 70,101 and verifies rollback.
+  See TR-LOCKSTEP-VSF-001/ac-vic20-native-draw-banks and
+  FR-VIC20-001/ac-vici-native-unpainted-raster-span.
 - **VIA1**. Reuse the MOS6522 representation and restore VIA1 timers,
   latches, shift state and IRQ delivery over the VIC-20 board wiring.
   The shared projection now carries active 16-bit Timer 2 through both

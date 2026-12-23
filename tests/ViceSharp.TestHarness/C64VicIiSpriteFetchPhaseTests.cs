@@ -14,10 +14,13 @@ namespace ViceSharp.TestHarness;
 /// <remarks>2026-12-12, FR-SNP-003 ac-01. Analyzer-only maintenance preserves existing assertions, fixtures, case identities, public contracts, culture, captured context and operation order. Existing requirement links are retained; no acceptance claim.</remarks>
 public sealed class C64VicIiSpriteFetchPhaseTests
 {
+    private static readonly byte[] IdleBytes = [0x00, 0x10];
+
     [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     private readonly record struct Observation(long Clock, byte? Phi1, byte Pointer, byte Mc, uint Data);
 
-    private static Observation[] Expected(int sprite)
+    /// <summary>2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram. Pinned viciisc/vicii-fetch.c merges the inactive $3FFF read into the middle lane without advancing the counter.</summary>
+    private static Observation[] Expected(int sprite, byte idleByte)
     {
         // Pinned x64sc observed sprite 0 at source gates 1065/1066/1067.
         // Each following sprite has its own two-slot pair and unique bytes.
@@ -26,7 +29,7 @@ public sealed class C64VicIiSpriteFetchPhaseTests
         var pattern = (uint)(sprite * 0x101010 + 0x010203);
         return
         [
-            new(pointerGate, pointer, pointer, 0, 0xFF00FF),
+            new(pointerGate, pointer, pointer, 0, 0xFF00FF | ((uint)idleByte << 8)),
             new(pointerGate + 1, (byte)(pattern >> 8), pointer, 2, (pattern & 0xFFFF00) | 0xFF),
             new(pointerGate + 2, null, pointer, 3, pattern)
         ];
@@ -38,6 +41,8 @@ public sealed class C64VicIiSpriteFetchPhaseTests
     /// distinguishes the pointer, byte lane and memory counter at its
     /// own gate. Captured rows accept the correct mock and reject early
     /// fetches, wrong bytes and reordered or omitted gates.
+    /// 2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram: discriminate the two
+    /// explicit idle RAM values independently of the active data bytes.
     /// </summary>
     [Theory]
     [InlineData(0, 1065, 0x80, 0x02, 0x0102FFu, 0x010203u)]
@@ -68,6 +73,10 @@ public sealed class C64VicIiSpriteFetchPhaseTests
             [actual[0] with { Phi1 = 0xFF }, actual[1], actual[2]]));
         Assert.ThrowsAny<XunitException>(() => AssertStages(sprite,
             [actual[0], actual[1], actual[2] with { Data = partial }]));
+        Observation[] nonzeroIdle = [actual[0] with { Data = 0xFF10FF }, actual[1], actual[2]];
+        AssertStages(sprite, nonzeroIdle, idleByte: 0x10);
+        Assert.ThrowsAny<XunitException>(() => AssertStages(sprite, actual, idleByte: 0x10));
+        Assert.ThrowsAny<XunitException>(() => AssertStages(sprite, nonzeroIdle));
     }
 
     /// <summary>
@@ -75,17 +84,21 @@ public sealed class C64VicIiSpriteFetchPhaseTests
     /// across the end of a raster line. Acceptance: Each observation of
     /// the actual board matches the native pointer and three data lanes,
     /// with the proper intermediate memory counter on both PAL models.
+    /// 2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram. Supply both idle bytes explicitly.
     /// </summary>
     [Theory]
     [InlineData("c64")]
     [InlineData("c64c")]
     public void Real_board_fetches_data_on_its_native_phase(string model)
     {
-        var (machine, vic) = CreateBoard(model);
-        for (var sprite = 0; sprite < 8; sprite++)
+        foreach (var idleByte in IdleBytes)
         {
-            AdvanceTo(machine, vic, 1065 + sprite * 2);
-            AssertStages(sprite, ReadStages(machine, vic, sprite));
+            var (machine, vic) = CreateBoard(model, idleByte);
+            for (var sprite = 0; sprite < 8; sprite++)
+            {
+                AdvanceTo(machine, vic, 1065 + sprite * 2);
+                AssertStages(sprite, ReadStages(machine, vic, sprite), idleByte);
+            }
         }
     }
 
@@ -93,28 +106,36 @@ public sealed class C64VicIiSpriteFetchPhaseTests
     /// FR-VIC-010 ac-07 and FR-SNP-003 ac-03. Use case: Restore between
     /// the pointer and the first data byte. Acceptance: The restored
     /// execution resumes the same three native stages exactly once.
+    /// 2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram. Restore onto a
+    /// board with the opposite idle byte before checking the retained latch.
     /// </summary>
     [Theory]
     [InlineData("c64")]
     [InlineData("c64c")]
     public void Typed_restore_keeps_the_pending_sprite_fetch(string model)
     {
-        var (source, sourceVic) = CreateBoard(model);
-        AdvanceTo(source, sourceVic, 1065);
-        var store = new RuntimeSnapshotStore();
-        var snapshot = store.Capture(source);
-        var (destination, destinationVic) = CreateBoard(model);
-        store.Restore(destination, snapshot);
-        AssertStages(0, ReadStages(destination, destinationVic, 0));
+        foreach (var idleByte in IdleBytes)
+        {
+            var (source, sourceVic) = CreateBoard(model, idleByte);
+            AdvanceTo(source, sourceVic, 1065);
+            var store = new RuntimeSnapshotStore();
+            var snapshot = store.Capture(source);
+            var (destination, destinationVic) = CreateBoard(model, (byte)(idleByte ^ 0x10));
+            store.Restore(destination, snapshot);
+            AssertStages(0, ReadStages(destination, destinationVic, 0), idleByte);
+        }
     }
 
-    private static void AssertStages(int sprite, Observation[] actual) =>
-        Assert.Equal(Expected(sprite), actual);
+    /// <summary>2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram. Use the same expected latches and counters for mock, live and restored observations.</summary>
+    private static void AssertStages(int sprite, Observation[] actual, byte idleByte = 0) =>
+        Assert.Equal(Expected(sprite, idleByte), actual);
 
-    private static (IMachine Machine, Mos6569 Vic) CreateBoard(string model)
+    /// <summary>2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram. Initialize the idle-read source independently of VICE's warm-up RAM bit flips.</summary>
+    private static (IMachine Machine, Mos6569 Vic) CreateBoard(string model, byte idleByte)
     {
         var machine = MachineTestFactory.CreateC64Machine(model);
         machine.Clock.Unregister(Assert.IsAssignableFrom<IClockedDevice>(machine.Devices.GetByRole(DeviceRole.Cpu)));
+        machine.Bus.Write(0x3FFF, idleByte);
         var vic = Assert.IsAssignableFrom<Mos6569>(machine.Devices.GetByRole(DeviceRole.VideoChip));
         for (var sprite = 0; sprite < 8; sprite++)
         {

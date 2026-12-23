@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 
 namespace ViceSharp.Core.Vic20;
@@ -14,6 +15,9 @@ public sealed class Vic20SystemRam : IMemory
 {
     private readonly byte[] _memory = new byte[65536];
     private Vic20RamBlocks _ramBlocks;
+    private ViceStartupRandom? _startupRandom;
+    private ulong _startupSeed;
+    private long _lastPowerUpClock;
 
     public Vic20SystemRam(Vic20ExpansionKind expansion = Vic20ExpansionKind.Unexpanded)
         : this(Vic20MemoryLayout.ToBlocks(expansion))
@@ -66,6 +70,52 @@ public sealed class Vic20SystemRam : IMemory
         // VICE vic20 factory: start_value=255, value_invert=1 => FF,00,FF,00,...
         for (var i = 0; i < _memory.Length; i++)
             _memory[i] = (byte)((i & 1) == 0 ? 0xFF : 0x00);
+    }
+
+    /// <summary>2026-12-19, ac-vic20-seeded-power-up-ram. Capture the PCG context beside the physical RAM image.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct PowerState(ulong Seed, ulong State, long LastPowerClock);
+
+    /// <summary>2026-12-19, ac-vic20-seeded-power-up-ram. Set up this machine's independent VICE stream.</summary>
+    internal void ConnectStartupRandom(ulong seed)
+    {
+        _startupSeed = seed;
+        _startupRandom = new ViceStartupRandom(seed);
+        _lastPowerUpClock = 0;
+    }
+
+    /// <summary>2026-12-19, ac-vic20-seeded-power-up-ram. Capture the exact continuation if connected to a board.</summary>
+    internal PowerState? CapturePowerState() => _startupRandom is { } random
+        ? new(_startupSeed, random.State, _lastPowerUpClock) : null;
+
+    /// <summary>2026-12-19, ac-vic20-seeded-power-up-ram. Restore the saved continuation without another draw.</summary>
+    internal void RestorePowerState(PowerState state)
+    {
+        var random = _startupRandom ?? throw new InvalidOperationException("VIC-20 power replay requires a seeded board.");
+        _startupSeed = state.Seed;
+        _lastPowerUpClock = state.LastPowerClock;
+        random.State = state.State;
+    }
+
+    /// <summary>
+    /// 2026-12-19, TR-DET-001 ac-vic20-seeded-power-up-ram.
+    /// Use the pinned xvic fill order and same-clock guard. A disabled VFLI
+    /// expansion still consumes the draws made by mem_powerup.
+    /// </summary>
+    internal bool PowerUp(long sourceClock)
+    {
+        if (_lastPowerUpClock == sourceClock)
+            return false;
+
+        var random = _startupRandom ?? throw new InvalidOperationException("VIC-20 power-up requires a seeded board.");
+        var lower = _memory.AsSpan(0, 0x8000);
+        for (var address = 0; address < lower.Length; address++)
+            lower[address] = (byte)((address & 1) == 0 ? 0xFF : 0x00);
+        random.ApplyRamBitFlips(lower);
+        random.DiscardRamFill(0x4000);
+        _memory.AsSpan(0x8000).Clear();
+        _lastPowerUpClock = sourceClock;
+        return true;
     }
 
     /// <summary>Force a store regardless of expansion (ROM load / factory only).</summary>

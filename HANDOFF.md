@@ -1,5 +1,19 @@
 # ViceSharp handoff
 
+## 2026-12-22 Phase F acceptance
+
+The public VIC-20 native restore path is accepted for the supported snapshot
+configurations. PAL and NTSC each matched pinned xvic for 100,000 cycles
+after READY restore and after a combined cartridge, tape, and drive restore.
+The final Linux gates passed 114,626 ordinary tests and 345 cumulative
+compatibility cases with zero failures or skips.
+
+Independent Grok review returned AGREE at 99% accuracy and 99% completeness,
+with 34 PASS, 0 FAIL, and 0 UNKNOWN. QBrain reviewer turn 143225 contains the
+full verdict. PLAN-VSFLOCKSTEP-001 task 5 and 19 scoped acceptance criteria
+were verified after update. The next native snapshot task is managed-to-VICE
+state transfer for native VSF capture.
+
 ## 2026-12-16 Phase E acceptance
 
 Phase E is accepted at `337c3a1a9f75984ed7317e66497267b56cc21b42`.
@@ -19,7 +33,7 @@ The post-acceptance DRY audit covers chip execution, snapshot and Host restore,
 and tests and selectors. The restore and fixture remediation is local commit
 `2259ae87`. The same 46 managed cases passed before and after the edits, plus
 28 native C64 cases and both VIC-20 cases after the edits. The chip findings
-remain recorded for follow-up. Phase F has not started.
+remain recorded for follow-up.
 [DRY remediation and test evidence](docs/receipts/phase-e-dry-audit-337c3a1a/restore-remediation.md)
 
 The read-only integration preview

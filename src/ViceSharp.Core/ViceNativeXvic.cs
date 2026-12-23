@@ -449,16 +449,20 @@ public static unsafe partial class ViceNativeXvic
         }
 
         /// <summary>2026-11-27, ac-vic20-native-board-rom. Detach the full ROM images from the loaded native lease.</summary>
+        /// <remarks>2026-12-22, ac-vic20-native-kernal-fetch-rom. Keep the stock translated KERNAL after the three mapped ROM images.</remarks>
         private NativeBoardRomImages ReadSnapshotRom()
         {
-            byte[] rom = new byte[NativeBoardRomImages.ImageSize];
+            byte[] rom = new byte[NativeBoardRomImages.ImageSize + NativeBoardRomImages.BasicAndKernalSize];
             fixed (byte* data = rom)
             {
                 if (ReadSnapshotRomNative(_instance, data, (uint)rom.Length) != 1)
                     throw new ViceSnapshotCompatibilityException(ViceSnapshotErrorCode.StateExportFailed,
                         "The pinned xvic runtime did not export the loaded system ROM images.");
             }
-            return NativeBoardRomImages.Detach(rom);
+            return NativeBoardRomImages.Detach(rom.AsSpan(0, NativeBoardRomImages.ImageSize)) with
+            {
+                KernalFetch = ImmutableArray.Create(rom.AsSpan(NativeBoardRomImages.ImageSize))
+            };
         }
 
         /// <summary>2026-11-28, TR-LOCKSTEP-VSF-001 ac-02. Require the VIA anchor from the same board clock.</summary>

@@ -10,7 +10,9 @@ public partial class Mos6502
     /// </summary>
     private static readonly FieldInfo[] ExecutionFields = typeof(Mos6502)
         .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-        .Where(static field => field.FieldType.IsValueType && !field.IsInitOnly)
+        // The C64 execution image has no VIC-20/1541 translation state.
+        .Where(static field => field.FieldType.IsValueType && !field.IsInitOnly
+            && field.Name is not (nameof(_sharedTranslatedFetch) or nameof(_sharedLastOpcodeDisabledIrq) or nameof(_sharedJammedOpcode)))
         .OrderBy(static field => field.MetadataToken)
         .ToArray();
 
@@ -18,15 +20,25 @@ public partial class Mos6502
     /// FR-SNP-003. Copies mutable value-type CPU fields, including the in-flight
     /// instruction. The public PC setter restarts that instruction. Reference
     /// fields (bus, hooks) stay on the destination machine.
+    /// 2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-admission.
+    /// Append shared-core IRQ admission state only where the shared core uses it.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-latch-and-interrupts.
+    /// Append the saved shared JAM byte only when the latch is active.
     /// </summary>
     /// <returns>The image <see cref="RestoreExecutionImage"/> writes back.</returns>
     internal byte[] CaptureExecutionImage()
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
-        writer.Write(ExecutionFields.Length);
+        var hasSharedJam = _useSharedInstructionCoreTiming && _sharedJammedOpcode != 0;
+        writer.Write(ExecutionFields.Length + (_useSharedInstructionCoreTiming ? 1 : 0) + (hasSharedJam ? 1 : 0));
         for (var i = 0; i < ExecutionFields.Length; i++)
             WriteField(writer, ExecutionFields[i].GetValue(this), ExecutionFields[i]);
+
+        if (_useSharedInstructionCoreTiming)
+            writer.Write(_sharedLastOpcodeDisabledIrq);
+        if (hasSharedJam)
+            writer.Write(_sharedJammedOpcode);
 
         return buffer.ToArray();
     }
@@ -34,6 +46,10 @@ public partial class Mos6502
     /// <summary>
     /// FR-SNP-003. Restores an image from <see cref="CaptureExecutionImage"/>.
     /// Does not call the PC setter and does not clear in-flight state.
+    /// 2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-admission.
+    /// Older images default to no pending shared SEI transition.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-latch-and-interrupts.
+    /// Older images load with the shared JAM latch clear.
     /// </summary>
     /// <param name="image">Bytes previously captured from this CPU type.</param>
     internal void RestoreExecutionImage(ReadOnlySpan<byte> image)
@@ -41,11 +57,16 @@ public partial class Mos6502
         using var buffer = new MemoryStream(image.ToArray());
         using var reader = new BinaryReader(buffer);
         var count = reader.ReadInt32();
-        if (count != ExecutionFields.Length)
+        var hasSharedJam = _useSharedInstructionCoreTiming && count == ExecutionFields.Length + 2;
+        var hasSharedIrqAdmission = hasSharedJam || (_useSharedInstructionCoreTiming && count == ExecutionFields.Length + 1);
+        if (count != ExecutionFields.Length && !hasSharedIrqAdmission)
             throw new InvalidOperationException("CPU execution image does not match this build.");
 
         for (var i = 0; i < ExecutionFields.Length; i++)
             ExecutionFields[i].SetValue(this, ReadField(reader, ExecutionFields[i]));
+
+        _sharedLastOpcodeDisabledIrq = hasSharedIrqAdmission && reader.ReadBoolean();
+        _sharedJammedOpcode = hasSharedJam ? reader.ReadByte() : (byte)0;
     }
 
     /// <summary>
@@ -56,6 +77,7 @@ public partial class Mos6502
     internal Action CaptureExecutionRollback()
     {
         var image = CaptureExecutionImage();
+        var sharedTranslatedFetch = _sharedTranslatedFetch;
         var engine = ActiveCycleExecution;
         var stagedState = engine?.CaptureReplayState();
         return () =>
@@ -63,6 +85,7 @@ public partial class Mos6502
             if (!ReferenceEquals(engine, ActiveCycleExecution))
                 throw new InvalidOperationException("The CPU execution engine changed during restore.");
             RestoreExecutionImage(image);
+            _sharedTranslatedFetch = sharedTranslatedFetch;
             if (stagedState is { } saved)
                 engine!.RestoreReplayState(saved);
         };

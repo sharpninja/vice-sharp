@@ -56,7 +56,7 @@ public interface ISystemCoreDefinition
     bool UsePackedInstructionFetch => false;
 
     /// <summary>
-    /// Optional explicit startup seed for the x64sc board random stream.
+    /// Optional explicit startup seed for the configured VICE board random stream.
     /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Supply the recorded value
     /// for from-reset replay, including a valid seed of zero.
     /// </summary>

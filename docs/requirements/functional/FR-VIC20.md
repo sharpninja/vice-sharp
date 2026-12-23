@@ -32,10 +32,15 @@ The VIC-20 display is driven by the MOS 6560 (NTSC) or MOS 6561 (PAL) VIC-I chip
 6. `ac-vici-light-pen-latches`. On both pinned VIC-20 models, reading $9006 and $9007 returns the independent light-pen X and Y latches. Before a trigger the stock initialized values read $57 and $EA. Guest writes to $9006 and $9007 update the backing register slots while subsequent reads continue to return the latches. An imported VIC-I 0.4 snapshot restores its saved X and Y independently of the backing slots, and rollback restores the preceding latch values. Pinned VICE `cc67418cba58e71d8e70fd353e9de47199ad2075`, `vic20/vic.c:226-232`, `vic20/vic-mem.c:51-76,315-345`, and `vic20/vic-snapshot.c:152-157`.
 7. `ac-vici-via1-pa5-pen-schedule`. On the standard VIC-20 joystick or an empty control port, VIA1 effective PA5 drives the VIC-I light pen because the device's unshifted digital bit 5 reads high. Joystick Fire grounds the mapped VIA input when PA5 is an input but does not itself schedule the pen. A write driving PA5 low through VIA1 PRA, PRA without handshake, or DDRA schedules the VIC-I pen at current CPU clock plus one. A release changes the held level without canceling that scheduled pulse. Keep VICE's once-per-frame latch and late-last-line X extra rule. Native undump restores the pen independently and must not synthesize a new pulse. Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075 vic20/vic20via1.c:119-145,224-251, joyport/joystick.c:704-707, core/viacore.c:676-695, vic20/vic.c:358-407.
 
+8. `ac-vici-native-raster-register-counter`. On VIC-20 native restore and continued clocks, reads and peeks of $9003/$9004 expose the pinned VIC-I CPU raster number, with its low bit in $9003 bit 7 and remaining bits in $9004. PAL uses the unshifted board clock. NTSC uses CPU source clock plus 37, including the noninterlaced line-261 half-line, top-field wrap at adjusted line 263, and bottom-field line 262 for the first 33 adjusted cycles followed by line zero. Rollback restores the preceding readout and its field origin. Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075 vic20/vic-mem.c:225-289,335-338,348-351, vic20/victypes.h:67-83, vic20/vic20.h:34-66 and vic20/vic-cycle.c:168-185.
+9. `ac-vici-native-unpainted-raster-span`. On VIC-I native resume, an unblanked visible line with zero fetched columns retains its prior draw-bank bytes between the display boundaries and paints the closed borders. A blank line paints its full physical width. The pinned NTSC draw-buffer witness with bytes 3, 5, 6, 4 before raster row 76 retains 3 and changes the adjacent three bytes to 7. Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075 raster/raster-line.c:203-212,400-415,653-679 and vic20/vic-draw.c:194-201. Covered by `Public_restore_preserves_both_vic_i_draw_banks_and_their_write_pointer` and its mock gate.
+
 ### Traceability
 
 - **Interfaces:** `IVideoChip`, `IMachineProfile`
 - **Test Suite:** `Vic20SkeletonTests`, later `VicChipTests`. `Vic20VideoTests.Light_pen_reads_use_latches_separate_from_register_writes` and the PAL/NTSC `Vic20NativeSnapshotStagingTests` cases cover criterion 6.
+
+- Criterion 8 maps to `Vic20NativeSnapshotStagingTests.Restored_raster_registers_match_pinned_xvic_counter`, `Native_raster_register_observations_reject_wrong_counter_and_row_bits`, and the rollback probe in `Restored_interlace_fields_continue_at_the_pinned_xvic_raster`.
 
 ---
 
@@ -85,6 +90,8 @@ The VIC-20 uses two shared `Via6522` instances (one chip implementation, board w
 2. VIA1 and VIA2 are clocked and reset with the machine.
 3. Shared `Via6522` source contains no VIC-20 or 1541 board glue (ARCH-CHIPGLUE-001).
 4. Keyboard, joystick, and RESTORE wiring land in later slices without forking the chip.
+
+5. `ac-vic20-live-via-timer1-interrupt`. On PAL and NTSC VIC-20, deliver the VIA1 Timer 1 interrupt to NMI and the VIA2 Timer 1 interrupt to IRQ with the source timestamp used by xvic. A Timer 1 high-byte store at source clock C loads the latch L and schedules the zero alarm at C+1+L. Deliver the enabled Timer 1 source with timestamp C+2+L, preserving the edge for CPU admission. The paired six-count one-shot observations latch either source at clock 55. Pinned VICE cc67418cba58e71d8e70fd353e9de47199ad2075, core/viacore.c:748-760,1306-1341; vic20/vic20via1.c:89-92; vic20/vic20via2.c:70-76.
 
 ### Traceability
 

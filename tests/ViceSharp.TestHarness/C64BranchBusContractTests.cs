@@ -1,3 +1,4 @@
+using ViceSharp.Abstractions;
 using ViceSharp.Chips.Cpu;
 using ViceSharp.Core;
 using Xunit;
@@ -117,6 +118,8 @@ public sealed partial class C64BranchBusContractTests
     /// Acceptance:
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-taken-branch-resume.
     /// Exercise the same BRANCH macro paths through the 1541's mapped fetch mode.
+    /// 2026-12-22, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-taken-branch-resume.
+    /// Drive the entire mapped clock, including VICE's post-clock branch action.
     /// </summary>
     /// <param name="opcode">The original opcode test or fixture input; values and evaluation order are preserved.</param>
     /// <param name="status">The original status test or fixture input; values and evaluation order are preserved.</param>
@@ -142,17 +145,21 @@ public sealed partial class C64BranchBusContractTests
             transfers.Add(new(clock, phase is 0 or 1 ? Read : DummyRead, transfer.Address, transfer.Data));
         });
         var cpu = new Mos6502(capture, useDriveInstructionCoreTiming: true);
+        var driveClock = new SystemClock(1_000_000, cpu, new InterruptLine(InterruptType.Irq));
+        driveClock.Register(cpu);
+        driveClock.Reset(deferredDevice: cpu, initialCycle: clock);
         cpu.AdoptNativeInstructionBoundary(0x45, 3, 5, 0xf8, status, expected.Transfers[0].Address, 0);
         while (++clock < expected.SuccessorClock)
-            cpu.Tick();
+            driveClock.Step();
 
         Assert.Equal(string.Equals(path, "same-page", global::System.StringComparison.Ordinal), cpu.LastOpcodeDelaysInterrupt);
         Assert.True(cpu.IsInstructionBoundary);
         var successor = cpu.PC;
         var instructionTransfers = transfers.ToArray();
         transfers.Clear();
-        cpu.Tick();
+        driveClock.Step();
         var fetch = Assert.Single(transfers);
+        Assert.Equal(driveClock.TotalCycles, fetch.Clock);
         Assert.Equal(successor, fetch.Address);
         AssertBranch(expected, new(fetch.Clock, successor, cpu.P, cpu.A, cpu.X, cpu.Y, cpu.S, instructionTransfers));
     }

@@ -868,11 +868,12 @@
       "nativeExport": "vic_snapshot_write_module (vic-snapshot.c 50)",
       "nativeImport": "vic_snapshot_read_module (vic-snapshot.c 113)",
       "managedRecord": "Vic20NativeVideoContinuation and Vic20NativeVideoAux",
-      "managedAdapter": "Vic20NativeBoardRestore applies noninterlaced VIC-I video, light pen and audio register state.",
+      "managedAdapter": "Vic20NativeBoardRestore applies the loaded raster pipeline, NTSC interlace field and geometry, both padded draw banks, the draw cursor and write bank, light pen and audio register state.",
       "mandatory": true,
-      "sourceAnchor": "vic20-snapshot.c 131; vic-snapshot.c 45 to 47, 50, 113",
+      "sourceAnchor": "vic20-snapshot.c 131; vic-snapshot.c 45 to 47, 50, 113; raster-snapshot.c 38 to 124; raster-line.c 653 to 725",
       "testIds": [
-        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule"
+        "ViceSnapshotStateTransferManifestTests.Manifest_CoversEveryDeterministicModule",
+        "Vic20NativeSnapshotStagingTests.Public_restore_preserves_both_vic_i_draw_banks_and_their_write_pointer"
       ]
     },
     {

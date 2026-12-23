@@ -36,6 +36,7 @@ public sealed class Vic20AudioWiringTests
         }
     }
 
+    /// <summary>2026-12-22, FR-VIC20-SOUND-001. Program the live VIC-I voice after the stock startup reset has cleared its registers.</summary>
     [Fact]
     public void ArchitectureBuilder_WithAudioBackend_StreamsVicISamples()
     {
@@ -43,6 +44,7 @@ public sealed class Vic20AudioWiringTests
         var provider = MachineTestFactory.CreateVic20RomProvider();
         var machine = new ArchitectureBuilder(provider, backend)
             .Build(new Vic20Descriptor("vic20"));
+        MachineTestFactory.CompleteVic20Startup(machine);
 
         var vic = Assert.IsType<Mos6561>(
             machine.Devices.GetByRole(DeviceRole.VideoChip));

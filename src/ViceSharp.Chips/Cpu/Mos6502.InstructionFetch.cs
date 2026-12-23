@@ -115,9 +115,11 @@ partial class Mos6502
             }
         }
 
-        // 6510dtvcore.c fetch_tab: all rows include $C-$F; only odd rows
-        // also include $9 and $B. JSR fetches its high byte in its body.
-        private static bool ReadsThirdByte(byte opcode)
+        /// <summary>
+        /// 6510dtvcore.c fetch_tab: all rows include $C-$F, and odd rows also include $9 and $B.
+        /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-clock-order. Reuse the live fetch width during JAM.
+        /// </summary>
+        internal static bool ReadsThirdByte(byte opcode)
         {
             var column = opcode & 0x0F;
             return column >= 0x0C || ((opcode & 0x10) != 0 && column is 0x09 or 0x0B);

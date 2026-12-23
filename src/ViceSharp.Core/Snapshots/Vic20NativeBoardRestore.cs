@@ -64,7 +64,7 @@ internal static class Vic20NativeBoardRestore
         var (registers, pipeline) = ValidateSource(source, joyport, filename);
 
         var target = ResolveTarget(machine);
-        var (_, _, userPort, _, _, _, _, _, vic, _, _, _, _) = target;
+        var (_, serial, userPort, _, _, _, _, _, vic, _, _, _, _) = target;
 
         var keyboardState = new Vic20KeyboardMatrix.Checkpoint(ProjectKeyboard(rows, columns),
             source.Joyport.Buttons, joyport == 1, source.Via2.OldPa, source.Via2.OldPb);
@@ -79,7 +79,7 @@ internal static class Vic20NativeBoardRestore
         var applyUserPort = userPort.Prepare(user);
         var restoreUserPort = userPort.CaptureRollback();
         var (video, videoPipeline) = PrepareVideo(source.Video, pipeline.Clk, vic, visibleRaster);
-        var rom = PrepareRoms(machine, source.Rom);
+        var rom = PrepareRoms(machine, serial, source.Rom);
         // 2026-11-28, ac-vic20-native-standard-cart. Preflight the real block port before restoring RAM.
         var cartPort = standardCartridge.IsDefault ? null : machine.Devices.GetAll<Vic20ExpansionCartPort>().SingleOrDefault();
         if (!standardCartridge.IsDefault && (cartPort is null || standardCartridge.Length is not (0x2000 or 0x4000 or 0x6000)))
@@ -100,11 +100,15 @@ internal static class Vic20NativeBoardRestore
     }
 
     /// <summary>2026-11-27, ac-vic20-native-board-rom. Resolve the current CPU and VIC-I ROM overlays and capture all before applying any.</summary>
-    private static (Action Apply, Action Rollback)? PrepareRoms(IMachine machine, NativeBoardRomImages? source)
+    /// <remarks>2026-12-22, ac-vic20-native-kernal-fetch-rom. Preflight and transact the independent CPU fetch view with the mapped ROM overlays.</remarks>
+    private static (Action Apply, Action Rollback)? PrepareRoms(IMachine machine, Vic20SerialPort serial, NativeBoardRomImages? source)
     {
         if (source is null)
             return null;
+        if (source.KernalFetch.IsDefault || source.KernalFetch.Length != NativeBoardRomImages.BasicAndKernalSize)
+            throw InvalidBoard("the translated KERNAL ROM image is unavailable");
 
+        var previousFetch = serial.NativeKernalFetch;
         var kernal = Prepare(DeviceRole.KernalRom, source.Kernal, NativeBoardRomImages.BasicAndKernalSize);
         var basic = Prepare(DeviceRole.BasicRom, source.Basic, NativeBoardRomImages.BasicAndKernalSize);
         var character = Prepare(DeviceRole.ChargenRom, source.Character, NativeBoardRomImages.CharacterSize);
@@ -113,11 +117,13 @@ internal static class Vic20NativeBoardRestore
             kernal.Apply();
             basic.Apply();
             character.Apply();
+            serial.NativeKernalFetch = source.KernalFetch;
         }, () =>
         {
             kernal.Rollback();
             basic.Rollback();
             character.Rollback();
+            serial.NativeKernalFetch = previousFetch;
         });
 
         (Action Apply, Action Rollback) Prepare(DeviceRole role, ImmutableArray<byte> image, int size)
@@ -134,27 +140,32 @@ internal static class Vic20NativeBoardRestore
     /// <summary>
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02/ac-03. Preflight the raster standard,
     /// timing, saved fetch cursor, palette-index canvas and scheduled light pen.
+    /// 2026-12-22, ac-vic20-native-interlace-raster-resume. Accept the stock field and loaded screen height.
     /// </summary>
     private static (Vic20VideoLockstepState Video, Mos6561.RasterPipelineCheckpoint Pipeline) PrepareVideo(
         Vic20NativeVideoContinuation source, ulong clock, Mos6561 target, ImmutableArray<byte> visibleRaster)
     {
         var aux = source.Aux;
         int columns = target.IsNtsc ? 31 : 32;
+        bool interlaced = aux.InterlaceEnabled == 1;
+        int lineLimit = interlaced ? 263 : aux.ScreenHeight;
+        bool validField = target.IsNtsc
+            ? aux.InterlaceEnabled is 0 or 1 && aux.InterlaceField is 0 or 1
+                && (interlaced ? aux.ScreenHeight is 261 or 262 or 263 : aux.ScreenHeight == 261 && aux.InterlaceField == 0)
+            : aux.InterlaceEnabled == 0 && aux.InterlaceField == 0 && aux.ScreenHeight == target.TotalLines;
         if (source.Registers.IsDefaultOrEmpty || source.Registers.Length != 16
             || source.ColorBuffer.IsDefaultOrEmpty || source.ColorBuffer.Length != 32
             || source.GraphicsBuffer.IsDefaultOrEmpty || source.GraphicsBuffer.Length != 32
             || visibleRaster.IsDefaultOrEmpty || visibleRaster.Length != target.FrameWidth * target.FrameHeight
             || aux.CanvasWidth != target.FrameWidth || aux.LastLine - aux.FirstLine + 1 != target.FrameHeight
-            || aux.InterlaceEnabled != 0 || aux.InterlaceField != 0
-            || (target.IsNtsc && (source.Registers[0] & 0x80) != 0)
-            || aux.FrameStart > clock || source.RasterLine >= target.TotalLines
+            || !validField || aux.FrameStart > clock || source.RasterLine >= lineLimit
             || source.RasterCycle >= target.CyclesPerLine
             || clock - aux.FrameStart != (ulong)(source.RasterLine * target.CyclesPerLine + source.RasterCycle)
             || source.Area > 3 || source.FetchState > 4 || source.TextCols > columns || source.TextLines > 63
             || aux.PendingTextCols > columns || aux.BufferOffset > columns
             || source.CharHeight is not (8 or 16) || aux.RowIncreaseLine != source.CharHeight
             || aux.LightPenXExtra > 1)
-            throw InvalidBoard("the VIC-I snapshot is outside the supported noninterlaced raster");
+            throw InvalidBoard("the VIC-I snapshot is outside the supported raster geometry");
 
         var video = new Vic20VideoLockstepState
         {
@@ -181,7 +192,7 @@ internal static class Vic20NativeBoardRestore
             aux.LightPenX, aux.LightPenY, aux.LightPenXExtra, delay);
         var state = new Mos6561.RasterPipelineCheckpoint(aux.ScreenLatch, (int)aux.BufferOffset, (int)aux.PendingTextCols,
             aux.DisplayXStart, aux.DisplayXStop, source.TextCols == 0 ? 22 : source.TextCols,
-            source.TextLines == 0 ? 23 : source.TextLines, pen);
+            source.TextLines == 0 ? 23 : source.TextLines, pen, interlaced, aux.InterlaceField != 0, aux.ScreenHeight, aux.FrameStart);
         return (video, state);
     }
 
@@ -331,7 +342,7 @@ internal static class Vic20NativeBoardRestore
             cartPort?.AttachStandardBlock(standardCartridge.AsSpan());
             physical.Slice(Vic20ColorRam.StartAddress, colorRam.Span.Length).CopyTo(colorRam.Span);
             bus.AdoptVic20BusLatches(memory.CpuLastData, memory.VicLastData, memory.VicLastHigh);
-            vic.AdoptNativeSnapshot(video, videoPipeline, visibleRaster.AsSpan());
+            vic.AdoptNativeSnapshot(video, videoPipeline, visibleRaster.AsSpan(), source.Video.DrawBanks);
             via1.RestoreCheckpoint(via1State);
             via2.RestoreCheckpoint(via2State);
             nmi.RestoreSource(via1, via1State.IrqAsserted);

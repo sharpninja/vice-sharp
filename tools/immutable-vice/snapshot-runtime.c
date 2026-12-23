@@ -34,6 +34,7 @@
 #include "via.h"
 
 #ifdef VICE_SHARP_SNAPSHOT_XVIC
+#include "drive/driveimage.h"
 #include "vic20/vic20.h"
 #include "vic20/vic20memrom.h"
 #include "vic20/vic20model.h"
@@ -235,6 +236,24 @@ static int find_model(const char *selector)
     return -1;
 }
 
+#ifdef VICE_SHARP_SNAPSHOT_XVIC
+/* 2026-12-22, TR-LOCKSTEP-VSF-001 ac-vic20-native-gcr-lease-isolation.
+ * The stock GCR snapshot reader installs tracks without a disk_image_t.
+ * The filesystem detach has nothing to detach in that case. Invoke the
+ * stock true-drive detach while acquiring the next private lease. */
+static void detach_previous_raw_gcr(void)
+{
+    for (unsigned int unit = 0; unit < NUM_DISK_UNITS; ++unit) {
+        for (unsigned int drive = 0; drive < NUM_DRIVES; ++drive) {
+            drive_t *mechanism = diskunit_context[unit]->drives[drive];
+            if (mechanism->image == NULL && mechanism->GCR_image_loaded && !mechanism->P64_image_loaded) {
+                drive_image_detach(NULL, unit + 8, drive);
+            }
+        }
+    }
+}
+#endif
+
 /* 2026-11-26, TR-LOCKSTEP-VSF-001 ac-03. Report BUSY immediately if
  * any caller holds the singleton or is already initializing this library. */
 VICE_SHIM_API int vice_machine_try_create_model(const char *selector, void **machine)
@@ -263,6 +282,9 @@ VICE_SHIM_API int vice_machine_try_create_model(const char *selector, void **mac
             result = VICE_CREATE_OUT_OF_MEMORY;
             if (handle != NULL) {
                 file_system_detach_disk_all();
+#ifdef VICE_SHARP_SNAPSHOT_XVIC
+                detach_previous_raw_gcr();
+#endif
                 cartridge_detach_image(-1);
                 prepare_model_roms(model);
                 atomic_store(&active, handle);
@@ -715,10 +737,20 @@ VICE_SHIM_API int vice_snapshot_get_board_rom(void *machine, uint8_t *rom, uint3
 /* 2026-11-28, TR-LOCKSTEP-VSF-001 ac-02. Export VIC-I after the
  * stock reader installs the paused raster, registers and fetch state. */
 #ifdef VICE_SHARP_SNAPSHOT_XVIC
-/* Keep the existing VIC-20 export available to earlier consumers. */
+/* 2026-12-22, TR-LOCKSTEP-VSF-001 ac-vic20-native-kernal-fetch-rom.
+ * The stock VIC20ROM reader leaves a separate translated KERNAL image.
+ * Keep the original three-ROM capacity for callers that only need mapped data. */
 VICE_SHIM_API int vice_snapshot_get_vic20_rom(void *machine, uint8_t *rom, uint32_t capacity)
 {
-    return vice_snapshot_get_board_rom(machine, rom, capacity);
+    if (capacity == 0x5000) {
+        return vice_snapshot_get_board_rom(machine, rom, capacity);
+    }
+
+    if (capacity != 0x7000 || vice_snapshot_get_board_rom(machine, rom, 0x5000) != 1) {
+        return -1;
+    }
+    memcpy(rom + 0x5000, SNAPSHOT_TRAP_ROM, 0x2000);
+    return 1;
 }
 
 /* 2026-11-27, ac-vic20-native-public-ready-restore. Read the live host pulls

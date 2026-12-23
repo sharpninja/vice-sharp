@@ -15,4 +15,7 @@ public interface IDriveArchitectureDescriptor : IArchitectureDescriptor
 
     /// <summary>Optional D64 disk image path; null = empty drive.</summary>
     string? DiskImagePath { get; }
+
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Enable VICE's optional trap-idle policy for a compatible drive.</summary>
+    bool TrapIdle => false;
 }

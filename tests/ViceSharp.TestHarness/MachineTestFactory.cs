@@ -7,6 +7,7 @@ using ViceSharp.Core;
 using ViceSharp.Host.Runtime;
 using ViceSharp.Protocol;
 using ViceSharp.RomFetch;
+using Xunit;
 
 internal static class MachineTestFactory
 {
@@ -45,6 +46,21 @@ internal static class MachineTestFactory
     {
         var builder = new ArchitectureBuilder(CreateVic20RomProvider());
         return builder.Build(descriptor);
+    }
+
+    /// <summary>
+    /// 2026-12-22, TR-SYSTEM-CORE-001/ac-vic20-startup-reset-order.
+    /// Complete the pinned stock KERNAL's second reset before configuring a peripheral.
+    /// </summary>
+    public static void CompleteVic20Startup(IMachine machine)
+    {
+        Assert.Equal(6L, machine.Clock.TotalCycles);
+        machine.Clock.Step();
+        Assert.Equal(7L, machine.Clock.TotalCycles);
+        machine.Clock.Step();
+        Assert.Equal(8L, machine.Clock.TotalCycles);
+        machine.Clock.Step();
+        Assert.Equal(7L, machine.Clock.TotalCycles);
     }
 
     public static IRomProvider CreateC64RomProvider()

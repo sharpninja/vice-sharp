@@ -1371,6 +1371,10 @@ public sealed class RuntimeSnapshotStore : ISnapshotStore, IReplayEngine
     private static C64MemoryMap? ValidateRestore(IMachine machine, RuntimeSnapshot runtimeSnapshot)
     {
         runtimeSnapshot.ChipExecution?.ValidateCpuTarget(machine);
+        // 2026-12-19, ac-vic20-seeded-power-up-ram. Reject missing power context wiring before applying any RAM.
+        if (runtimeSnapshot.InterruptTiming?.Vic20Power is not null &&
+            (machine.Clock as SystemClock)?.Vic20PowerRam?.CapturePowerState() is null)
+            throw new ArgumentException("The replay requires a seeded VIC-20 board.", nameof(machine));
         var targetC64 = machine.Devices.GetByRole(DeviceRole.SystemRam) as C64MemoryMap;
         // 2026-11-26, TR-DET-001 ac-vice-random-stream. Preflight the port topology.
         if (runtimeSnapshot.RandomSnapshot is { } randomSnapshot)

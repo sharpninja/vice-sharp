@@ -25,6 +25,9 @@ public sealed record Vic20SystemCoreDefinition(
 {
     public string Family => "xvic";
 
+    /// <summary>2026-12-19, TR-DET-001 ac-vic20-seeded-power-up-ram. Set the seed for from-reset replay.</summary>
+    public ulong? StartupRandomSeed { get; init; }
+
     /// <summary>VIC-20 has no second CIA; always false.</summary>
     public bool Cia2Connected => false;
 

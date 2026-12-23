@@ -204,7 +204,8 @@ VICE_SHIM_API int vice_snapshot_get_c64_1541_via(void* machine, int unit, int ch
 /* 2026-11-28, TR-LOCKSTEP-VSF-001 ac-02. Copy the paused xvic board VIA1 or VIA2. */
 VICE_SHIM_API int vice_snapshot_get_vic20_via(void* machine, int chip, struct vice_snapshot_c64_1541_via* state);
 VICE_SHIM_API int vice_snapshot_get_vic20_joyport(void* machine, int* device, uint8_t* buttons);
-/* 2026-11-27, TR-LOCKSTEP-VSF-001 ac-vic20-native-board-rom. Paused KERNAL, BASIC and character ROMs in reader order. */
+/* 2026-11-27, TR-LOCKSTEP-VSF-001 ac-vic20-native-board-rom. Paused KERNAL, BASIC and character ROMs in reader order.
+ * 2026-12-22, ac-vic20-native-kernal-fetch-rom. With capacity 0x7000, append the live translated KERNAL image after the original 0x5000 bytes. */
 VICE_SHIM_API int vice_snapshot_get_vic20_rom(void* machine, uint8_t* rom, uint32_t capacity);
 /* 2026-11-27, ac-vic20-native-public-ready-restore. Read the VIC-20 host CLK, DATA and ATN pulls. */
 VICE_SHIM_API int vice_snapshot_get_vic20_iec(void* machine, uint8_t* pins);

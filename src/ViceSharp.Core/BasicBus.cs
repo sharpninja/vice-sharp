@@ -23,8 +23,8 @@ public sealed class BasicBus : IBus
         Func<ushort, byte> ReadColor)? _cpuVideoBus;
     private IAddressSpace? _instructionReaderDevice;
     private Func<ushort, ushort, byte>? _readInstruction;
-    private (IAddressSpace Device, Func<ushort, bool> CanCapture, Func<ushort, uint> Capture,
-        Action<ushort, bool>? OnJump)? _packedInstructionReader;
+    private (IAddressSpace Device, Func<ushort, bool> CanRead, Func<ushort, uint>? Capture,
+        Func<ushort, byte>? Read, Action<ushort, bool>? OnJump)? _translatedInstructionReader;
 
     /// <summary>Initialize the shared bus with its default device mapping.</summary>
     public BasicBus() { }
@@ -239,16 +239,28 @@ public sealed class BasicBus : IBus
         IAddressSpace device, Func<ushort, bool> canCapture, Func<ushort, uint> capture,
         Action<ushort, bool>? onJump = null)
     {
-        _packedInstructionReader = (device, canCapture, capture, onJump);
+        _translatedInstructionReader = (device, canCapture, capture, null, onJump);
     }
+
+    /// <summary>2026-12-19, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch. Supply the portable translated byte view.</summary>
+    internal void ConnectScalarInstructionReader(IAddressSpace device, Func<ushort, bool> canRead, Func<ushort, byte> read) =>
+        _translatedInstructionReader = (device, canRead, null, read, null);
 
     /// <summary>
     /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. A packed view can be selected
     /// when its device owns the full native four-byte window.
     /// </summary>
-    public bool CanCapturePackedInstruction(ushort instructionAddress)
+    public bool CanCapturePackedInstruction(ushort instructionAddress) =>
+        _translatedInstructionReader?.Capture is not null && OwnsTranslatedInstructionWindow(instructionAddress);
+
+    /// <summary>2026-12-19, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch. Apply the same owner and address checks as packed fetch.</summary>
+    public bool CanReadScalarInstruction(ushort instructionAddress) =>
+        _translatedInstructionReader?.Read is not null && OwnsTranslatedInstructionWindow(instructionAddress);
+
+    /// <summary>2026-12-19, ac-direct-fetch. Both direct modes honor the same mapped device and translation limit.</summary>
+    private bool OwnsTranslatedInstructionWindow(ushort instructionAddress)
     {
-        if (_packedInstructionReader is not { } reader || instructionAddress > ushort.MaxValue - 3)
+        if (_translatedInstructionReader is not { } reader || instructionAddress > ushort.MaxValue - 3)
             return false;
         if (!ReferenceEquals(_singleC64MemoryMap, reader.Device))
         {
@@ -258,7 +270,7 @@ public sealed class BasicBus : IBus
                     return false;
             }
         }
-        return reader.CanCapture(instructionAddress);
+        return reader.CanRead(instructionAddress);
     }
 
     /// <summary>FR-MOS6510-TIMING-001/ac-05. Resolve the first mapped device without performing a bus transfer.</summary>
@@ -277,15 +289,20 @@ public sealed class BasicBus : IBus
     /// the already selected view. Leave ordinary device callbacks and bus latches alone.
     /// </summary>
     public uint CapturePackedInstruction(ushort instructionAddress) =>
-        (_packedInstructionReader ?? throw new InvalidOperationException("The bus has no packed instruction view."))
-            .Capture(instructionAddress);
+        (_translatedInstructionReader?.Capture ?? throw new InvalidOperationException("The bus has no packed instruction view."))
+            .Invoke(instructionAddress);
+
+    /// <summary>2026-12-19, ac-direct-fetch. Read one byte without touching the mapped data latch.</summary>
+    public byte ReadScalarInstruction(ushort address) =>
+        (_translatedInstructionReader?.Read ?? throw new InvalidOperationException("The bus has no scalar instruction view."))
+            .Invoke(address);
 
     /// <summary>
     /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Notify the configured board
     /// when an instruction transfer needs its native translation policy.
     /// </summary>
     public void NotifyInstructionJump(ushort instructionAddress, bool forceRefresh) =>
-        _packedInstructionReader?.OnJump?.Invoke(instructionAddress, forceRefresh);
+        _translatedInstructionReader?.OnJump?.Invoke(instructionAddress, forceRefresh);
 
     public void Write(ushort address, byte value)
     {

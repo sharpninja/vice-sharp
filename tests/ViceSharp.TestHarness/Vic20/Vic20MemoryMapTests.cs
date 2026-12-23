@@ -78,18 +78,20 @@ public sealed class Vic20MemoryMapTests
         Assert.True((diff & 0x80) != 0);
     }
 
+    /// <summary>2026-12-22, TR-DET-001/ac-vic20-seeded-power-up-ram. Pinned VICE does not refill VIC-20 RAM on a second request at the same clock.</summary>
     [Fact]
     public void UnexpandedMachine_Reset_DoesNotApplyC64InitPattern()
     {
         var machine = MachineTestFactory.CreateVic20Machine();
+        Assert.Equal(6L, machine.Clock.TotalCycles);
         machine.Bus.Write(0x1000, 0x11);
+        machine.Bus.Write(0x1001, 0x33);
         machine.Reset();
 
-        // After reset, installed main RAM is VICE factory pattern (FF/00 by address),
-        // not C64 screen-space $20 fill (vic20 ram.c start_value=255, invert=1).
-        Assert.Equal(0xFF, machine.Bus.Read(0x1000));
-        Assert.Equal(0x00, machine.Bus.Read(0x1001));
-        Assert.NotEqual(0x20, machine.Bus.Read(0x1000));
+        // machine_powerup() guards the RAM fill by clock, preserving both writes.
+        Assert.Equal(6L, machine.Clock.TotalCycles);
+        Assert.Equal(0x11, machine.Bus.Read(0x1000));
+        Assert.Equal(0x33, machine.Bus.Read(0x1001));
         // Open 3K window is not sticky RAM: write latches, then installed RAM overwrites last-data.
         machine.Bus.Write(0x0400, 0x11);
         Assert.Equal(0x11, machine.Bus.Read(0x0400));

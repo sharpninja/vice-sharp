@@ -16,16 +16,19 @@ public sealed partial class Mos6561
 
     /// <summary>2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Remaining state outside the diagnostic video capture.</summary>
     internal readonly record struct RasterPipelineCheckpoint(byte ScreenLatch, int BufferOffset, int PendingColumns,
-        int XStart, int XStop, int DisplayColumns, int DisplayRows, LightPenCheckpoint LightPen);
+        int XStart, int XStop, int DisplayColumns, int DisplayRows, LightPenCheckpoint LightPen,
+        bool InterlaceEnabled = false, bool InterlaceSecondField = false, int FieldHeight = 0, ulong FrameStart = 0);
 
     /// <summary>
-    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Install the validated noninterlaced
+    /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Install the validated
     /// pipeline, the visible rows from the saved raster, and VICE's reopened sound state.
+    /// 2026-12-22, ac-vic20-native-interlace-raster-resume. Preserve saved NTSC field state and effective height.
     /// </summary>
     internal void AdoptNativeSnapshot(Vic20VideoLockstepState video, RasterPipelineCheckpoint pipeline,
-        ReadOnlySpan<byte> visibleRaster)
+        ReadOnlySpan<byte> visibleRaster, NativeDrawBanks? drawBanks = null)
     {
         RestoreRasterPipeline(video, pipeline);
+        _nativeDrawCanvas = drawBanks is null ? null : new NativeDrawCanvas(drawBanks);
         visibleRaster.CopyTo(_indexFrameBuffer);
         for (int index = 0; index < _indexFrameBuffer.Length; index++)
         {
@@ -46,9 +49,12 @@ public sealed partial class Mos6561
     {
         var video = CaptureVideoLockstepState();
         var pipeline = new RasterPipelineCheckpoint(_vbuf, _bufOffset, _pendingTextCols, _displayXStart,
-            _displayXStop, _columns, _rows, _lightPen);
+            _displayXStop, _columns, _rows, _lightPen,
+            _interlaceEnabled, _interlaceSecondField, _totalLines, _frameStartClock);
         var frame = _frameBuffer.ToArray();
         var indices = _indexFrameBuffer.ToArray();
+        // Native apply creates a new canvas. Keep the former banks without copying them.
+        var previousDrawCanvas = _nativeDrawCanvas;
         // Native install discards the active buffer length without overwriting the samples.
         var audio = (_audioSampleBufferLength, _pendingAudioCycles, _lastAudioSample);
         var restoreSound = _sound.CaptureNativeSnapshotRollback();
@@ -57,6 +63,7 @@ public sealed partial class Mos6561
             RestoreRasterPipeline(video, pipeline);
             frame.CopyTo(_frameBuffer, 0);
             indices.CopyTo(_indexFrameBuffer, 0);
+            _nativeDrawCanvas = previousDrawCanvas;
             (_audioSampleBufferLength, _pendingAudioCycles, _lastAudioSample) = audio;
             restoreSound();
         };
@@ -86,6 +93,10 @@ public sealed partial class Mos6561
         _columns = pipeline.DisplayColumns;
         _rows = pipeline.DisplayRows;
         _lightPen = pipeline.LightPen;
+        _frameStartClock = pipeline.FrameStart;
+        _interlaceEnabled = pipeline.InterlaceEnabled;
+        _interlaceSecondField = pipeline.InterlaceSecondField;
+        _totalLines = pipeline.FieldHeight > 0 ? pipeline.FieldHeight : _nominalTotalLines;
         video.Regs.AsSpan().CopyTo(_regs);
         video.Cbuf.AsSpan().CopyTo(_cbuf);
         video.Gbuf.AsSpan().CopyTo(_gbuf);

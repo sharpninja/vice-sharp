@@ -24,13 +24,17 @@ public sealed partial class SnapshotServiceHost
             var starting = _nativeTransaction.Begin(session);
             var input = _vic20NativeReader.Prepare(payload);
             var machine = session.Machine;
-            int savedDrives = ValidateVic20Target(machine, profile, input, starting);
+            var (savedDrives, hasRawDisk) = ValidateVic20Target(machine, profile, input, starting);
             var model = profile.VideoStandard == VideoStandard.Ntsc ? ViceMachineModel.Vic20Ntsc : ViceMachineModel.Vic20Pal;
             var staged = await _vic20NativeReader.ReadAsync(input, model, cancellationToken).ConfigureAwait(false);
             if (staged.Board.DriveCpus.Length != savedDrives ||
                 (savedDrives != 0 && staged.Board.DriveCpus[0].Unit != 8))
                 throw new ViceSnapshotCompatibilityException(ViceSnapshotErrorCode.ManagedValidationFailed,
                     "The saved VIC-20 disk unit is outside the configured 1540 topology.");
+
+            if (hasRawDisk && staged.Board.DriveCpus[0].Mechanism is not { HasGcrImage: true })
+                throw new ViceSnapshotCompatibilityException(ViceSnapshotErrorCode.StateExportFailed,
+                    "The pinned xvic reader did not export the embedded unit-8 GCR surface.");
 
             bool tapeReadOnly = ReadSnapshotTapeReadOnly(payload, input.Envelope);
             Vic20NativeBoardRestore.PreparedBoard prepared = default;
@@ -73,8 +77,9 @@ public sealed partial class SnapshotServiceHost
     /// <summary>
     /// 2026-11-27, ac-vic20-native-public-ready-restore. Require the snapshot's
     /// exact coordinated drive and refuse device state without a transfer.
+    /// 2026-12-22, ac-vic20-native-gcr-media-restore. Admit an embedded raw surface through the shared drive adapter.
     /// </summary>
-    private static int ValidateVic20Target(IMachine machine, Vic20MachineProfile profile,
+    private static (int DriveCount, bool HasRawDisk) ValidateVic20Target(IMachine machine, Vic20MachineProfile profile,
         Vic20ViceSnapshotReader.PreparedInput input, NativeSnapshotRestoreTransaction.Context starting)
     {
         var envelope = input.Envelope;
@@ -88,13 +93,14 @@ public sealed partial class SnapshotServiceHost
             throw new ViceSnapshotCompatibilityException(ViceSnapshotErrorCode.ManagedValidationFailed,
                 "The saved VIC-20 READY drive requires a coordinated unit-8 1540 with the matching DOS ROM.");
 
+        var rawDisks = envelope.Modules.Where(module => module.Name.StartsWith("GCRIMAGE", StringComparison.Ordinal)).ToArray();
         if ((driveCpus.Length == 0 && machine is CoordinatorMachine)
+            || rawDisks.Length != 0 && !CanRestoreRawGcr(envelope, input.DriveNoneMask, rawDisks)
             || !input.StandardCartridge.IsDefault && !machine.Devices.GetAll<Vic20ExpansionCartPort>().Any()
             || input.JoyPort > 1
             || envelope.Modules.Any(module => module.Name is "IEEEVIA1" or "IEEEVIA2"
                 || module.Name.StartsWith("IMAGE", StringComparison.Ordinal)
                 || module.Name.StartsWith("P64IMAGE", StringComparison.Ordinal)
-                || module.Name.StartsWith("GCRIMAGE", StringComparison.Ordinal)
                 || module.Name.StartsWith("DRIVEROM", StringComparison.Ordinal)
                 || module.Name.StartsWith("VDRIVEIMAGE", StringComparison.Ordinal) && module.Length != header)
             || starting.Media.Any(item => item.IsAttached &&
@@ -103,6 +109,6 @@ public sealed partial class SnapshotServiceHost
             || machine.Devices.GetAll<Vic20ExpansionCartPort>().Any(port => port.AttachedKind != Vic20ExpansionCartKind.None))
             throw new ViceSnapshotCompatibilityException(ViceSnapshotErrorCode.ManagedValidationFailed,
                 "The VIC-20 session does not have a transfer for the requested disk, cartridge, or port payload.");
-        return driveCpus.Length;
+        return (driveCpus.Length, rawDisks.Length != 0);
     }
 }

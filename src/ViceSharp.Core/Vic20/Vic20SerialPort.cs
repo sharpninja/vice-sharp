@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
 using ViceSharp.Chips.Cpu;
 using ViceSharp.Chips.IEC;
@@ -26,7 +28,13 @@ internal sealed class Vic20SerialPort : IDevice
     private int? _trueDriveUnit;
     private IBusEndpoint? _trueDriveEndpoint;
 
-    /// <summary>Connect the shared traps to virtual IEC media on the existing legacy CPU path.</summary>
+    /// <summary>2026-12-22, ac-vic20-native-kernal-fetch-rom. Own the immutable translated snapshot image independently of mapped ROM data.</summary>
+    internal ImmutableArray<byte> NativeKernalFetch { get; set; }
+
+    /// <summary>
+    /// Connect the shared traps to virtual IEC media on the existing legacy CPU path.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-rom-trap-admission. Connect fetched trap dispatch.
+    /// </summary>
     internal Vic20SerialPort(Mos6502 cpu, IBus bus, IecDrive drive8, IecDrive drive9)
     {
         _drive8 = drive8;
@@ -38,7 +46,49 @@ internal sealed class Vic20SerialPort : IDevice
             _ => null
         });
         Traps = new KernalSerialTrap(cpu, bus, Server, 0, 0xEEB2, Sites);
-        cpu.SerialTrapHook = pc => (Server.HasDisk(8) || Server.HasDisk(9)) && Traps.TryHandle(pc);
+        cpu.SerialTrapHook = pc => HasVirtualDisk && Traps.TryHandle(pc);
+        cpu.RomTrapAdmission = static pc => pc >= 0xE000;
+        cpu.RomTrapHandler = active => IsTrapPatched(active.PC)
+            ? Traps.DispatchRomTrap(active.PC, mapped: false)
+            : uint.MaxValue;
+    }
+
+    /// <summary>
+    /// 2026-12-18, LDA ac-direct-fetch. Only KERNAL uses the translated window, with FFFD exclusive.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-rom-trap-admission.
+    /// Match VICE's translated KERNAL trap ROM without changing ordinary mapped ROM data.
+    /// 2026-12-19, ac-direct-fetch. Use scalar reads on portable hosts and permit explicit test selection.
+    /// </summary>
+    internal void ConnectKernalFetch(BasicBus bus, RomDevice kernal, Mos6502 cpu, bool? usePackedKernalFetch)
+    {
+        cpu.SerialTrapHook = null;
+        var packed = usePackedKernalFetch ?? (RuntimeInformation.ProcessArchitecture is Architecture.X86 or Architecture.X64);
+        if (packed)
+        {
+            bus.ConnectPackedInstructionReader(kernal, InKernalFetchWindow,
+                address => (uint)(ReadKernalInstructionByte(kernal, address)
+                    | (ReadKernalInstructionByte(kernal, (ushort)(address + 1)) << 8)
+                    | (ReadKernalInstructionByte(kernal, (ushort)(address + 2)) << 16)));
+        }
+        else
+        {
+            bus.ConnectScalarInstructionReader(kernal, InKernalFetchWindow, address => ReadKernalInstructionByte(kernal, address));
+        }
+    }
+
+    /// <summary>2026-12-19, ac-direct-fetch. Stock VICE's exclusive KERNAL bank limit applies to both direct modes.</summary>
+    private static bool InKernalFetchWindow(ushort address) => address is >= 0xE000 and < 0xFFFD;
+
+    private bool HasVirtualDisk => Server.HasDisk(8) || Server.HasDisk(9);
+
+    private bool IsTrapPatched(ushort address) => HasVirtualDisk && Traps.HasOriginalTrapSignature(address);
+
+    /// <summary>2026-12-22, ac-vic20-native-kernal-fetch-rom. Both direct fetch modes use the detached translated image after a VIC20ROM restore.</summary>
+    private byte ReadKernalInstructionByte(RomDevice kernal, ushort address)
+    {
+        if (!NativeKernalFetch.IsDefault)
+            return NativeKernalFetch[address - 0xE000];
+        return IsTrapPatched(address) ? (byte)0x02 : kernal.Peek(address);
     }
 
     /// <summary>

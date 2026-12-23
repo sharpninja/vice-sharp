@@ -36,6 +36,32 @@ public sealed partial class Via6522
     private RestoredTimers? _restoredTimers;
     private bool _restoredBusOpen;
 
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Track the native alarm schedule from cold reset for an optional idle drive.</summary>
+    internal bool TrackDriveIdleAlarms { get; set; }
+
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Report the first of the five VIA alarms relative to the opening clock.</summary>
+    internal ulong DriveIdleAlarmDistance()
+    {
+        if (_restoredTimers is not { } timers)
+            return ulong.MaxValue;
+
+        var next = Math.Min(timers.Timer1Alarm ?? ulong.MaxValue, timers.Timer2.LowAlarm ?? ulong.MaxValue);
+        next = Math.Min(next, timers.Timer2.UnderflowAlarm ?? ulong.MaxValue);
+        next = Math.Min(next, timers.Shift.Timer2Alarm ?? ulong.MaxValue);
+        next = Math.Min(next, timers.Shift.Phi2Alarm ?? ulong.MaxValue);
+        return next == ulong.MaxValue ? next : next - timers.Clock;
+    }
+
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Dispatch due alarms before a selectable drive fetch without advancing time.</summary>
+    internal void DispatchDriveIdleOpeningAlarms()
+    {
+        if (TrackDriveIdleAlarms && _restoredTimers is { } timers)
+        {
+            timers = DispatchRestoredTimer1Alarm(timers);
+            _restoredTimers = DispatchRestoredLowAndShiftAlarms(timers, timers.Clock);
+        }
+    }
+
     /// <summary>
     /// 2026-11-27, FR-VIA-001 ac-t2-native-cascaded-underflow. The owning
     /// board clock closes the T2 alarm after its guest bus access.
@@ -48,6 +74,19 @@ public sealed partial class Via6522
     /// </summary>
     private void TickRestoredTimers(RestoredTimers timers)
     {
+        timers = DispatchRestoredTimer1Alarm(timers);
+        timers = timers with { Clock = timers.Clock + 1 };
+        _t1Counter = timers.Timer1At(_t1Latch);
+        _restoredTimers = timers;
+        _restoredBusOpen = true;
+        if (!CloseRestoredViaAfterBus)
+            CompleteRestoredBusCycle();
+    }
+
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Process a due Timer 1 alarm at the opening source clock.
+    /// 2026-12-19, ac-vic20-live-via-timer1-interrupt. Preserve the board-specific assertion timestamp after restore.</summary>
+    private RestoredTimers DispatchRestoredTimer1Alarm(RestoredTimers timers)
+    {
         if (timers.Timer1Alarm is { } alarm && alarm == timers.Clock)
         {
             timers = timers with
@@ -57,15 +96,10 @@ public sealed partial class Via6522
             _t1Running = timers.Timer1Alarm.HasValue;
             _pb7TimerToggle = !_pb7TimerToggle;
             _ifr |= IfrTimer1;
-            RefreshIrq();
+            RefreshIrq(Timer1InterruptSourceClock?.Invoke());
         }
 
-        timers = timers with { Clock = timers.Clock + 1 };
-        _t1Counter = timers.Timer1At(_t1Latch);
-        _restoredTimers = timers;
-        _restoredBusOpen = true;
-        if (!CloseRestoredViaAfterBus)
-            CompleteRestoredBusCycle();
+        return timers;
     }
 
     /// <summary>
@@ -78,7 +112,12 @@ public sealed partial class Via6522
             return;
 
         _restoredBusOpen = false;
-        ulong sourceClock = timers.Clock - 1;
+        _restoredTimers = DispatchRestoredLowAndShiftAlarms(timers, timers.Clock - 1);
+    }
+
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Process due Timer 2 and shift alarms for the specified source clock.</summary>
+    private RestoredTimers DispatchRestoredLowAndShiftAlarms(RestoredTimers timers, ulong sourceClock)
+    {
         var t2 = timers.Timer2;
         var shift = timers.Shift;
         int shiftMode = GetShiftMode();
@@ -105,9 +144,9 @@ public sealed partial class Via6522
         }
 
         shift = DispatchRestoredShiftAlarms(shift, shiftMode, sourceClock);
-        _restoredTimers = timers with { Timer2 = t2, Shift = shift };
         _t2Running = t2.IrqAllowed;
         _t2Counter = t2.CounterAt(timers.Clock, (_acr & AcrT2PulseCountMask) != 0);
+        return timers with { Timer2 = t2, Shift = shift };
     }
 
     /// <summary>

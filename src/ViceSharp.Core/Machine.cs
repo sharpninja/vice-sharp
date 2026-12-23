@@ -119,6 +119,12 @@ internal sealed class Machine : IMachine
             return;
         }
 
+        if (_cpu.UsesVic20InstructionCore)
+        {
+            ResetVic20Board(powerUp: !warm);
+            return;
+        }
+
         ResetDevices(warm, _cpu);
         _cpu.Reset();
     }
@@ -136,6 +142,41 @@ internal sealed class Machine : IMachine
     }
 
     /// <summary>
+    /// 2026-12-19, TR-SYSTEM-CORE-001 ac-vic20-startup-reset-order.
+    /// Perform the first board reset and schedule the power cycle requested
+    /// by VICE's startup VSYNC callback at the next instruction boundary.
+    /// </summary>
+    internal void InitializeVic20Startup()
+    {
+        PowerUpVic20Ram(SystemClock.Vic20ResetClock);
+        ResetDevices(warm: false, _cpu, initialCycle: SystemClock.Vic20ResetClock, preserveVic20Ram: true);
+        _cpu.Reset();
+        _clock.QueueVic20StartupReset();
+    }
+
+    /// <summary>
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-host-action.
+    /// Apply VICE's power-up RAM fill before rebooting the VIC-20 into clock six.
+    /// 2026-12-19, TR-SYSTEM-CORE-001 ac-vic20-startup-reset-order.
+    /// Also service the already-powered startup reset, retaining RAM and registers.
+    /// </summary>
+    internal void ResetVic20Board(bool powerUp)
+    {
+        if (powerUp)
+            PowerUpVic20Ram(_clock.TotalCycles);
+        ResetDevices(warm: true, _cpu, initialCycle: SystemClock.Vic20ResetClock, preserveVic20Ram: true);
+        _cpu.CompleteVic20ResetVector();
+    }
+
+    /// <summary>2026-12-19, ac-vic20-seeded-power-up-ram. Clear physical color RAM only on a fresh power fill.</summary>
+    private void PowerUpVic20Ram(long sourceClock)
+    {
+        if (_devices.GetByRole(DeviceRole.SystemRam) is Vic20SystemRam ram && ram.PowerUp(sourceClock))
+            foreach (var color in _devices.GetAll<Vic20ColorRam>())
+                color.Reset();
+    }
+
+    /// <summary>
     /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-host-action.
     /// Keep the existing board reset sequence and defer the active CPU adapter's reset.
     /// 2026-11-26, FR-REU1764-REGISTERS-001 ac-reset. Initialize attached REU
@@ -143,7 +184,7 @@ internal sealed class Machine : IMachine
     /// 2026-11-26, TR-DET-001 ac-vice-random-stream. Execute board power-up
     /// at the current source clock before rebasing the CPU clock.
     /// </summary>
-    private void ResetDevices(bool warm, IClockedDevice cpu, long initialCycle = 0)
+    private void ResetDevices(bool warm, IClockedDevice cpu, long initialCycle = 0, bool preserveVic20Ram = false)
     {
         var c64 = _devices.GetByRole(DeviceRole.SystemRam) as C64MemoryMap;
         var motorAfterReset = c64?.CaptureCassetteMotorAfterCpuReset() ?? false;
@@ -155,7 +196,7 @@ internal sealed class Machine : IMachine
         {
             if (device is C64MemoryMap c64Memory)
                 c64Memory.WarmReset();
-            else
+            else if (!preserveVic20Ram || device is not (Vic20SystemRam or Vic20ColorRam))
                 device.Reset();
         }
         c64?.ApplyCassetteMotorAfterCpuReset(motorAfterReset);

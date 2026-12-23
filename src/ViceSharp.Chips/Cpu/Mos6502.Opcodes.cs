@@ -194,18 +194,21 @@ partial class Mos6502
                 P |= 0x04; // Set Interrupt Disable flag
                 PC = _bus.Read(0xFFFE);
                 PC |= (ushort)(_bus.Read(0xFFFF) << 8);
+                NotifySharedInstructionJump(PC);
                 break;
 
             // RTI - Return from Interrupt
             case 0x40:
                 P = Pop();
                 PC = PopWord();
+                NotifySharedInstructionJump(PC);
                 break;
 
             // RTS - Return from Subroutine
             case 0x60:
                 PC = PopWord();
                 PC++;
+                NotifySharedInstructionJump(PC);
                 break;
 
             // JMP - Jump
@@ -673,6 +676,8 @@ partial class Mos6502
         _pc = shouldBranch
             ? (ushort)((_instructionPC + 2) + offset)
             : (ushort)(_instructionPC + 2);
+        if (shouldBranch)
+            NotifySharedInstructionJump(_pc);
         _visiblePC = _pc;
     }
 

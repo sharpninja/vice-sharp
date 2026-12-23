@@ -67,13 +67,15 @@ public sealed partial class C1541DriveMechanismDevice
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-branch-so.
     /// Rotate at the drive CPU's V-dependent branch sample and deliver any pending SO edge.
     /// 2026-11-27, ac-c64-native-c1541-status-so. Use the same source-clock operation for PHP.
+    /// 2026-12-18, FR-MOS6502-OP-BVC-REL-001 ac-1541-overflow-input.
+    /// Sample the source timestamp even when the branch calls after closing FETCH.
     /// </summary>
     internal void SampleNativeOverflowInput()
     {
         if (_nativeRotation is not { } current || SourceClock is not { } clock)
             return;
 
-        _nativeRotation = AdvanceNativeRotation(current, clock.CpuBusSourceClock, 0);
+        _nativeRotation = AdvanceNativeRotation(current, (ulong)Math.Max(0, clock.TotalCycles - 1), 0);
         FlushPendingByteReadyEdge();
     }
 
