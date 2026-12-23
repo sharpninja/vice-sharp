@@ -22,7 +22,7 @@ namespace ViceSharp.TestHarness.Vic20;
 /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-01/ac-02/ac-03 and TEST-SNP-002.
 /// Compare the detached board state from both retained stock xvic fixtures.
 /// </summary>
-public sealed class Vic20NativeSnapshotStagingTests
+public sealed partial class Vic20NativeSnapshotStagingTests
 {
     /// <summary>2026-11-28, ac-vic20-native-maincpu-pending-nmi. Check the first fetch and the sequenced vector without an asserted VIA pin.</summary>
     /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001 (existing criteria: ac-01, ac-02, ac-03, ac-vic20-native-maincpu-pending-nmi). Analyzer maintenance preserves the original assertions, inputs, ordering, context and public contract. These references retain existing requirement context and do not add coverage or acceptance.</remarks>
@@ -171,6 +171,7 @@ public sealed class Vic20NativeSnapshotStagingTests
         var rejected = await service.RestoreSnapshotAsync(new RestoreSnapshotRequest(session.SessionId,
             new SnapshotDto(SnapshotServiceHost.NativeSnapshotFormat, 100002, withoutPayload)), cancellation);
         Assert.Equal(RpcStatusCode.InvalidArgument, rejected.Status.Code);
+        await AssertUnsupportedCartSelectorsRejectBeforeNative(registry, session, withCart, carts.Offset, cart.Length, cancellation);
 
         var reader = new Vic20ViceSnapshotReader(new ViceNativeFactory(), new ViceVsfEnvelopeValidator());
         var input = reader.Prepare(withCart);
@@ -311,12 +312,15 @@ public sealed class Vic20NativeSnapshotStagingTests
         Assert.Equal(stock, reads);
     }
 
-    /// <summary>2026-11-28, ac-vic20-native-ready-host-branch-clocks. Observe the host CPU without changing device mappings.</summary>
+    /// <summary>
+    /// 2026-11-28, ac-vic20-native-ready-host-branch-clocks. Observe the host CPU without changing device mappings.
+    /// 2026-12-22, TR-LOCKSTEP-VSF-001/ac-vic20-ready-mapped-fetch-observer. Select the mapped fetch reference used by the retained physical reads.
+    /// </summary>
     private sealed class Vic20CpuBusBuilder(ArchitectureBuilder inner, Action<C64CpuBusTransfer> observe) : IArchitectureBuilder
     {
         /// <inheritdoc />
         public IMachine Build(IArchitectureDescriptor descriptor) => descriptor is Vic20Descriptor
-            ? inner.BuildVic20Machine(descriptor, bus => new C64CpuBusCapture(bus, observe))
+            ? inner.BuildVic20Machine(descriptor, bus => new C64CpuBusCapture(bus, observe), usePackedKernalFetch: false)
             : inner.Build(descriptor);
     }
 
@@ -426,7 +430,7 @@ public sealed class Vic20NativeSnapshotStagingTests
 
         AssertStaged1540Export(board, prepared, bytes, driveClock, driveLastHost);
 
-        var machine = MachineTestFactory.CreateVic20Machine(string.Equals(standard, "pal", StringComparison.Ordinal) ? "vic20" : "vic20ntsc");
+        var machine = CreateVic20AtStartupBoundary(standard);
         var bus = Assert.IsType<BasicBus>(machine.Bus);
         var physicalRam = Assert.IsType<Vic20SystemRam>(machine.Devices.GetByRole(DeviceRole.SystemRam));
         var colorRam = Assert.IsType<Vic20ColorRam>(bus.FindAddressSpace<Vic20ColorRam>());
@@ -484,6 +488,44 @@ public sealed class Vic20NativeSnapshotStagingTests
         BinaryPrimitives.WriteInt32LittleEndian(selector.AsSpan(header), -2);
         selector[header + 4] = 1;
         BinaryPrimitives.WriteInt32LittleEndian(selector.AsSpan(header + 5), -2);
+    }
+
+    /// <summary>2026-12-22, TR-LOCKSTEP-VSF-001 ac-vic20-native-standard-cart. Unsupported selectors fail preflight without acquiring xvic.</summary>
+    private static async Task AssertUnsupportedCartSelectorsRejectBeforeNative(EmulatorRuntimeRegistry registry,
+        EmulatorRuntimeSession session, byte[] supported, int selectorOffset, int cartModuleSize, CancellationToken cancel)
+    {
+        const int header = ViceVsfEnvelopeValidator.ModuleHeaderLength;
+        int cartPayload = supported.Length - cartModuleSize + header;
+        var factory = new CartPreflightNativeProbe();
+        var reader = new Vic20ViceSnapshotReader(factory, new ViceVsfEnvelopeValidator());
+        var service = new SnapshotServiceHost(registry, factory);
+        const string message = "The VIC-20 snapshot cartridge is outside the supported standard ROM layouts.";
+        foreach (int offset in new[] { selectorOffset + header, cartPayload, cartPayload + sizeof(uint) })
+        {
+            var unsupported = (byte[])supported.Clone();
+            BinaryPrimitives.WriteInt32LittleEndian(unsupported.AsSpan(offset), 1);
+            var failure = Assert.Throws<ViceSnapshotCompatibilityException>(() => reader.Prepare(unsupported));
+            Assert.Equal(ViceSnapshotErrorCode.ManagedValidationFailed, failure.Code);
+            Assert.Equal(message, failure.Message);
+            var response = await service.RestoreSnapshotAsync(new RestoreSnapshotRequest(session.SessionId,
+                new SnapshotDto(SnapshotServiceHost.NativeSnapshotFormat, 100002, unsupported)), cancel).ConfigureAwait(false);
+            Assert.Equal(RpcStatusCode.FailedPrecondition, response.Status.Code);
+            Assert.Equal(message, response.Status.Message);
+            Assert.Equal(0, factory.Acquisitions);
+        }
+    }
+
+    /// <summary>2026-12-22, ac-vic20-native-standard-cart. Count every forbidden native acquisition at the public boundary.</summary>
+    private sealed class CartPreflightNativeProbe : IViceNativeFactory
+    {
+        internal int Acquisitions { get; private set; }
+
+        public ValueTask<IViceNativeLease> AcquireAsync(ViceMachineKind machine, ViceMachineModel model,
+            TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            Acquisitions++;
+            throw new InvalidOperationException("Unsupported cartridge media passed preflight.");
+        }
     }
 
     /// <summary>Writes the unchanged generic cartridge module header before its ROM fixture bytes.</summary>
@@ -730,8 +772,9 @@ public sealed class Vic20NativeSnapshotStagingTests
 
     }
 
-    /// <summary>Runs the original contiguous operation at the same execution point.</summary>
-    /// <remarks>2026-12-12 size follow-up, TR-LOCKSTEP-VSF-001/ac-vic20-native-fsdrive-filename. Preserve the original ordered observations, fixture literals, assertions, argument aliases and synchronous callback boundaries. No await or acceptance change.</remarks>
+    /// <summary>Exercise the restored filename state through the guest's real serial ROM entry points.</summary>
+    /// <remarks>2026-12-12 size follow-up, TR-LOCKSTEP-VSF-001/ac-vic20-native-fsdrive-filename. Preserve the original ordered observations, fixture literals, assertions, argument aliases and synchronous callback boundaries. No await or acceptance change.
+    /// 2026-12-22, ac-vic20-fsdrive-two-clock-trap. Enter through the translated register import and observe both stock fetch clocks before asserting the trap continuation.</remarks>
     private static void SeedVic20RollbackState(Vic20SystemRam physicalRam, Vic20ColorRam colorRam, BasicBus bus, Vic20KeyboardMatrix keyboard, Datasette tape, Mos6561 vic, Vic20ViceSnapshotReader.StagedState staged, byte previousRam, byte previousColor)
     {
         physicalRam.Write(0x1000, previousRam);
@@ -873,17 +916,28 @@ public sealed class Vic20NativeSnapshotStagingTests
 
         void InvokeKernalPrimitive(ushort address, byte value)
         {
-            cpu.PC = address;
+            cpu.SetNextInstructionAddress(address);
             bus.Write(0x95, value);
+            machine.Clock.Step();
+            Assert.Equal(address, cpu.PC);
             machine.Clock.Step();
             Assert.Equal((ushort)0xEEB2, cpu.PC);
         }
 
     }
 
+    /// <summary>2026-12-22, TR-LOCKSTEP-VSF-001/ac-vic20-fsdrive-two-clock-trap. Finish both stock reset epochs and retire the second LDX before redirecting to a serial entry point.</summary>
+    private static IMachine CreateVic20AtStartupBoundary(string standard)
+    {
+        var machine = MachineTestFactory.CreateVic20Machine(string.Equals(standard, "pal", StringComparison.Ordinal) ? "vic20" : "vic20ntsc");
+        MachineTestFactory.CompleteVic20Startup(machine);
+        machine.Clock.Step();
+        return machine;
+    }
+
     /// <summary>Runs the original contiguous operation at the same execution point.</summary>
     /// <remarks>2026-12-12 size follow-up, TR-LOCKSTEP-VSF-001/ac-vic20-native-public-ready-restore. Preserve the original ordered observations, fixture literals, assertions, argument aliases and synchronous callback boundaries. No await or acceptance change.</remarks>
-    private static (EmulatorRuntimeRegistry registry, EmulatorRuntimeSession standalone, EmulatorRuntimeSession session, CoordinatorMachine rig, IMachine drive, SnapshotDto saved, ISnapshotService service) CreateReadyRestoreSessions(Vic20CpuBusBuilder capture, string profile, byte[] bytes)
+    private static (EmulatorRuntimeRegistry registry, EmulatorRuntimeSession standalone, EmulatorRuntimeSession session, CoordinatorMachine rig, IMachine drive, SnapshotDto saved, ISnapshotService service) CreateReadyRestoreSessions(IArchitectureBuilder capture, string profile, byte[] bytes)
     {
         var factory = new DefaultEmulatorRuntimeFactory(capture, [new Vic20Descriptor(profile)], profile);
         var registry = new EmulatorRuntimeRegistry();

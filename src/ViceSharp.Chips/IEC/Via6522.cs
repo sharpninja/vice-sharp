@@ -180,6 +180,14 @@ public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptS
     /// </summary>
     internal Action? PortAReading { get; set; }
 
+    /// <summary>
+    /// 2026-12-19, TR-SYSTEM-CORE-001. Supply the board's interrupt source
+    /// timestamp when the Timer 1 zero alarm fires.
+    /// 2026-12-22, TEST-ARCH-CHIPGLUE-001. The board-specific criterion is
+    /// documented at the clock binding. The reusable chip takes a callback.
+    /// </summary>
+    internal Func<long>? Timer1InterruptSourceClock { get; set; }
+
     /// <summary>Port B external input function.</summary>
     public Func<byte>? PortBInput { get; set; }
 
@@ -198,6 +206,7 @@ public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptS
     internal Action<byte>? PeripheralControlWriting { get; set; }
 
     /// <inheritdoc />
+    /// <remarks>2026-12-19, ac-drive-rom-idle-trap. Start the alarm timeline with all five native alarms disabled.</remarks>
     public void Reset()
     {
         _portAOutput = 0;
@@ -211,7 +220,9 @@ public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptS
         _t2BusVisible = 0xFFFF;
         _t1Running = false;
         _t1AfterAlarmPhase = 0;
-        _restoredTimers = null;
+        _restoredTimers = TrackDriveIdleAlarms ? new RestoredTimers(0, 0, null, 0xFF,
+            new RestoredTimer2(0, null, null, 0xFF, 0xFF, false, false),
+            new RestoredShift(16, null, null, true, true, true)) : null;
         _restoredBusOpen = false;
         _t2Running = false;
         _t1ZeroStatePending = false;
@@ -468,15 +479,20 @@ public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptS
         };
     }
 
-    /// <inheritdoc />
-    public void Tick()
+    /// <summary>2026-12-19, ac-jam-host-action. Sample both counters without clocking the VIA before a selectable drive fetch.</summary>
+    internal void CaptureBusVisibleCounters()
     {
         // Snapshot pre-advance counters for CPU Read this phi2 (VICE access at
         // maincpu_clk before CLK_INC). Peek keeps post-Tick counters so end-of-
         // cycle dumps match native export after maincpu_clk++.
         _t1BusVisible = _t1Counter;
         _t2BusVisible = _t2Counter;
+    }
 
+    /// <inheritdoc />
+    public void Tick()
+    {
+        CaptureBusVisibleCounters();
         // CA2/CB2 pulse-output mode 101: each non-zero counter represents one
         // remaining phi2 cycle that the corresponding line must stay low. The
         // trigger (ORA read for CA2, ORB write for CB2) sets the counter to 1
@@ -898,7 +914,7 @@ public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptS
             {
                 _t1ZeroStatePending = false;
                 _ifr |= IfrTimer1;
-                RefreshIrq();
+                RefreshIrq(Timer1InterruptSourceClock?.Invoke());
                 if ((_acr & AcrT1Pb7Mask) != 0)
                 {
                     if (t1Continuous)
@@ -922,7 +938,7 @@ public sealed partial class Via6522 : IClockedDevice, IAddressSpace, IInterruptS
                 {
                     // One-shot: fire on the 0 sample (N+1 from load).
                     _ifr |= IfrTimer1;
-                    RefreshIrq();
+                    RefreshIrq(Timer1InterruptSourceClock?.Invoke());
                     if ((_acr & AcrT1Pb7Mask) != 0)
                         _pb7TimerToggle = true;
                     DisarmTimer1Alarm();

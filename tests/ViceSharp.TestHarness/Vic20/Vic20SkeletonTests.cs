@@ -122,16 +122,14 @@ public sealed class Vic20SkeletonTests
         Assert.NotEqual((ushort)0, expected);
     }
 
+    /// <summary>2026-12-22, TR-SYSTEM-CORE-001/ac-vic20-startup-reset-order. Count the first thousand steps across both reset epochs.</summary>
     [Fact]
     public void Vic20Machine_FirstThousandCycles_DoNotThrow_AndAdvanceClock()
     {
         var machine = MachineTestFactory.CreateVic20Machine();
-        var start = machine.Clock.TotalCycles;
-
-        for (var i = 0; i < 1000; i++)
-            machine.Clock.Step();
-
-        Assert.Equal(start + 1000, machine.Clock.TotalCycles);
+        MachineTestFactory.CompleteVic20Startup(machine);
+        machine.Clock.Step(997);
+        Assert.Equal(1004L, machine.Clock.TotalCycles);
     }
 
     [Fact]

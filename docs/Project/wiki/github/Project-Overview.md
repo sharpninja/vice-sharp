@@ -28,7 +28,7 @@ The console starts PRGs at their load address. For a BASIC PRG, let the desktop 
 
 ## Install
 
-The current release is **v1.4.0**. The [GitHub release](https://github.com/sharpninja/vice-sharp/releases/tag/v1.4.0) includes the Windows MSI and NuGet packages.
+The current release is **v1.5.3**. The [GitHub release](https://github.com/sharpninja/vice-sharp/releases/tag/v1.5.3) includes the Windows MSI, Linux AppImage, and NuGet packages.
 
 ```pwsh
 # Desktop UI as a dotnet global tool (command: vicesharp)
@@ -44,6 +44,8 @@ dotnet add package ViceSharp.Core
 Individual packages (`ViceSharp.Protocol`, `ViceSharp.Monitor`, `ViceSharp.Launcher`, `ViceSharp.AdhocHelper`, `ViceSharp.Host`, `ViceSharp.SourceGen`, and the `ViceSharp.Host.MacOS` / `Android` / `iOS` shells) are published alongside the bundle. Xbox/UWP is outside the supported product scope; its source remains frozen legacy. The Windows desktop app is also packaged as a self-contained MSI (Nuke `PublishMsi`) with winget metadata (`PublishWinget`, package id `sharpninja.ViceSharp`).
 
 ### Linux: install for your user
+
+Download the AppImage for your architecture from the [GitHub releases](https://github.com/sharpninja/vice-sharp/releases), mark it executable, and run it. The image bundles the .NET runtime. On a system without FUSE, run it with `--appimage-extract-and-run`.
 
 Run Nuke `DeployUser` as your regular user on Linux with a .NET SDK compatible with [global.json](global.json) (currently 10.0.301 or a later 10.0 feature band). It publishes a self-contained Release build for `x86_64` or `aarch64` and installs the app, launcher, desktop entry, and icon for that user.
 
@@ -85,7 +87,7 @@ Both targets accept `--package-version-override X.Y.Z`; when omitted, they use t
 
 - **C64:** Bounded x64sc lockstep and checkpoint suites exist, including historical 100,000-cycle and multi-frame receipts. Full classic VICE behavior and edge-case parity are being re-audited against active FR/TR/TEST acceptance criteria.
 - **VIC-20:** Historical PAL and NTSC 10-second A/X/Y/S/P/PC receipts exist, plus scoped video, cartridge, flash, and audio tests. Full xvic parity is not yet accepted. Follow [PLAN-VICE-IMMUTABLE-001](docs/plans/PLAN-VICE-IMMUTABLE-001.md) and [PLAN-VSFLOCKSTEP-001](docs/plans/PLAN-VSFLOCKSTEP-001.md).
-- **Snapshots:** The current host routes C64 snapshots through `vice-sharp.machine-snapshot.v2` and non-C64 snapshots through `vice-sharp.runtime-snapshot.v1`. Managed VSF staging already exists in the test harness, but normal public and desktop save/load paths do not yet use canonical native VICE `.vsf`. Proprietary formats are not a substitute for the required VICE format.
+- **Snapshots:** The public host loads supported native VICE VSF snapshots through the native restore bridge. VIC-20 PAL and NTSC each passed 100,000-cycle post-restore comparisons for READY and combined cartridge, tape, and drive checkpoints. The host still writes managed snapshot formats. Native VSF capture and product routing are tracked in [the native snapshot plan](docs/plans/PLAN-VSFLOCKSTEP-001.md).
 - **Native boundary:** The checked-in `native/vice` revision is the immutable reference. Phase D was accepted after Linux and Windows verified the pinned observers and all 11 Slice 1 cases, including C64 snapshots from MOS6569 and MOS8565. See the [Phase D plan](docs/plans/PLAN-NATIVERESTORE-001.md) and [two-host exit receipt](docs/receipts/native-vice/20261021T075500-phase-d-exit-linux/README.md#2026-11-23-phase-d-acceptance).
 - **VIC-20 settings:** The current Avalonia working tree binds VIC-20 memory and expansion sections to `IsVic20Selected`, and the ViewModel raises visibility changes when the selected profile changes or settings load.
 - **Product scope:** Avalonia desktop and Console are supported product shells. Microsoft Store and Xbox/UWP are cancelled legacy source, not current targets.
@@ -144,6 +146,8 @@ build.cmd Compile     # Windows
 | `PublishMsi` | Publish the self-contained desktop app and package `artifacts/installer/ViceSharp.msi` |
 | `InstallMsi` | Install the locally built MSI |
 | `PublishWinget` | Generate winget package metadata for the MSI |
+| `PackAppImage` | Build a self-contained Linux desktop AppImage using `appimagetool` on `PATH` or `--app-image-tool` |
+| `PublishAppImage` | Build and upload the AppImage to the existing GitHub release for the tag on `HEAD` |
 | `CiTest` | CI-ready variant of `Test`: restores and builds in-job, then stages hash-pinned ROMs via `EnsureCiRomRoot` when the agent has no VICE data root |
 | `ParityTest` | Run the whole VICE-parity suite (`Category=Parity`), including quarantined `ParityPending` tests (remediation burn-down) |
 | `PackNuget` | Pack the `ViceSharp.Core` bundle and the individual NuGet packages into `artifacts/packages`, verifying package contents |

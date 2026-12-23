@@ -13,7 +13,7 @@
 
 This document indexes ViceSharp Technical Requirements (TRs). TRs define architecture constraints and non-functional qualities derived from Vice-Sharp architecture, not from classic VICE implementation choices.
 
-> **Index scope note (2026-07-08):** The tables below are a hand-maintained snapshot frozen at the 2026-05-13 requirement set. TRs added after 2026-05 (for example TR-SID-ORACLE-001, TR-LOCKSTEP-VSF-001, TR-AUDIO-WARP-001, TR-CYCLE-PACE-001, TR-PARITY-GATE-001, and the TR-VIC-*/TR-TICKHIST-*/TR-MEM-PAGE-* families cited by tests) are managed in the MCP requirements store; the generated wiki export (`PublishWiki` target) is the authoritative, complete TR index. Do not hand-extend the tables below; register new TRs through the MCP requirements store.
+> **Index scope note (2026-07-08):** The tables below are a hand-maintained snapshot of the 2026-05-13 requirement set. For later requirements, consult the [exported QBrain requirements matrix](../../Project/wiki/github/Requirements-Matrix.md) and its export date. Register new TRs through the MCP requirements store.
 
 ## TR Document Index
 

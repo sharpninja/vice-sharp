@@ -251,8 +251,11 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
     /// <remarks>
     /// FR-PRF-005, FR-VIC20-001..006.
     /// 2026-12-12, FR-VIC20-001 and TR-CYCLE-001 ac-04. Factor ordered board setup into private helpers.
+    /// 2026-12-18, FR-VIC20-002/ac-blk0-open-video-bus. Bind unmapped BLK0 to the VIC-I latches and color RAM.
+    /// 2026-12-18, FR-VIC20-002/ac-cpu-video-latch-refresh. Supply the unclaimed I/O window and physical color sampler.
     /// </remarks>
-    internal IMachine BuildVic20Machine(IArchitectureDescriptor descriptor, Func<IBus, IBus>? decorateCpuBus = null)
+    internal IMachine BuildVic20Machine(IArchitectureDescriptor descriptor, Func<IBus, IBus>? decorateCpuBus = null,
+        bool? usePackedKernalFetch = null)
     {
         ValidateMachineRoms(descriptor);
 
@@ -262,11 +265,14 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         var nmiLine = new InterruptLine(InterruptType.Nmi);
         // 2026-11-28, TR-LOCKSTEP-VSF-001 ac-vic20-native-ready-host-branch-clocks.
         // xvic and the 1541 share the branch transfers. Their interrupt wiring differs.
+        // 2026-12-18, FR-MOS6502-OP-LDA-IMM-001 ac-mapped-fetch and the mapped LDA variants.
+        // Use the shared load phases with VIC-20's separate transfer clocks.
         var cpu = new Mos6502(decorateCpuBus is null ? bus : decorateCpuBus(bus),
-            useDriveInstructionCoreTiming: false, useInstructionCoreBranchTiming: true);
+            useDriveInstructionCoreTiming: false, useSharedInstructionCoreTiming: true);
         var clock = new SystemClock(descriptor.MasterClockHz, cpu, irqLine, nmiLine);
         var profile = (descriptor as IProfiledArchitectureDescriptor)?.MachineProfile;
         var ram = RegisterVic20Ram(descriptor, profile, bus, deviceRegistry);
+        clock.Vic20PowerRam = ram;
         var chargenRom = RegisterVic20Roms(descriptor, profile, ram, bus, deviceRegistry);
 
         // Color RAM at $9400-$97FF: 4-bit cells + open-bus high nibble
@@ -274,6 +280,8 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         // color cells (c=577850 mA=$01 nA=$91 at $966E).
         var colorRam = new Vic20ColorRam(bus);
         bus.RegisterDevice(colorRam);
+        bus.ConfigureCpuVideoBus((Vic20MemoryLayout.Exp3KStart, Vic20MemoryLayout.Exp3KEnd), (0x9000, 0x9FFF),
+            address => colorRam.Span[address & 0x03FF]);
 
         var (via1, via2) = RegisterVic20Vias(bus, nmiLine, irqLine, clock, deviceRegistry);
 
@@ -290,19 +298,25 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         var tapeRead = ConnectVic20Tape(profile, via1, via2, clock, deviceRegistry);
         ConnectVic20Ports(descriptor, via1, bus, deviceRegistry);
         var vic = RegisterVic20Video(descriptor, profile, bus, irqLine, colorRam, chargenRom, ram, keyboard, via1);
-        RegisterVic20Devices(descriptor, profile, bus, clock, deviceRegistry, cpu, vic, tapeRead);
+        // 2026-12-22, FR-VIC20-001 ac-vici-native-raster-register-counter. Use the source clock for CPU reads and peeks.
+        vic.ReadBoardSourceClock = () => clock.CpuBusSourceClock;
+        RegisterVic20Devices(descriptor, profile, bus, clock, deviceRegistry, cpu, vic, tapeRead, usePackedKernalFetch);
 
         var pubSub = ConnectMachinePubSub(bus, cpu);
         var machine = new Machine(descriptor, bus, clock, deviceRegistry, cpu, pubSub);
-        machine.Reset();
+        // 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-host-action.
+        clock.ResetVic20Board = machine.ResetVic20Board;
+        machine.InitializeVic20Startup();
         return machine;
     }
 
     /// <summary>
     /// 2026-12-12, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
     /// Build the drive with ordered private setup helpers, preserving reset and SO callback wiring.
+    /// 2026-12-18, TEST-MOS6502-OP-NOP-ZP04-001 ac-shared-binding.
+    /// An optional CPU bus decorator observes transfers on the same 1541 board.
     /// </summary>
-    private IMachine BuildC1541Machine(IArchitectureDescriptor descriptor)
+    internal IMachine BuildC1541Machine(IArchitectureDescriptor descriptor, Func<IBus, IBus>? decorateCpuBus = null)
     {
         ValidateMachineRoms(descriptor);
 
@@ -314,12 +328,14 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         // 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
         // The stock drive pairs mapped return-address writes before advancing its clock.
         // 2026-11-27, ac-c64-native-c1541-taken-branch-resume. The same core clocks each mapped branch read.
-        var cpu = new Mos6502(bus, useDriveInstructionCoreTiming: true);
+        var cpu = new Mos6502(decorateCpuBus is null ? bus : decorateCpuBus(bus), useDriveInstructionCoreTiming: true);
         var clock = new SystemClock(descriptor.MasterClockHz, cpu, irqLine);
 
         RegisterC1541Ram(descriptor, bus, deviceRegistry);
         RegisterC1541Vias(descriptor, bus, irqLine, clock, deviceRegistry);
-        RegisterC1541Rom(descriptor, bus, deviceRegistry);
+        var rom = RegisterC1541Rom(descriptor, bus, deviceRegistry);
+        if (descriptor is IDriveArchitectureDescriptor { TrapIdle: true })
+            BindC1541IdleTrap(cpu, clock, deviceRegistry, rom);
 
         clock.Register(cpu);
         deviceRegistry.Add(cpu, DeviceRole.DriveCpu);
@@ -668,6 +684,9 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         // Uninstalled regions fall through to BasicBus last-data open bus
         // (VICE vic20_cpu_last_data). ROMs and I/O overlay via register order.
         var ram = new Vic20SystemRam(ramBlocks);
+        // 2026-12-19, TR-DET-001 ac-vic20-seeded-power-up-ram.
+        var seed = profile?.SystemCore.StartupRandomSeed ?? (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        ram.ConnectStartupRandom(seed);
         bus.RegisterDevice(ram);
         deviceRegistry.Add(ram, DeviceRole.SystemRam);
 
@@ -710,6 +729,8 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
 
     /// <summary>
     /// 2026-12-12, FR-VIC20-003 and TR-CYCLE-001 ac-04. Preserve VIA interrupt, clock and device registration order.
+    /// 2026-12-19, ac-vic20-live-via-timer1-interrupt. A Timer 1 alarm stamps
+    /// the CPU edge one source clock after the flag.
     /// </summary>
     private static (Via6522 Via1, Via6522 Via2) RegisterVic20Vias(BasicBus bus,
         InterruptLine nmiLine, InterruptLine irqLine, SystemClock clock, DeviceRegistry deviceRegistry)
@@ -722,7 +743,10 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
             SourceId = new DeviceId(0x0005),
             BaseAddress = 0x9110,
             Size = 0x0010,
+            Timer1InterruptSourceClock = () => clock.TotalCycles,
         };
+        // 2026-12-19, FR-VIC20-003 ac-vic20-live-via-timer1-interrupt:
+        // bind the IRQ timestamp to the board clock for each VIA.
         var via2 = new Via6522(bus, irqLine)
         {
             Id = new DeviceId(0x0006),
@@ -730,6 +754,7 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
             SourceId = new DeviceId(0x0006),
             BaseAddress = 0x9120,
             Size = 0x0010,
+            Timer1InterruptSourceClock = () => clock.TotalCycles,
         };
         bus.RegisterDevice(via1);
         bus.RegisterDevice(via2);
@@ -858,7 +883,7 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
     /// </summary>
     private static void RegisterVic20Devices(IArchitectureDescriptor descriptor, IMachineProfile? profile,
         BasicBus bus, SystemClock clock, DeviceRegistry deviceRegistry, Mos6502 cpu,
-        Mos6561 vic, DatasetteReadBinding? tapeRead)
+        Mos6561 vic, DatasetteReadBinding? tapeRead, bool? usePackedKernalFetch)
     {
         // VICE CLK_INC: CPU bus access first, then vic_cycle() (vic20cpu.c).
         // Register CPU before VIC so Phi2 tick order matches that interleave;
@@ -892,7 +917,10 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
         var drive9 = new IecDrive(9);
         deviceRegistry.Add(drive8);
         deviceRegistry.Add(drive9);
-        deviceRegistry.Add(new Vic20SerialPort(cpu, bus, drive8, drive9));
+        var serial = new Vic20SerialPort(cpu, bus, drive8, drive9);
+        deviceRegistry.Add(serial);
+        var kernal = (RomDevice)deviceRegistry.GetByRole(DeviceRole.KernalRom)!;
+        serial.ConnectKernalFetch(bus, kernal, cpu, usePackedKernalFetch);
 
     }
 
@@ -942,8 +970,9 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
 
     /// <summary>
     /// 2026-12-12, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-vector. Retain DOS ROM selection and mapped registration.
+    /// 2026-12-19, ac-drive-rom-idle-trap. Return the live ROM so trap eligibility follows ROM replacement.
     /// </summary>
-    private void RegisterC1541Rom(IArchitectureDescriptor descriptor, BasicBus bus, DeviceRegistry deviceRegistry)
+    private RomDevice RegisterC1541Rom(IArchitectureDescriptor descriptor, BasicBus bus, DeviceRegistry deviceRegistry)
     {
         // 16KB drive DOS ROM at $C000-$FFFF.
         var romDescriptor = descriptor.Devices.First(d => d.Role == DeviceRole.DriveRom);
@@ -957,7 +986,30 @@ public sealed class ArchitectureBuilder : IArchitectureBuilder
             romBytes);
         bus.RegisterDevice(rom);
         deviceRegistry.Add(rom, DeviceRole.DriveRom);
+        return rom;
+    }
 
+    /// <summary>
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-drive-rom-idle-trap.
+    /// The pinned 1541 ROM mapping reads the original JMP. Its signature
+    /// configures the handler address and continuation without patching mapped bytes.
+    /// </summary>
+    private static void BindC1541IdleTrap(Mos6502 cpu, SystemClock clock, DeviceRegistry devices, RomDevice rom)
+    {
+        const ushort trapAddress = 0xEC9B;
+        const ushort continuation = 0xEBFF;
+        cpu.ResolveDriveIdleTrap = pc =>
+        {
+            if (pc is not (trapAddress or ushort.MaxValue))
+                return null;
+            bool valid = rom.Peek(trapAddress) == 0x4C && rom.Peek(trapAddress + 1) == 0xFF
+                && rom.Peek(trapAddress + 2) == 0xEB;
+            var match = valid ? trapAddress : ushort.MaxValue;
+            return pc == match ? valid ? continuation : ushort.MaxValue : null;
+        };
+        cpu.RequestDriveIdleAdvance = clock.RequestDriveIdleAdvance;
+        foreach (var via in devices.GetAll<Via6522>())
+            via.TrackDriveIdleAlarms = true;
     }
 
     /// <summary>

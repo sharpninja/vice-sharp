@@ -644,7 +644,7 @@ partial class Mos6502
             switch (_fetch.Opcode)
             {
                 case 0x0B or 0x2B or 0x4B or 0x6B or 0xCB:
-                    ApplyUndocumentedImmediate(_fetch.Low);
+                    cpu.ApplyLatchedUndocumentedImmediate(_fetch.Opcode, _fetch.Low);
                     AdvancePc(2);
                     break;
                 case 0x0A or 0x2A or 0x4A or 0x6A:
@@ -1316,16 +1316,11 @@ partial class Mos6502
         /// <summary>
         /// 2026-11-26, FR-MOS6510-OP-ANE-IMM-001 and FR-MOS6510-OP-LXA-IMM-001
         /// ac-result/ac-successor. Consume the hold marker and apply the ALU after the operand closes.
+        /// 2026-12-19, FR-MOS6502-OP-ANE-IMM-001 ac-immediate-result. Share the ALU with stock MOS6502.
         /// </summary>
         private void CompleteHeldImmediate()
         {
-            var ane = _fetch.Opcode == 0x8B;
-            var magic = ane && !_heldSensitiveCycle ? 0xEF : 0xEE;
-            var result = (byte)((cpu.A | magic) & _fetch.Low & (ane ? cpu.X : byte.MaxValue));
-            cpu.A = result;
-            if (!ane)
-                cpu.X = result;
-            cpu.UpdateNZ(result);
+            cpu.ApplyLatchedUndocumentedImmediate(_fetch.Opcode, _fetch.Low, _heldSensitiveCycle);
             AdvancePc(2);
             _heldSensitiveCycle = false;
             LastOpcode = 0x80;
@@ -1404,36 +1399,6 @@ partial class Mos6502
                 cpu.SBC(value);
             else
                 cpu.ADC(value);
-        }
-
-        /// <summary>
-        /// 2026-11-26, FR-MOS6510-ISA-001 ac-01/ac-03 and TR-CYCLE-001 ac-04.
-        /// Apply the latched ANC, ASR, ARR or SBX operand without an
-        /// extra bus access. SBX leaves A unchanged and ignores C and D.
-        /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-immediate-so. Share ARR arithmetic with the drive CPU.
-        /// </summary>
-        private void ApplyUndocumentedImmediate(byte value)
-        {
-            switch (_fetch.Opcode)
-            {
-                case 0x0B or 0x2B:
-                    cpu.A &= value;
-                    cpu.P = (byte)((cpu.P & 0xFE) | (cpu.A >> 7));
-                    cpu.UpdateNZ(cpu.A);
-                    break;
-                case 0x4B:
-                    cpu.A = cpu.LSR((byte)(cpu.A & value));
-                    break;
-                case 0x6B:
-                    cpu.ApplyArr(value);
-                    break;
-                case 0xCB:
-                    var difference = (cpu.A & cpu.X) - value;
-                    cpu.X = unchecked((byte)difference);
-                    cpu.P = (byte)((cpu.P & 0xFE) | (difference >= 0 ? 1 : 0));
-                    cpu.UpdateNZ(cpu.X);
-                    break;
-            }
         }
 
         /// <summary>

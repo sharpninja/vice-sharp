@@ -169,6 +169,13 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
     private int _cycleInLine;
     private int _cyclesPerLine = 71;
     private int _totalLines = 312;
+    private int _nominalTotalLines = 312;
+    private bool _interlaceEnabled;
+    private bool _interlaceSecondField;
+    private ulong _frameStartClock;
+
+    /// <summary>2026-12-22, FR-VIC20-001 ac-vici-native-raster-register-counter. Read VICE's pre-transfer board clock.</summary>
+    internal Func<ulong>? ReadBoardSourceClock { get; set; }
     private int _visibleLines = 284;
     private int _columns = 22;
     private int _rows = 23;
@@ -368,7 +375,10 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
         ArgumentOutOfRangeException.ThrowIfLessThan(cyclesPerLine, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(totalLines, 1);
         _cyclesPerLine = cyclesPerLine;
+        _nominalTotalLines = totalLines;
         _totalLines = totalLines;
+        _interlaceEnabled = false;
+        _interlaceSecondField = false;
         _visibleLines = Math.Min(visibleLines, totalLines);
         _columns = Math.Clamp(columns, 1, MaxTextCols);
         _rows = Math.Clamp(rows, 1, 32);
@@ -397,11 +407,10 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
     public byte Read(ushort address)
     {
         var reg = (byte)((address - BaseAddress) & 0x0F);
-        // VICE vic-mem.c: reg 3 bit7 = raster bit0; reg 4 = raster >> 1.
         if (reg == 0x03)
-            return (byte)(((_rasterLine & 1) << 7) | (_regs[0x03] & ~0x80));
+            return (byte)(((int)(ReadRasterCounter() & 1) << 7) | (_regs[0x03] & 0x7F));
         if (reg == 0x04)
-            return (byte)(_rasterLine >> 1);
+            return (byte)(ReadRasterCounter() >> 1);
         // 2026-11-27, FR-VIC20-001 ac-vici-light-pen-latches. The backing register
         // image still records writes, while the reads come from the pen latches.
         if (reg == 0x06)
@@ -409,6 +418,35 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
         if (reg == 0x07)
             return _lightPen.Y;
         return _regs[reg];
+    }
+
+    /// <summary>
+    /// 2026-12-22, FR-VIC20-001 ac-vici-native-raster-register-counter.
+    /// VICE vic-mem.c exposes source-clock raster readout separately from the draw position.
+    /// </summary>
+    private ulong ReadRasterCounter()
+    {
+        ulong? boardClock = ReadBoardSourceClock?.Invoke();
+        ulong clock = boardClock ?? (ulong)(_rasterLine * _cyclesPerLine + _cycleInLine);
+        if (_cyclesPerLine != 65)
+            return clock / (uint)_cyclesPerLine % (uint)_totalLines;
+
+        const uint ntscCycleOffset = 37;
+        const uint halfLineCycles = 33;
+        clock += ntscCycleOffset;
+        ulong cycle = clock % 65;
+        if (!_interlaceEnabled)
+        {
+            ulong line = (clock / 65) % (uint)_totalLines;
+            return line == 0 && cycle < halfLineCycles ? 261UL : line;
+        }
+
+        ulong fieldStart = boardClock.HasValue ? _frameStartClock : 0;
+        ulong fieldLine = (clock - fieldStart) / 65;
+        if (!_interlaceSecondField)
+            return fieldLine >= 263 ? 0 : fieldLine;
+
+        return fieldLine >= 262 ? (cycle < halfLineCycles ? 262UL : 0) : fieldLine;
     }
 
     public void Write(ushort address, byte value)
@@ -572,7 +610,10 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
             EndOfFrame();
     }
 
-    /// <summary>VICE <c>vic_cycle_end_of_frame</c>.</summary>
+    /// <summary>
+    /// VICE <c>vic_cycle_end_of_frame</c>. 2026-12-22, TR-LOCKSTEP-VSF-001
+    /// ac-vic20-native-interlace-raster-resume. Each field uses the loaded height until the next rollover.
+    /// </summary>
     private void EndOfFrame()
     {
         if (_area != VicArea.Done)
@@ -584,9 +625,25 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
         _memptr = 0;
         _memptrInc = 0;
         _lineWasBlank = true;
+        _frameStartClock = (ReadBoardSourceClock?.Invoke() ?? 0) + 1;
+        AdvanceInterlaceField();
         FrameCompleted?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// 2026-12-22, ac-vic20-native-interlace-raster-resume. Pinned VIC-I latches
+    /// NTSC register 0 bit 7 at the end of a field and alternates 263 and 262 lines.
+    /// </summary>
+    private void AdvanceInterlaceField()
+    {
+        bool enable = _cyclesPerLine == 65 && (_regs[0] & 0x80) != 0;
+        bool previousInterlace = _interlaceEnabled;
+        _interlaceSecondField = enable && previousInterlace && !_interlaceSecondField;
+        _interlaceEnabled = enable;
+        _totalLines = enable ? (_interlaceSecondField ? 262 : 263) : _nominalTotalLines;
+        if (previousInterlace || enable)
+            _nativeDrawCanvas?.SetInterlace(enable, _interlaceSecondField);
+    }
     /// <summary>VICE <c>vic_cycle_handle_memptr</c>.</summary>
     private void HandleMemptr()
     {
@@ -707,6 +764,7 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
     /// then crop into the normal-border <see cref="_frameBuffer"/> (display_width * PIXEL_WIDTH).
     /// Draw rules: <c>vic-draw.c</c> drawing_table (std/MC, reverse gate).
     /// </summary>
+    /// <remarks>2026-12-22, FR-VIC20-001 ac-vici-native-unpainted-raster-span. Preserve the open span of a resumed, unblanked line when no characters paint it.</remarks>
     private void DrawRasterLine(int rasterLine)
     {
         EnsureFrameBufferSize();
@@ -763,7 +821,8 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
             }
         }
 
-        CopyRasterViewport(rasterLine, line, indexLine, lineW, border, borderIdx);
+        int drawLine = DrawNativeRasterLine(rasterLine);
+        CopyRasterViewport(drawLine, line, indexLine, lineW, border, borderIdx);
     }
 
     /// <summary>Draw raster cells in their original column, bit-slot, and expanded-pixel order.</summary>
@@ -889,6 +948,7 @@ public sealed partial class Mos6561 : IVideoChip, IAudioChip, IAddressSpace, IIn
     public void Reset()
     {
         ResetRegisters();
+        _nativeDrawCanvas?.Reset();
         // VICE vic_reset: raster_cycle = 6.
         _cycleInLine = 6;
         _rasterLine = 0;

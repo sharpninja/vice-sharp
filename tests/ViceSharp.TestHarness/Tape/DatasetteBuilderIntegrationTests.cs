@@ -33,6 +33,8 @@ public sealed class DatasetteBuilderIntegrationTests
     /// <summary>
     /// 2026-11-27, FR-RUNTIME-TAPE-002 ac-02/ac-07 and ac-vic20-pcr-motor-and-ca1.
     /// Verify the cassette signals through the stock VIA registers on both VIC-20 models.
+    /// 2026-12-22, FR-RUNTIME-TAPE-002/ac-vic20-pcr-motor-and-ca1.
+    /// Use the current board clock for VICE's motor delay after stock startup settles.
     /// </summary>
     /// <param name="model">The original model test or fixture input; values and evaluation order are preserved.</param>
     /// <remarks><para>2026-12-12: Preserve the existing assertion inputs/order and case metadata while making analyzer defaults explicit or extracting proven contiguous source. Verified canonical context: FR-RUNTIME-TAPE-002/ac-02, FR-RUNTIME-TAPE-002/ac-vic20-pcr-motor-and-ca1. This source maintenance does not authorize acceptance.</para></remarks>
@@ -42,6 +44,7 @@ public sealed class DatasetteBuilderIntegrationTests
     public void Vic20_Datasette_Follows_Pcr_Sense_And_Falling_Ca1(string model)
     {
         var machine = MachineTestFactory.CreateVic20Machine(model);
+        MachineTestFactory.CompleteVic20Startup(machine);
         var tape = Assert.Single(machine.Devices.GetAll<Datasette>());
         var readWire = Assert.Single(machine.Devices.GetAll<DatasetteReadBinding>());
         var via1 = Assert.IsType<Via6522>(machine.Devices.GetByRole(DeviceRole.Via1));
@@ -56,21 +59,7 @@ public sealed class DatasetteBuilderIntegrationTests
         Assert.Equal(0x40, bus.Peek(0x911F) & 0x40);
         Assert.Equal(0, bus.Peek(0x912D) & 0x02);
 
-        bus.Write(0x911C, 0x00);
-        Assert.False(tape.MotorEnabled);
-        bus.Write(0x911C, 0x08);
-        Assert.True(via1.Ca2State);
-        Assert.True(tape.MotorEnabled);
-        Assert.Equal(32000UL, tape.MotorTiming.AlarmClock);
-        machine.Clock.Step();
-        bus.Write(0x911C, 0x0A);
-        Assert.Equal(32001UL, tape.MotorTiming.StopClock);
-        machine.Clock.Step();
-        bus.Write(0x911C, 0x0A);
-        Assert.Equal(32001UL, tape.MotorTiming.StopClock);
-        bus.Write(0x911C, 0x08);
-        Assert.Equal(0UL, tape.MotorTiming.StopClock);
-        Assert.Equal(32000UL, tape.MotorTiming.AlarmClock);
+        AssertVic20MotorAlarms(machine, tape, via1);
         PrimeDatasettePulseFixture(tape);
         via2.Write(0x912C, 0x01);
         readWire.RestorePulse(1, havePendingPulse: true);
@@ -81,6 +70,30 @@ public sealed class DatasetteBuilderIntegrationTests
         readWire.Tick();
         Assert.Equal(0x02, via2.Peek(0x912D) & 0x02);
         Assert.Equal(0, via1.Peek(0x911D) & 0x02);
+    }
+
+    /// <summary>2026-12-22, FR-RUNTIME-TAPE-002/ac-vic20-pcr-motor-alarm-board-clock. Check source-clock delays and the repeated transitions through VIA1.</summary>
+    private static void AssertVic20MotorAlarms(IMachine machine, Datasette tape, Via6522 via1)
+    {
+        var bus = machine.Bus;
+        bus.Write(0x911C, 0x00);
+        Assert.False(tape.MotorEnabled);
+        const ulong motorDelay = 32_000;
+        var startAlarm = (ulong)machine.Clock.TotalCycles + motorDelay;
+        bus.Write(0x911C, 0x08);
+        Assert.True(via1.Ca2State);
+        Assert.True(tape.MotorEnabled);
+        Assert.Equal(startAlarm, tape.MotorTiming.AlarmClock);
+        machine.Clock.Step();
+        var stopAlarm = (ulong)machine.Clock.TotalCycles + motorDelay;
+        bus.Write(0x911C, 0x0A);
+        Assert.Equal(stopAlarm, tape.MotorTiming.StopClock);
+        machine.Clock.Step();
+        bus.Write(0x911C, 0x0A);
+        Assert.Equal(stopAlarm, tape.MotorTiming.StopClock);
+        bus.Write(0x911C, 0x08);
+        Assert.Equal(0UL, tape.MotorTiming.StopClock);
+        Assert.Equal(startAlarm, tape.MotorTiming.AlarmClock);
     }
 
     /// <summary>Performs the unchanged contiguous PrimeDatasettePulseFixture sequence for Vic20_Datasette_Follows_Pcr_Sense_And_Falling_Ca1.</summary>

@@ -2,12 +2,13 @@
 namespace ViceSharp.TestHarness.Multisystem;
 
 using ViceSharp.Abstractions;
+using ViceSharp.Architectures.C64;
 
 
 /// <summary>
 /// Minimal IMachine test-double for coordinator tests. Wraps a TestClock and
-/// counts Reset() calls. Bus/Devices/Architecture throw - the coordinator only
-/// touches Clock and Reset under test, so this surface is enough.
+/// counts Reset() calls. The descriptor identifies a generic stand-alone
+/// machine, and the clock is independent of its nominal frequency.
 /// </summary>
 /// <remarks>2026-12-12: FR-SYSINDEP-001; TR-SYS-SCHED-001. Analyzer repair preserves assertions, case identity, original defaults, shared cells and ordered lifetime boundaries. No acceptance claim.</remarks>
 internal sealed class TestMachine : IMachine
@@ -28,7 +29,9 @@ internal sealed class TestMachine : IMachine
 
     public IDeviceRegistry Devices => throw new NotSupportedException();
 
-    public IArchitectureDescriptor Architecture => throw new NotSupportedException();
+    /// <inheritdoc />
+    /// <remarks>2026-12-22, TR-SYS-SCHED-001. The scheduler can inspect the descriptor for drive-specific binding without constructing a bus or device tree for the clock double.</remarks>
+    public IArchitectureDescriptor Architecture { get; } = new C64Descriptor();
 
     public int ResetCount { get; private set; }
 

@@ -117,7 +117,9 @@ public sealed partial class SystemClock : IClock
     /// Guest PHI2 transfers occur at the source clock before this gate closes.
     /// Direct board accesses between ticks use the current elapsed clock.
     /// </summary>
-    internal ulong CpuBusSourceClock => (ulong)(_cycle - (_executingPhi2 ? 1 : 0));
+    internal ulong CpuBusSourceClock => (ulong)(_cycle - (_executingPhi2 ? 1 : 0) + _driveFetchClockOffset);
+
+    private int _driveFetchClockOffset;
 
     /// <summary>
     /// Sets the elapsed cycle counter without ticking devices.
@@ -135,6 +137,7 @@ public sealed partial class SystemClock : IClock
     /// VICE interrupt snapshot: <c>irq_clk</c>, <c>irq_delay_cycles</c>, and
     /// the NMI edge latch. Not part of the serialized machine image.
     /// 2026-11-26, FR-MOS6510-INTERRUPT-001 ac-06. Also retain the staged source stamps.
+    /// 2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi. Preserve the VIC-20 edge age on rollback.
     /// </summary>
     internal readonly struct InterruptReplayState
     {
@@ -145,7 +148,9 @@ public sealed partial class SystemClock : IClock
         public StagedInterruptClocks StagedClocks { get; init; }
         public StagedClockReplay? StagedSchedule { get; init; }
         public ReleasedVicIrq? RestoredVicIrq { get; init; }
-        public ulong? RestoredVicNmiClock { get; init; }
+        public ulong? VicNmiAssertionClock { get; init; }
+        public bool Vic20StartupResetPending { get; init; }
+        public Vic20.Vic20SystemRam.PowerState? Vic20Power { get; init; }
     }
 
     /// <summary>Copies the interrupt timing <see cref="InjectInterruptTiming"/> writes back.</summary>
@@ -156,7 +161,9 @@ public sealed partial class SystemClock : IClock
         NmiWasAsserted = _nmiWasAsserted,
         NmiPending = _nmiPending,
         RestoredVicIrq = _restoredVicIrq,
-        RestoredVicNmiClock = _restoredVicNmiClock,
+        VicNmiAssertionClock = _vicNmiAssertionClock,
+        Vic20StartupResetPending = _vic20StartupResetPending,
+        Vic20Power = Vic20PowerRam?.CapturePowerState(),
         StagedClocks = _stagedInterruptClocks,
         StagedSchedule = _cycleExecution is not null ? CaptureStagedSchedule() : null
     };
@@ -174,7 +181,10 @@ public sealed partial class SystemClock : IClock
         _nmiWasAsserted = state.NmiWasAsserted;
         _nmiPending = state.NmiPending;
         _restoredVicIrq = state.RestoredVicIrq;
-        _restoredVicNmiClock = state.RestoredVicNmiClock;
+        _vicNmiAssertionClock = state.VicNmiAssertionClock;
+        _vic20StartupResetPending = state.Vic20StartupResetPending;
+        if (state.Vic20Power is { } power)
+            Vic20PowerRam!.RestorePowerState(power);
         _stagedInterruptClocks = state.StagedClocks;
         if (state.StagedSchedule is { } schedule)
         {
@@ -233,6 +243,8 @@ public sealed partial class SystemClock : IClock
 
     /// <summary>
     /// Creates a new SystemClock with CPU, IRQ line, and NMI line for interrupt handling.
+    /// 2026-12-19, FR-MOS6502-OP-BRK-IMP-001 ac-brk-vector-arbitration.
+    /// Wire the live VIC-20 NMI arbitration separately from opcode-boundary sampling.
     /// </summary>
     public SystemClock(long frequencyHz, Mos6502 cpu, IInterruptLine irqLine, IInterruptLine? nmiLine)
     {
@@ -246,6 +258,12 @@ public sealed partial class SystemClock : IClock
         // Phi2 order is VIA then CPU (IRQ line updated); timer CPU reads use
         // Via6522 pre-Tick bus-visible counters (VICE LOAD before CLK_INC).
         cpu.TrySampleInterruptBeforeFetch = TryDispatchInterrupts;
+        cpu.ReadRewoundDriveFetch = ReadRewoundDriveFetch;
+        if (cpu.UsesVic20InstructionCore)
+        {
+            cpu.TryAcknowledgeVectorNmi = TryAcknowledgeVic20VectorNmi;
+            cpu.RequestVic20JamReset = powerUp => _vic20JamReset = powerUp;
+        }
     }
 
     /// <summary>
@@ -253,7 +271,7 @@ public sealed partial class SystemClock : IClock
     /// Sample live source clocks for the staged CPU after the device phases.
     /// </summary>
     /// <summary>
-    /// Advance one device cycle, or apply a pending zero-clock JAM reset.
+    /// Advance one device cycle, or resolve a zero-clock JAM host action.
     /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-host-action.
     /// Resolve that host action before ticking the next C64 clock.
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
@@ -266,7 +284,21 @@ public sealed partial class SystemClock : IClock
         if (!ApplyRestoredC64Reset() && ApplyJamHostReset())
             return;
 
+        ApplyVic20StartupReset();
         _cycle++;
+
+        bool driveCpuRan = _cpu?.NeedsEarlyDriveFetch == true;
+        if (driveCpuRan)
+        {
+            bool noClock = RunSelectableDriveFetch();
+            if (CompleteDriveIdleAdvance())
+                return;
+            if (noClock)
+            {
+                _cycle--;
+                return;
+            }
+        }
 
         if (_sourceOrderedBus is null)
             TickPhase(ClockPhase.Phi1, skipCpu: false);
@@ -275,11 +307,13 @@ public sealed partial class SystemClock : IClock
         var dispatchAlarms = _sourceOrderedBus?.DispatchAlarms;
         if (dispatchAlarms is not null && _cycleExecution?.IsInstructionBoundary == true)
             dispatchAlarms(_cycle - 1);
-        var (cpuSkipped, sourceOrderedVideoHold) = TickExecutingPhi2();
+        var (cpuSkipped, sourceOrderedVideoHold) = TickExecutingPhi2(driveCpuRan);
 
         // 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-rmw-alu-so.
         // VICE drive stores run after incrementing the clock used by the addressed device.
         _cpu?.CompleteDriveBusAccess();
+        if (ApplyVic20JamReset())
+            return;
 
         // 2026-11-27, FR-VIA-001 ac-t2-native-cascaded-underflow. Dispatch
         // the native Timer 2 and shift alarms after the source-clock bus access.
@@ -304,8 +338,35 @@ public sealed partial class SystemClock : IClock
         CompleteInstructionInterruptClock(cpuSkipped);
     }
 
-    /// <summary>2026-12-12, TR-REU1764-C64-001: factor PHI2 without resampling stealers or changing bus ownership order.</summary>
-    private (bool CpuSkipped, bool SourceOrderedVideoHold) TickExecutingPhi2()
+    /// <summary>
+    /// 2026-12-19, ac-jam-host-action. A selectable drive fetch uses the
+    /// opening source clock. Defer periodic VIA and mechanism advances until
+    /// the CPU's host action confirms that this clock closes.
+    /// </summary>
+    private bool RunSelectableDriveFetch()
+    {
+        _executingPhi2 = true;
+        try
+        {
+            foreach (var via in _viaAfterPhi2)
+            {
+                via.DispatchDriveIdleOpeningAlarms();
+                via.CaptureBusVisibleCounters();
+            }
+            _cpu!.Tick();
+            return _cpu.SharedJammedOpcode.HasValue && !_cpu.ConsumedViceClockThisTick;
+        }
+        finally
+        {
+            _executingPhi2 = false;
+        }
+    }
+
+    /// <summary>
+    /// 2026-12-12, TR-REU1764-C64-001: factor PHI2 without resampling stealers or changing bus ownership order.
+    /// 2026-12-19, ac-jam-host-action. Do not tick a drive CPU a second time after its selectable fetch.
+    /// </summary>
+    private (bool CpuSkipped, bool SourceOrderedVideoHold) TickExecutingPhi2(bool driveCpuRan)
     {
         _executingPhi2 = true;
         try
@@ -321,7 +382,8 @@ public sealed partial class SystemClock : IClock
                 skipCpu: cpuCycleStolen || dmaOwnsBus,
                 conditionalCpuSkip: cpuCycleStealConditional,
                 mandatoryCpuSkip: cpuCycleStealMandatory || dmaOwnsBus,
-                deferCiaIdleAlarm: sourceOrderedVideoHold && _cycleExecution?.CanStealCurrentCycle == true);
+                deferCiaIdleAlarm: sourceOrderedVideoHold && _cycleExecution?.CanStealCurrentCycle == true,
+                omitDriveCpu: driveCpuRan);
             return (cpuSkipped, sourceOrderedVideoHold);
         }
         finally
@@ -376,10 +438,19 @@ public sealed partial class SystemClock : IClock
         TryDispatchInterrupts();
     }
 
+    /// <summary>2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi.
+    /// Sample the VIC-20 source edge before fetch and admit it through the aged boundary path.
+    /// 2026-12-19, ac-vic20-live-via-timer1-interrupt. Use the VIC-20 sequencer at
+    /// an eligible fetch for both live and restored board interrupts.</summary>
     private void TryDispatchInterrupts()
     {
         if (_cpu is null)
             return;
+        if (_cpu.SharedJammedOpcode.HasValue)
+        {
+            DiscardSharedJamInterrupts();
+            return;
+        }
 
         // Pre-FETCH samples run inside the CPU tick, after CIA Phi2 but before
         // the post-Phi2 UpdateIrqAssertClock. Latch the rising edge here so a
@@ -389,15 +460,19 @@ public sealed partial class SystemClock : IClock
 
         // VICE interrupt_check_irq_delay: fire when cpu_clk >= irq_clk +
         // INTERRUPT_DELAY (2), plus one when last opcode DELAYS_INTERRUPT.
-        if (_restoredVicNmiClock is null && _nmiPending && _cpu.IsInstructionBoundary)
+        if (_cpu.UsesVic20InstructionCore)
+        {
+            if (_executingPhi2 && _nmiLine is { } line)
+                LatchLiveVic20Nmi(line);
+            AdmitVic20InterruptAtFetch(_cpu);
+            return;
+        }
+        else if (_nmiPending && _cpu.IsInstructionBoundary)
         {
             _nmiPending = false;
             _cpu.Nmi();
             return;
         }
-
-        if (TryAdmitRestoredVicInterrupt(_cpu))
-            return;
 
         if (_irqLine != null
             && _irqLine.IsAsserted
@@ -489,6 +564,7 @@ public sealed partial class SystemClock : IClock
     /// <summary>
     /// 2026-11-28, FR-CIA-007/ac-c64-cia-idle-ack-after-vicii-steal.
     /// Clock the C64 CIA counters during a held read and service the idle callback on release.
+    /// 2026-12-19, ac-jam-host-action. Skip the CPU slot after a selectable drive fetch has run.
     /// </summary>
     /// <remarks>2026-12-15, TR-CYCLE-001 ac-02/ac-04 and TR-AUDIO-WARP-001. Allow the JIT to specialize the existing dispatch for its constant PHI1 and PHI2 callers.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -497,7 +573,8 @@ public sealed partial class SystemClock : IClock
         bool skipCpu,
         bool conditionalCpuSkip = false,
         bool mandatoryCpuSkip = false,
-        bool deferCiaIdleAlarm = false)
+        bool deferCiaIdleAlarm = false,
+        bool omitDriveCpu = false)
     {
         var cpuSkipped = false;
         var fastDevices = phase == ClockPhase.Phi1 ? _phi1FastDevices : _phi2FastDevices;
@@ -506,6 +583,8 @@ public sealed partial class SystemClock : IClock
 
         foreach (var device in fastDevices)
         {
+            if (omitDriveCpu && ReferenceEquals(device, _cpu))
+                continue;
             if (skipCpu && CanSkipCpu(device, conditionalCpuSkip, mandatoryCpuSkip))
             {
                 cpuSkipped = true;
@@ -673,6 +752,7 @@ public sealed partial class SystemClock : IClock
     {
         if (deferredDevice is not null)
             BoardResetCycle = checked((int)initialCycle);
+        _vic20StartupResetPending = false;
         _cycle = initialCycle;
         foreach (var device in _devices)
         {
@@ -694,7 +774,7 @@ public sealed partial class SystemClock : IClock
         _nmiWasAsserted = false;
         _nmiPending = false;
         _restoredVicIrq = null;
-        _restoredVicNmiClock = null;
+        _vicNmiAssertionClock = null;
         _irqAssertCycle = long.MaxValue;
         _irqDelayCycles = 0;
         _stagedInterruptClocks = default;
@@ -731,10 +811,18 @@ public sealed partial class SystemClock : IClock
         _phi2SlowDevices = phi2Slow.ToArray();
     }
 
+    /// <summary>2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi.
+    /// Capture live VIC-20 edge timestamps even on clocks that cannot admit an interrupt.</summary>
     private void UpdateNmiEdgeLatch()
     {
         if (_nmiLine is null)
             return;
+
+        if (_cpu?.UsesVic20InstructionCore == true)
+        {
+            LatchLiveVic20Nmi(_nmiLine);
+            return;
+        }
 
         var isAsserted = _nmiLine.IsAsserted;
         if (isAsserted && !_nmiWasAsserted)

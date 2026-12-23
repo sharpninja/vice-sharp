@@ -20,7 +20,7 @@ This document serves as the master index for all ViceSharp Functional Requiremen
 | Document | Subsystem | FR Range |
 |----------|-----------|----------|
 | FR-Audio-SID.md | Audio (SID) | FR-SID-001 .. FR-SID-014 |
-| FR-CPU-Emulation.md | CPU | FR-MOS6510-ISA-001 .. FR-CPU-005 |
+| FR-CPU-Emulation.md | CPU | FR-MOS6510-ISA-001, FR-MOS6510-TIMING-001, FR-MOS6510-INTERRUPT-001, FR-MOS6510-PORT-001, FR-CPU-005 |
 | FR-Cartridges.md | Cartridges | FR-CRT-001 .. FR-CRT-005 |
 | FR-Configuration-Resources.md | Configuration / Resources | FR-CFG-001 .. FR-CFG-008 |
 | FR-Host-UI-Boundary.md | Host / UI Boundary | FR-HOST-001 .. FR-UI-004 |

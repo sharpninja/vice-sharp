@@ -643,6 +643,7 @@ VIC-20 RAM settings acceptance verifies all selected BLK regions in fresh host/r
 
 - Approved plan: [PLAN-GROK-COMPLETION-20260906](../../plans/PLAN-GROK-COMPLETION-20260906.md).
 - Gate and test mapping: [Grok completion AC matrix](../traceability/Grok-Completion-AC-Matrix-2026-09-06.md).
+- VIC-20 bus regressions under `FR-VIC20-002` use `Vic20OpenBlockZeroTests` and `Vic20CpuVideoBusTests` to prove the pinned VICE data and color latch rules with scripted controls and PAL/NTSC machine bindings.
 - Criteria remain pending until executable evidence and independent Astra agreement are recorded.
 
 ---

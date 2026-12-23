@@ -37,6 +37,32 @@ internal static class AppExceptionAssertions
     internal sealed record MuxedAudioFailureObservation(bool RegisteredActive, bool VideoActive, bool TapAttached,
         bool RecorderReleased, bool HealthySiblingAdvanced, bool StoppedBeforeReport);
 
+    /// <summary>2026-12-18: TEST-APP-EXCEPTION-002/secondary-failure checks release before registration and cleanup of a late accept.</summary>
+    internal static void AssertVideoStartupRollback(VideoStartupRollbackObservation observation, Exception original,
+        Exception cancellationFault, IReadOnlyList<LogCall> calls)
+    {
+        Assert.Same(original, observation.Escaped);
+        Assert.True(observation.EncoderWasRunning);
+        Assert.True(observation.EncoderExited);
+        Assert.True(observation.AudioListenerClosed);
+        Assert.True(observation.AcceptPendingAtRollback);
+        Assert.True(observation.LateClientClosed);
+        AssertLog(Assert.Single(calls), 102, LogLevel.Error, cancellationFault, "rollback-failed", "capture-video-start");
+    }
+
+    /// <summary>2026-12-18: records native release evidence for TEST-APP-EXCEPTION-002/secondary-failure.</summary>
+    internal sealed record VideoStartupRollbackObservation(Exception Escaped, bool EncoderWasRunning, bool EncoderExited,
+        bool AudioListenerClosed, bool AcceptPendingAtRollback, bool LateClientClosed);
+
+    /// <summary>2026-12-18: TEST-APP-EXCEPTION-002/unsafe-and-recovery-failed requires a failed desktop exit without an exception escaping native window code.</summary>
+    internal static void AssertOrderlyDesktopShutdownFailure(int exitCode, bool originalRetained, string childError)
+    {
+        Assert.Equal(1, exitCode);
+        Assert.True(originalRetained);
+        Assert.DoesNotContain("Unhandled exception.", childError, StringComparison.Ordinal);
+        Assert.DoesNotContain("Application fault at clr-terminal.", childError, StringComparison.Ordinal);
+    }
+
     /// <summary>Asserts exception identity, severity, stable event and the allowed structured context.</summary>
     internal static void AssertLog(LogCall call, int eventId, LogLevel level, Exception exception, string disposition,
         string boundary = Boundary)

@@ -11,6 +11,14 @@ public interface IBus
     byte Read(ushort address);
 
     /// <summary>
+    /// 2026-12-18, FR-MOS6502-OP-NOP-ZP04-001 ac-vic20-nop-body,
+    /// FR-MOS6502-OP-NOP-ZPX14-001 ac-1541-nop-body, and related aliases.
+    /// Read on a CPU dummy cycle. The ordinary address handler remains the
+    /// default, as in the stock VICE nowatch tables.
+    /// </summary>
+    byte ReadDummy(ushort address) => Read(address);
+
+    /// <summary>
     /// Read a byte in an instruction fetch, with the machine's selected fetch view.
     /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-trap-admission and TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.
     /// </summary>
@@ -25,6 +33,19 @@ public interface IBus
     /// The CPU can preserve this choice across a bus hold.
     /// </summary>
     bool CanCapturePackedInstruction(ushort instructionAddress) => false;
+
+    /// <summary>
+    /// 2026-12-19, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch.
+    /// Whether the board can open a direct fetch window using portable byte reads.
+    /// </summary>
+    bool CanReadScalarInstruction(ushort instructionAddress) => false;
+
+    /// <summary>
+    /// 2026-12-19, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch.
+    /// Read one direct instruction byte at its fetch clock without mapped bus effects.
+    /// </summary>
+    byte ReadScalarInstruction(ushort address) =>
+        throw new InvalidOperationException("The bus has no scalar instruction view.");
 
     /// <summary>
     /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Capture the opcode and next
@@ -47,6 +68,13 @@ public interface IBus
     /// Write a byte to the specified address.
     /// </summary>
     void Write(ushort address, byte value);
+
+    /// <summary>
+    /// 2026-12-19, FR-MOS6502-OP-ASL-ZP-001 ac-modify-clock-order.
+    /// Write the original byte during a read-modify-write cycle. Stock VICE
+    /// uses the ordinary storage callback when no separate dummy handler is configured.
+    /// </summary>
+    void WriteDummy(ushort address, byte value) => Write(address, value);
 
     /// <summary>
     /// Write a CPU byte and return any effect of a configured machine modifier.

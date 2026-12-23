@@ -1,4 +1,5 @@
 using ViceSharp.Abstractions;
+using ViceSharp.Chips.Cpu;
 
 namespace ViceSharp.Core;
 
@@ -17,6 +18,7 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
     private IMachine? _boardTimedDrive;
     private long _hostCycles;
     private bool _peripheralSynchronizationPaused;
+    private bool? _pendingDriveHostPowerCycle;
 
     /// <summary>
     /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-ram-coordinator-rollback.
@@ -41,12 +43,15 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
 
     public IReadOnlyList<IInterSystemBus> Buses => _buses;
 
+    /// <summary>2026-12-19, ac-jam-host-action. Attach an IEC drive's reset request to its owning coordinator.</summary>
     public void AttachSystem(IMachine machine)
     {
         if (_systems.Contains(machine))
             throw new InvalidOperationException("Machine already attached.");
         if (_systems.Count == 0)
             _hostCycles = machine.Clock.TotalCycles;
+        else if (machine.Architecture is IDriveArchitectureDescriptor && machine.PrimaryCpu is Mos6502 driveCpu)
+            driveCpu.RequestDriveJamHostReset = RequestDriveHostReset;
         _systems.Add(machine);
     }
 
@@ -60,12 +65,15 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
         _cartExtensions.Add(extension);
     }
 
+    /// <summary>2026-12-19, ac-jam-host-action. Remove the reset binding when an IEC drive leaves its coordinator.</summary>
     public void DetachSystem(IMachine machine)
     {
         if (!_systems.Remove(machine))
             throw new InvalidOperationException("Machine is not attached.");
         _cartExtensions.Remove(machine);
         _restoredClocks.Remove(machine);
+        if (machine.Architecture is IDriveArchitectureDescriptor && machine.PrimaryCpu is Mos6502 driveCpu)
+            driveCpu.RequestDriveJamHostReset = null;
         if (ReferenceEquals(_boardTimedDrive, machine))
             _boardTimedDrive = null;
     }
@@ -89,6 +97,7 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
         _buses.Add(bus);
     }
 
+    /// <summary>2026-12-19, ac-jam-host-action. Apply a pending drive reset at the owning host's CPU boundary.</summary>
     public void Step()
     {
         if (_systems.Count == 0)
@@ -98,6 +107,11 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
         }
 
         var host = _systems[0];
+        if (_pendingDriveHostPowerCycle is { } powerCycle && host.PrimaryCpu?.IsInstructionBoundary != false)
+        {
+            Reset(warmHost: !powerCycle, driveHostPowerCycle: powerCycle);
+            return;
+        }
         host.Clock.Step();
         foreach (var machine in _cartExtensions)
         {
@@ -107,6 +121,9 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
         _hostCycles = host.Clock.TotalCycles;
         SynchronizePeripheralSystemsToHost(includeRestored: false);
     }
+
+    /// <summary>2026-12-19, ac-jam-host-action. Latch the reset request while drive execution may be nested in an IEC callback.</summary>
+    private void RequestDriveHostReset(bool powerCycle) => _pendingDriveHostPowerCycle = powerCycle;
 
     public void Step(long hostCycles)
     {
@@ -131,7 +148,7 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
     private void SynchronizePeripheralSystemsToHost(bool includeRestored, bool includeOrdinary = true,
         long? restoredSourceClock = null, int restoredOffset = 0)
     {
-        if (_peripheralSynchronizationPaused || _systems.Count == 0)
+        if (_peripheralSynchronizationPaused || _pendingDriveHostPowerCycle.HasValue || _systems.Count == 0)
             return;
 
         var host = _systems[0];
@@ -141,6 +158,8 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
 
         for (var i = 1; i < _systems.Count; i++)
         {
+            if (_pendingDriveHostPowerCycle.HasValue)
+                return;
             var machine = _systems[i];
             if (_cartExtensions.Contains(machine))
                 continue;
@@ -156,7 +175,8 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
                 continue;
 
             var targetCycles = hostCycles * machine.Clock.FrequencyHz / hostRate;
-            while (machine.Clock.TotalCycles < targetCycles)
+            using var stopScope = UseOptionalDriveStopClock(machine, targetCycles);
+            while (!_pendingDriveHostPowerCycle.HasValue && machine.Clock.TotalCycles < targetCycles)
                 machine.Clock.Step();
         }
     }
@@ -207,6 +227,7 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
         long stop = checked(schedule.Stop + (long)(accumulated >> 16));
         _restoredClocks[machine] = new RestoredPeripheralClock(requestedClock, stop,
             (ushort)(accumulated & 0xFFFF), schedule.Scale);
+        using var stopScope = UseOptionalDriveStopClock(machine, stop);
 
         // Stock drivecpu_reset starts at clock zero. Its first admitted
         // instruction performs the reset and advances from drive clock six.
@@ -217,9 +238,15 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
             machine.StepInstruction();
         }
 
-        while (clock.TotalCycles < stop)
+        while (!_pendingDriveHostPowerCycle.HasValue && clock.TotalCycles < stop)
             machine.StepInstruction();
     }
+
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Supply a stop clock only to a drive that selected trap-idle.</summary>
+    private static SystemClock.DriveStopScope? UseOptionalDriveStopClock(IMachine machine, long stop) =>
+        machine.Architecture is IDriveArchitectureDescriptor { TrapIdle: true }
+            ? RequireSystemClock(machine).UseDriveStopClock(stop)
+            : null;
 
     /// <summary>
     /// 2026-11-25, FR-HOST-006 and FR-MOS6510-PORT-001 ac-06.
@@ -233,20 +260,28 @@ public sealed partial class SystemCoordinator : ISystemCoordinator
     /// </summary>
     internal void WarmReset() => Reset(warmHost: true);
 
-    /// <summary>2026-12-15, FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Seed the board-timed drive after the host and peripheral clocks reset.</summary>
-    private void Reset(bool warmHost)
+    /// <summary>
+    /// 2026-12-15, FR-DRVTRUE-001 ac-c64-cold-1541-iec-vsync. Seed the board-timed drive after reset.
+    /// 2026-12-19, ac-jam-host-action. Use the same VIC-20 warm/power-up distinction as a local JAM reset.
+    /// </summary>
+    private void Reset(bool warmHost, bool? driveHostPowerCycle = null)
     {
         // Prevent CIA port publication during reset from advancing a drive
         // before its reset clock and schedule have been installed.
-        using var pause = _boardTimedDrive is null ? (PeripheralSynchronizationPause?)null : PausePeripheralSynchronization();
+        using var pause = _boardTimedDrive is null && !driveHostPowerCycle.HasValue
+            ? (PeripheralSynchronizationPause?)null : PausePeripheralSynchronization();
         _restoredClocks.Clear();
         for (var i = 0; i < _systems.Count; i++)
         {
-            if (i == 0 && warmHost)
+            if (i == 0 && driveHostPowerCycle is { } powerCycle && _systems[i] is Machine host
+                && host.PrimaryCpu is Mos6502 { UsesVic20InstructionCore: true })
+                host.ResetVic20Board(powerCycle);
+            else if (i == 0 && warmHost)
                 _systems[i].WarmReset();
             else
                 _systems[i].Reset();
         }
+        _pendingDriveHostPowerCycle = null;
         _hostCycles = _systems.Count == 0 ? 0 : _systems[0].Clock.TotalCycles;
         if (_boardTimedDrive is { } drive && _systems.Count > 1 && !ReferenceEquals(_systems[0], drive))
         {

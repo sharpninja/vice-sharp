@@ -155,8 +155,10 @@ internal sealed class Vic20ViceSnapshotReader(IViceNativeFactory factory, IViceS
                 if (board.TapePort.Active != (input.TapePort.Active != 0) || board.TapePort.Device != input.TapePort.Device)
                     throw new ViceSnapshotCompatibilityException(ViceSnapshotErrorCode.ManagedValidationFailed,
                         "The loaded VIC-20 tape selector differs from the saved TAPEPORT module.");
-                return new StagedState(input, board with { IrqPendingDeadline = input.IrqPendingDeadline },
-                    ProjectVisibleRaster(input, board.Video.Aux));
+                var (visible, banks) = DetachDrawBanks(input, board.Video.Aux);
+                return new StagedState(input,
+                    board with { IrqPendingDeadline = input.IrqPendingDeadline, Video = board.Video with { DrawBanks = banks } },
+                    visible);
             }, cancellationToken);
 
     /// <summary>
@@ -187,7 +189,8 @@ internal sealed class Vic20ViceSnapshotReader(IViceNativeFactory factory, IViceS
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Combine the saved draw fields
     /// with the loaded geometry using VICE's normal viewport crop.
     /// </summary>
-    private static ImmutableArray<byte> ProjectVisibleRaster(PreparedInput input, Vic20NativeVideoAux aux)
+    private static (ImmutableArray<byte> Visible, Mos6561.NativeDrawBanks Banks)
+        DetachDrawBanks(PreparedInput input, Vic20NativeVideoAux aux)
     {
         var raster = input.Raster;
         if (aux.DrawWidth != raster.Width || aux.DrawHeight != raster.Height || aux.DrawPitch != raster.Width
@@ -210,7 +213,12 @@ internal sealed class Vic20ViceSnapshotReader(IViceNativeFactory factory, IViceS
         for (int row = 0; row < copyRows; row++)
             video.Slice(fieldStart + (aux.FirstLine + row) * raster.Width + firstX, aux.CanvasWidth)
                 .CopyTo(visible.AsSpan(row * aux.CanvasWidth));
-        return ImmutableArray.Create(visible.AsSpan());
+        var layout = new Mos6561.NativeDrawLayout(raster.Width, raster.Height, aux.ScreenWidth,
+            aux.OffscreenLeft, aux.FirstLine, aux.LastLine);
+        var even = ImmutableArray.Create(video.Slice(RasterPixelsOffset, raster.FieldLength));
+        var odd = ImmutableArray.Create(video.Slice(RasterPixelsOffset + raster.FieldLength, raster.FieldLength));
+        return (ImmutableArray.Create(visible.AsSpan()),
+            new Mos6561.NativeDrawBanks(layout, raster.DrawLine, raster.ActiveField, raster.ActiveField, even, odd));
     }
 
     /// <summary>

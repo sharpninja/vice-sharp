@@ -84,6 +84,8 @@ public sealed class C1541CpuRollbackTests
     /// <summary>
     /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-processor-bus-rollback.
     /// Inject failed apply at each RMW boundary, then observe the pending writes on the actual drive bus.
+    /// 2026-12-22, ac-c1541-processor-bus-rollback: anchor the restore to the
+    /// completed INC absolute data read or dummy write in the shared CPU.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -102,12 +104,10 @@ public sealed class C1541CpuRollbackTests
         var writes = new List<MemoryWriteEvent>();
         tap.Subscribe<MemoryWriteEvent>(MemoryWriteEvent.Topic, writes.Add);
         SeedRollbackRmwRegisters(ram, cpu);
-        // The legacy CPU decrements its phase before dispatch. Phase 3 is
-        // the completed read and phase 2 is the completed dummy write.
-        int phase = afterDummy ? 2 : 3;
-        for (int cycle = 0; cycle < 12 && (cpu.DebugOpcode != 0xee || cpu.DebugCycle != phase); cycle++)
-            drive.Clock.Step();
-        AssertSavedRmwBoundary(cpu, phase, bus, afterDummy, writes);
+        // The pinned drive's LOAD_ABS uses four clocks through the data read;
+        // its dummy store is visible at the following clock.
+        drive.Clock.Step(afterDummy ? 5 : 4);
+        AssertSavedRmwBoundary(cpu, bus, afterDummy, writes);
         var saved = Observe();
         long savedDriveClock = drive.Clock.TotalCycles;
         writes.Clear();
@@ -156,12 +156,7 @@ public sealed class C1541CpuRollbackTests
         ReadOnlySpan<byte> program = [0xee, 0x12, 0x07, 0xea];
         program.CopyTo(ram.Span[0x0200..]);
         ram.Span[Target] = 0x7f;
-        cpu.PC = 0x0200;
-        cpu.A = 0x91;
-        cpu.X = 0x82;
-        cpu.Y = 0x31;
-        cpu.S = 0xfe;
-        cpu.P = 0x24;
+        cpu.AdoptNativeInstructionBoundary(0x91, 0x82, 0x31, 0xfe, 0x24, 0x0200, 0);
     }
 
     /// <summary>Observes the same remaining drive cycles and physical writes after rollback.</summary>
@@ -188,18 +183,18 @@ public sealed class C1541CpuRollbackTests
         Assert.Equal(saved.Executed + remainingWrites, cpu.ExecutedCycles);
     }
 
-    /// <summary>Checks the original saved RMW phase and pre-transaction write observations.</summary>
-    /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001/ac-c1541-processor-bus-rollback. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.</remarks>
+    /// <summary>Checks the saved RMW boundary and pre-transaction write observations.</summary>
+    /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001/ac-c1541-processor-bus-rollback. Contiguous extraction retains the original expressions, inputs, assertions, side effects and evaluation order. This maintenance does not claim acceptance.
+    /// 2026-12-22: Identify the boundary by clock and physical accesses, and check the saved internal phase in the rollback state comparison.</remarks>
     /// <param name="cpu">Original cpu value, reference or alias supplied at the unchanged execution point.</param>
-    /// <param name="phase">Original phase value, reference or alias supplied at the unchanged execution point.</param>
     /// <param name="bus">Original bus value, reference or alias supplied at the unchanged execution point.</param>
     /// <param name="afterDummy">Original afterDummy value, reference or alias supplied at the unchanged execution point.</param>
     /// <param name="writes">Original writes value, reference or alias supplied at the unchanged execution point.</param>
-    private static void AssertSavedRmwBoundary(Mos6502 cpu, int phase, BasicBus bus, bool afterDummy, List<MemoryWriteEvent> writes)
+    private static void AssertSavedRmwBoundary(Mos6502 cpu, BasicBus bus, bool afterDummy, List<MemoryWriteEvent> writes)
     {
 
         Assert.Equal(0xee, cpu.DebugOpcode);
-        Assert.Equal(phase, cpu.DebugCycle);
+        Assert.False(cpu.IsInstructionBoundary);
         Assert.Equal(0x7f, bus.Peek(0x8000));
         if (afterDummy)
             Assert.Equal(new MemoryWriteEvent(Target, 0x7f, 0x7f), Assert.Single(writes));

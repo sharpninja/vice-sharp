@@ -43,7 +43,20 @@ class Program
         if (Environment.GetEnvironmentVariable("VICESHARP_PUMP_DIAG") is null)
             Environment.SetEnvironmentVariable("VICESHARP_PUMP_DIAG", "1");
 
-        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        return StartDesktopLifetime(BuildAvaloniaApp(), args);
+    }
+
+    /// <summary>2026-12-18: FR-APP-EXCEPTION-001/terminal-disposition reports failure after native desktop shutdown returns.</summary>
+    internal static int StartDesktopLifetime(AppBuilder builder, string[] args)
+    {
+        builder.AfterSetup(static configured =>
+        {
+            if (configured.Instance is App application)
+                application.EnableManagedDesktopShutdownStatus();
+        });
+
+        var exitCode = builder.StartWithClassicDesktopLifetime(args);
+        return exitCode == 0 && builder.Instance is App { DesktopShutdownFault: not null } ? 1 : exitCode;
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

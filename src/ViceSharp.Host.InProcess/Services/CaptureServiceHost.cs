@@ -10,12 +10,27 @@ namespace ViceSharp.Host.Services;
 public sealed class CaptureServiceHost : ICaptureService
 {
     private readonly EmulatorRuntimeRegistry _registry;
+    private readonly AudioRecorderFactory _createAudioRecorder;
+    private readonly AppExceptionBoundary _exceptionReporter;
 
+    /// <summary>Creates the capture service with the standard audio encoders.</summary>
     public CaptureServiceHost(EmulatorRuntimeRegistry registry)
+        : this(registry, CreateAudioRecorder, AppExceptionBoundary.Process)
+    {
+    }
+
+    /// <summary>2026-12-18: binds audio creation and diagnostics independently for TEST-APP-EXCEPTION-002/secondary-failure.</summary>
+    internal CaptureServiceHost(EmulatorRuntimeRegistry registry, AudioRecorderFactory createAudioRecorder,
+        AppExceptionBoundary exceptionReporter)
     {
         ArgumentNullException.ThrowIfNull(registry);
         _registry = registry;
+        _createAudioRecorder = createAudioRecorder;
+        _exceptionReporter = exceptionReporter;
     }
+
+    /// <summary>Acquires the recorder and its backing stream before the service attempts ownership transfer.</summary>
+    internal delegate IAudioRecorder? AudioRecorderFactory(StartCaptureRequest request, string format, out Stream? stream);
 
     // Formats this host can actually encode today. Screenshot (png/bmp) + WAV sound +
     // numbered-BMP video sequence are all wired end-to-end. Container/codec video
@@ -318,8 +333,9 @@ public sealed class CaptureServiceHost : ICaptureService
     /// Creates and transfers an audio recorder to a live session.
     /// 2026-11-27: TR-APP-EXCEPTION-002/isolate-before-resume releases the
     /// unowned recorder if detachment wins the registration race.
+    /// 2026-12-18: TEST-APP-EXCEPTION-002/secondary-failure observes both untransferred resources at the capture service entry.
     /// </summary>
-    private static StartCaptureResponse StartAudioCapture(
+    private StartCaptureResponse StartAudioCapture(
         EmulatorRuntimeSession session, StartCaptureRequest request, string format, string captureId)
     {
         if (GetAudioCaptureRejection(session, request, format) is { } rejection)
@@ -330,7 +346,7 @@ public sealed class CaptureServiceHost : ICaptureService
         var transferred = false;
         try
         {
-            recorder = CreateAudioRecorder(request, format, out stream);
+            recorder = _createAudioRecorder(request, format, out stream);
             if (recorder is null || stream is null)
                 return new StartCaptureResponse(
                     RpcStatus.InvalidArgument($"Unsupported audio format '{request.Format}'. ffmpeg was not found for flac or mp3."), null);
@@ -356,7 +372,7 @@ public sealed class CaptureServiceHost : ICaptureService
         finally
         {
             if (!transferred)
-                ReleaseFailedAudioStart(AppExceptionBoundary.Process, recorder, stream);
+                ReleaseFailedAudioStart(_exceptionReporter, recorder, stream);
         }
     }
 

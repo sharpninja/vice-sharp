@@ -740,6 +740,104 @@ public sealed class AppExceptionMockTests
             call => AssertLog(call, 102, LogLevel.Error, secondary, "late-cleanup-failed", "desktop-shutdown"));
     }
 
+    /// <summary>2026-12-22: TEST-APP-EXCEPTION-002/secondary-failure requires reporting a caught stage fault before a later stage is released.</summary>
+    [Theory]
+    [InlineData(false, "correct")]
+    [InlineData(false, "waited-for-later-stage")]
+    [InlineData(false, "missing")]
+    [InlineData(false, "duplicate")]
+    [InlineData(false, "wrong-owner")]
+    [InlineData(true, "correct")]
+    [InlineData(true, "waited-for-later-stage")]
+    [InlineData(true, "missing")]
+    [InlineData(true, "duplicate")]
+    [InlineData(true, "wrong-owner")]
+    public void Stage_fault_assertions_require_reporting_while_later_cleanup_is_pending(bool startup, string scenario)
+    {
+        var logger = new RecordingLogger();
+        var boundary = startup ? "host-startup" : "desktop-shutdown";
+        if (startup)
+            Write(logger, 101, LogLevel.Critical, Primary, "terminate", boundary);
+        Write(logger, startup ? 102 : 101, LogLevel.Error, new TimeoutException(),
+            startup ? "rollback-failed" : "operation-stopped", boundary);
+
+        void WriteStageFault() => Write(logger, 102, LogLevel.Error, Secondary,
+            startup ? "rollback-late-failed" : "late-cleanup-failed",
+            scenario is "wrong-owner" ? Boundary : boundary);
+
+        if (scenario is not "missing")
+            WriteStageFault();
+        if (scenario is "duplicate")
+            WriteStageFault();
+
+        void Check() => AssertStageFaultBeforeCompletion(logger.Calls, startup, scenario is not "waited-for-later-stage");
+        if (scenario is "correct")
+            Check();
+        else
+            Assert.ThrowsAny<XunitException>(Check);
+    }
+
+    /// <summary>2026-12-22: checks the recorded owner and fault while the last cleanup stage is still held.</summary>
+    private static void AssertStageFaultBeforeCompletion(IReadOnlyList<LogCall> calls, bool startup, bool laterStagePending)
+    {
+        Assert.True(laterStagePending);
+        if (startup)
+            AssertLateRollbackReports(calls);
+        else
+            AssertLateCleanupReports(calls, Secondary);
+    }
+
+    /// <summary>2026-12-22: TEST-APP-EXCEPTION-002/secondary-failure binds the qualified assertion to both deadline owners.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Bound_cleanup_reports_a_stage_fault_before_the_next_stage_finishes(bool startup)
+    {
+        var triggerFault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondaryReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new RecordingLogger(onLog: call =>
+        {
+            if (ReferenceEquals(call.Exception, Secondary))
+                secondaryReported.TrySetResult();
+        });
+        var reporter = new AppExceptionBoundary(logger);
+        var cancellation = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(5);
+
+        async Task Cleanup(Action<Exception> recordFault)
+        {
+            await triggerFault.Task.WaitAsync(timeout, cancellation).ConfigureAwait(false);
+            recordFault(Secondary);
+            await finishCleanup.Task.WaitAsync(timeout, cancellation).ConfigureAwait(false);
+        }
+
+        try
+        {
+            if (startup)
+            {
+                var unsafeHost = false;
+                var original = await Record.ExceptionAsync(() => ViceSharp.Avalonia.Host.InProcessGrpcHost.WithStartupRollbackAsync(
+                    () => Task.FromException<int>(Primary), Cleanup, reporter, () => unsafeHost = true, TimeSpan.Zero));
+                Assert.Same(Primary, original);
+                Assert.True(unsafeHost);
+            }
+            else
+            {
+                ViceSharp.Avalonia.App.FinishShutdown(reporter, Cleanup, TimeSpan.Zero);
+            }
+
+            triggerFault.SetResult();
+            await secondaryReported.Task.WaitAsync(timeout, cancellation);
+            AssertStageFaultBeforeCompletion(logger.Calls, startup, !finishCleanup.Task.IsCompleted);
+        }
+        finally
+        {
+            triggerFault.TrySetResult();
+            finishCleanup.TrySetResult();
+        }
+    }
+
     /// <summary>2026-11-28: TEST-APP-EXCEPTION-002/secondary-failure binds the same timeout assertions to collected shutdown failures.</summary>
     [Fact]
     public async Task Bound_shutdown_reports_collected_failure_after_its_budget()
@@ -1168,6 +1266,173 @@ public sealed class AppExceptionMockTests
         Assert.Same(Primary, fault);
         Assert.Equal(["recorder", "stream"], released);
         AssertLog(Assert.Single(calls), 102, LogLevel.Error, Secondary, "rollback-failed", "capture-audio-start");
+    }
+
+    /// <summary>2026-12-18: qualifies TEST-APP-EXCEPTION-002/secondary-failure at the actual audio service result and ownership boundary.</summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("wrong-code")]
+    [InlineData("wrong-primary")]
+    [InlineData("missing-recorder-disposal")]
+    [InlineData("missing-stream-disposal")]
+    [InlineData("missing-secondary")]
+    [InlineData("replaced-secondary")]
+    [InlineData("replaced-incumbent")]
+    [InlineData("registered-failed-capture")]
+    public void Audio_service_start_rejection_assertions_discriminate(string scenario)
+    {
+        var logger = new RecordingLogger();
+        if (scenario is not "missing-secondary")
+            Write(logger, 102, LogLevel.Error, scenario is "replaced-secondary" ? Independent : Secondary,
+                "rollback-failed", "capture-audio-start");
+        var result = new StartCaptureResponse(
+            new RpcStatus(scenario is "wrong-code" ? RpcStatusCode.InvalidArgument : RpcStatusCode.FailedPrecondition,
+                scenario is "wrong-primary" ? "cleanup exception replaced the rejection" : "Audio is already being recorded for this session."),
+            null);
+        string[] released = scenario switch
+        {
+            "missing-recorder-disposal" => ["stream"],
+            "missing-stream-disposal" => ["recorder"],
+            _ => ["recorder", "stream"],
+        };
+        Verify(scenario, () => AssertAudioServiceStartRejection(result, released, logger.Calls,
+            scenario is not "replaced-incumbent", scenario is "registered-failed-capture" ? 1 : 0));
+    }
+
+    /// <summary>2026-12-18: verifies both rejected resources, the original service outcome and the remaining tap owner.</summary>
+    private static void AssertAudioServiceStartRejection(StartCaptureResponse result, IReadOnlyList<string> released,
+        IReadOnlyList<LogCall> calls, bool incumbentRetained, int registeredCaptures)
+    {
+        Assert.Equal(RpcStatusCode.FailedPrecondition, result.Status.Code);
+        Assert.Equal("Audio is already being recorded for this session.", result.Status.Message, StringComparer.Ordinal);
+        Assert.Null(result.Capture);
+        Assert.True(incumbentRetained);
+        Assert.Equal(0, registeredCaptures);
+        Assert.Equal(["recorder", "stream"], released, StringComparer.Ordinal);
+        AssertLog(Assert.Single(calls), 102, LogLevel.Error, Secondary, "rollback-failed", "capture-audio-start");
+    }
+
+    /// <summary>2026-12-18: exercises TEST-APP-EXCEPTION-002/secondary-failure through StartCaptureAsync and a real session tap.</summary>
+    [Fact]
+    public async Task Audio_service_rejects_new_recorder_and_releases_both_untransferred_resources()
+    {
+        var logger = new RecordingLogger();
+        var reporter = new AppExceptionBoundary(logger);
+        var registry = new EmulatorRuntimeRegistry(reporter);
+        var architecture = MinimalHostArchitectureDescriptor.Instance;
+        var tap = new CaptureAudioTap();
+        var session = new EmulatorRuntimeSession("audio-reject", architecture, new ArchitectureBuilder().Build(architecture))
+        {
+            AudioCaptureTap = tap,
+        };
+        registry.Add(session);
+        using var incumbent = new FailingCaptureFinalizer(() => { });
+        var released = new List<string>();
+        IAudioRecorder CreateCompetingRecorder(StartCaptureRequest request, string format, out Stream? stream)
+        {
+            tap.AttachRecorder(incumbent);
+            stream = new FailingCaptureStream(() => released.Add("stream"));
+            return new FailingCaptureFinalizer(() =>
+            {
+                released.Add("recorder");
+                throw Secondary;
+            });
+        }
+
+        var service = new CaptureServiceHost(registry, CreateCompetingRecorder, reporter);
+        var response = await service.StartCaptureAsync(
+            new StartCaptureRequest(session.SessionId, CaptureKind.Audio, "capture.wav", "wav"),
+            TestContext.Current.CancellationToken);
+        AssertAudioServiceStartRejection(response, released, logger.Calls,
+            ReferenceEquals(incumbent, tap.DetachRecorder()), session.CaptureSessions.Count);
+    }
+
+    /// <summary>2026-12-18: qualifies TEST-APP-EXCEPTION-002/secondary-failure while a created encoder and a pending accept are owned by startup.</summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("wrong-primary")]
+    [InlineData("no-live-encoder")]
+    [InlineData("orphaned-encoder")]
+    [InlineData("open-listener")]
+    [InlineData("no-pending-accept")]
+    [InlineData("late-client-left")]
+    [InlineData("missing-secondary")]
+    [InlineData("wrong-secondary")]
+    public void Video_startup_rollback_assertions_discriminate(string scenario)
+    {
+        var logger = new RecordingLogger();
+        if (scenario is not "missing-secondary")
+            Write(logger, 102, LogLevel.Error, scenario is "wrong-secondary" ? Independent : Secondary,
+                "rollback-failed", "capture-video-start");
+        var observation = new VideoStartupRollbackObservation(
+            scenario is "wrong-primary" ? Independent : Primary,
+            EncoderWasRunning: scenario is not "no-live-encoder",
+            EncoderExited: scenario is not "orphaned-encoder",
+            AudioListenerClosed: scenario is not "open-listener",
+            AcceptPendingAtRollback: scenario is not "no-pending-accept",
+            LateClientClosed: scenario is not "late-client-left");
+        Verify(scenario, () => AssertVideoStartupRollback(observation, Primary, Secondary, logger.Calls));
+    }
+
+    /// <summary>2026-12-18: qualifies the process outcome for TEST-APP-EXCEPTION-002/unsafe-and-recovery-failed after a desktop shutdown fault.</summary>
+    [Theory]
+    [InlineData(1, true, "", true)]
+    [InlineData(0, true, "", false)]
+    [InlineData(134, true, "", false)]
+    [InlineData(1, false, "", false)]
+    [InlineData(1, true, "Unhandled exception. System.ObjectDisposedException", false)]
+    [InlineData(1, true, "[Critical 101] Application fault at clr-terminal. Disposition: terminate", false)]
+    public void Orderly_desktop_shutdown_failure_assertions_discriminate(
+        int exitCode, bool originalRetained, string error, bool expected)
+    {
+        void Check() => AssertOrderlyDesktopShutdownFailure(exitCode, originalRetained, error);
+        if (expected)
+            Check();
+        else
+            Assert.ThrowsAny<XunitException>(Check);
+    }
+
+    /// <summary>Qualifies the ownership and original-exception checks for TEST-APP-EXCEPTION-002/unsafe-and-recovery-failed.</summary>
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, false, true, false)]
+    public void Desktop_shutdown_handoff_assertions_discriminate(
+        bool entryConsumesStatus, bool recorded, bool preserved, bool valid)
+    {
+        void Check() => AssertDesktopShutdownHandoff(entryConsumesStatus, recorded, preserved ? Primary : null);
+        if (valid)
+            Check();
+        else
+            Assert.ThrowsAny<XunitException>(Check);
+    }
+
+    /// <summary>Checks that only an entry point consuming failure status retains the original exception.</summary>
+    private static void AssertDesktopShutdownHandoff(bool entryConsumesStatus, bool recorded, Exception? retained)
+    {
+        Assert.Equal(entryConsumesStatus, recorded);
+        Assert.Same(entryConsumesStatus ? Primary : null, retained);
+    }
+
+    /// <summary>Checks the actual application with both direct and status-aware desktop entry points.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Desktop_shutdown_handoff_requires_a_status_aware_entry_point(bool entryConsumesStatus)
+    {
+        var app = new ViceSharp.Avalonia.App
+        {
+            ApplicationLifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime(),
+        };
+        if (entryConsumesStatus)
+            app.EnableManagedDesktopShutdownStatus();
+
+        var recorded = app.TryRecordDesktopShutdownFault(Primary);
+        app.TryRecordDesktopShutdownFault(Secondary);
+        AssertDesktopShutdownHandoff(entryConsumesStatus, recorded, app.DesktopShutdownFault);
     }
 
     /// <summary>TEST-APP-EXCEPTION-002/secondary-failure binds both disposal attempts to capture startup rollback.</summary>

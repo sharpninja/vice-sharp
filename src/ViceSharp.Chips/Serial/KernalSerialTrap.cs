@@ -150,8 +150,7 @@ public sealed class KernalSerialTrap
             return false;
 
         // The prefetch shortcut checks the unmodified ROM signature without I/O side effects.
-        if (_bus.Peek(pc) != trap.Check0 || _bus.Peek((ushort)(pc + 1)) != trap.Check1
-            || _bus.Peek((ushort)(pc + 2)) != trap.Check2)
+        if (!MatchesOriginalSignature(trap))
             return false;
 
         return ServiceTrap(trap, mapped: false);
@@ -179,13 +178,23 @@ public sealed class KernalSerialTrap
     /// 2026-11-26, FR-MOS6510-OP-JAM-IMP02-001 ac-trap-handled/ac-trap-substitute.
     /// Dispatch a fetched trap by PC. A declined handler returns the packed
     /// original instruction. An unknown address returns the JAM sentinel.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-rom-trap-admission.
+    /// VIC-20 may use the currently attached virtual media rather than a fixed C64 drive mask.
     /// </summary>
-    internal uint DispatchRomTrap(ushort pc)
+    internal uint DispatchRomTrap(ushort pc, bool mapped = true)
     {
         if (FindTrap(pc) is not { } trap)
             return uint.MaxValue;
-        return ServiceTrap(trap, mapped: true) ? 0 : (uint)(trap.Check0 | trap.Check1 << 8 | trap.Check2 << 16);
+        return ServiceTrap(trap, mapped) ? 0 : (uint)(trap.Check0 | trap.Check1 << 8 | trap.Check2 << 16);
     }
+
+    /// <summary>2026-12-19, ac-jam-rom-trap-admission. Expose the patch only at an exact registered ROM signature.</summary>
+    internal bool HasOriginalTrapSignature(ushort pc) => FindTrap(pc) is { } trap && MatchesOriginalSignature(trap);
+
+    /// <summary>2026-12-19, ac-jam-rom-trap-admission. Check original ROM through its unmodified peek view.</summary>
+    private bool MatchesOriginalSignature(RomSite trap) =>
+        _bus.Peek(trap.Address) == trap.Check0 && _bus.Peek((ushort)(trap.Address + 1)) == trap.Check1
+        && _bus.Peek((ushort)(trap.Address + 2)) == trap.Check2;
 
     /// <summary>
     /// 2026-11-26, TEST-MOS6510-OP-JAM-IMP02-001 ac-mapped-traps.

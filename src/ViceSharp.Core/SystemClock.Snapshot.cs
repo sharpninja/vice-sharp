@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using ViceSharp.Abstractions;
+using ViceSharp.Core.Vic20;
 
 namespace ViceSharp.Core;
 
@@ -7,6 +8,9 @@ namespace ViceSharp.Core;
 public sealed partial class SystemClock
 {
     private const byte ClockSnapshotVersion = 1;
+    private const byte ClockSnapshotVersionWithVicNmi = 2;
+    private const byte ClockSnapshotVersionWithVicStartupReset = 3;
+    private const byte ClockSnapshotVersionWithVicPower = 4;
 
     /// <summary>
     /// 2026-11-26, TR-LOCKSTEP-VSF-001 ac-c1541-ram-coordinator-rollback.
@@ -99,12 +103,27 @@ public sealed partial class SystemClock
     /// a completed tick boundary. Callers must stop concurrent stepping. Device
     /// microstate is owned by the machine snapshot, not this clock payload.
     /// FR-SNP-001/002, TR-STATE-001, TR-DET-001, TEST-SNP-001.
+    /// 2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi.
+    /// Extend the payload when a VIC-20 NMI timestamp must survive the restore.
+    /// 2026-12-19, ac-vic20-startup-reset-order. Preserve a startup reset pending at the saved boundary.
+    /// 2026-12-19, ac-vic20-seeded-power-up-ram. Retain the seed, continuation and last power clock.
     /// </summary>
     public byte[] CaptureSnapshot()
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write(ClockSnapshotVersion);
+        var vicNmi = _vicNmiAssertionClock;
+        if (vicNmi is null && _cpu?.UsesVic20InstructionCore == true && _nmiLine is InterruptLine line
+            && line.PendingRisingEdge)
+        {
+            var stamp = line.CaptureReplayState().AssertClock;
+            vicNmi = stamp is >= 0 ? (ulong)stamp.Value : (ulong)_cycle;
+        }
+        var power = Vic20PowerRam?.CapturePowerState();
+        var version = power.HasValue ? ClockSnapshotVersionWithVicPower
+            : _vic20StartupResetPending ? ClockSnapshotVersionWithVicStartupReset
+            : vicNmi.HasValue ? ClockSnapshotVersionWithVicNmi : ClockSnapshotVersion;
+        writer.Write(version);
         writer.Write(FrequencyHz);
         writer.Write(_cycle);
         writer.Write(_irqAssertCycle);
@@ -121,6 +140,18 @@ public sealed partial class SystemClock
             writer.Write(device.ClockDivisor);
             writer.Write(GetCounter(device));
         }
+        if (power.HasValue)
+            writer.Write(_vic20StartupResetPending);
+        if (version >= ClockSnapshotVersionWithVicStartupReset)
+            writer.Write(vicNmi.HasValue);
+        if (vicNmi.HasValue)
+            writer.Write(vicNmi.Value);
+        if (power is { } context)
+        {
+            writer.Write(context.Seed);
+            writer.Write(context.State);
+            writer.Write(context.LastPowerClock);
+        }
         return stream.ToArray();
     }
 
@@ -131,6 +162,8 @@ public sealed partial class SystemClock
     /// Restores a validated clock payload without ticking or resetting devices.
     /// The target must have the same frequency and ordered device schedule.
     /// 2026-11-23, FR-SNP-002 and TR-ALLOC-001: discard the transient IRQ diagnostic sample.
+    /// 2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi.
+    /// Restore the exact VIC-20 stamp when provided. A legacy latched edge starts at the restored clock.
     /// </summary>
     public void RestoreSnapshot(ReadOnlySpan<byte> payload)
     {
@@ -141,7 +174,15 @@ public sealed partial class SystemClock
         _nmiWasAsserted = state.NmiWasAsserted;
         _nmiPending = state.NmiPending;
         _restoredVicIrq = null;
-        _restoredVicNmiClock = null;
+        _vicNmiAssertionClock = state.VicNmiAssertionClock;
+        _vic20StartupResetPending = state.Vic20StartupResetPending;
+        if (state.Vic20Power is { } power)
+            Vic20PowerRam!.RestorePowerState(power);
+        if (_cpu?.UsesVic20InstructionCore == true && state.NmiPending)
+        {
+            _vicNmiAssertionClock ??= (ulong)state.Cycle;
+            _nmiPending = false;
+        }
         RestoreLine(_irqLine, state.Irq);
         RestoreLine(_nmiLine, state.Nmi);
         for (var i = 0; i < _devices.Count; i++)
@@ -166,7 +207,8 @@ public sealed partial class SystemClock
         _nmiWasAsserted = _nmiLine?.IsAsserted == true;
         _nmiPending = false;
         _restoredVicIrq = null;
-        _restoredVicNmiClock = null;
+        _vicNmiAssertionClock = null;
+        _vic20StartupResetPending = false;
         _irqAssertCycle = _irqLine?.IsAsserted == true ? cycle : long.MaxValue;
         _irqDelayCycles = 0;
         if (_irqLine is InterruptLine irq) irq.ConsumeRisingEdge();
@@ -200,7 +242,13 @@ public sealed partial class SystemClock
         {
             using var stream = new MemoryStream(payload.ToArray(), writable: false);
             using var reader = new BinaryReader(stream);
-            if (reader.ReadByte() != ClockSnapshotVersion || reader.ReadInt64() != FrequencyHz)
+            var version = reader.ReadByte();
+            var legacyVicStartup = version == ClockSnapshotVersionWithVicStartupReset;
+            var legacyVicNmi = version == ClockSnapshotVersionWithVicNmi;
+            var seededVic = version == ClockSnapshotVersionWithVicPower;
+            bool compatibleVicExtension = _cpu?.UsesVic20InstructionCore == true
+                && (legacyVicNmi || legacyVicStartup || (seededVic && Vic20PowerRam?.CapturePowerState() is not null));
+            if ((version != ClockSnapshotVersion && !compatibleVicExtension) || reader.ReadInt64() != FrequencyHz)
                 throw InvalidSnapshot("version or frequency does not match", SnapshotPayloadParameterName);
             var cycle = reader.ReadInt64();
             var irqCycle = reader.ReadInt64();
@@ -224,14 +272,39 @@ public sealed partial class SystemClock
                 if (device.ClockDivisor == 0 || counters[i] >= device.ClockDivisor)
                     throw InvalidSnapshot("device counter is out of range", SnapshotPayloadParameterName);
             }
+            var (pendingVicStartup, vicNmi, power) = ReadVic20ClockTail(reader, version, cycle);
             if (stream.Position != stream.Length)
                 throw InvalidSnapshot("unexpected trailing bytes", SnapshotPayloadParameterName);
-            return new(cycle, irqCycle, irqDelay, nmiWasAsserted, nmiPending, irq, nmi, counters);
+            return new(cycle, irqCycle, irqDelay, nmiWasAsserted, nmiPending, irq, nmi, counters, vicNmi, pendingVicStartup, power);
         }
         catch (EndOfStreamException ex)
         {
             throw new ArgumentException("Clock snapshot is truncated.", nameof(payload), ex);
         }
+    }
+
+    /// <summary>
+    /// 2026-12-19, ac-vic20-seeded-power-up-ram. Validate the VIC-20 clock
+    /// extension before any target state is modified.
+    /// </summary>
+    private static (bool PendingReset, ulong? Nmi, Vic20SystemRam.PowerState? Power) ReadVic20ClockTail(
+        BinaryReader reader, byte version, long cycle)
+    {
+        bool seededVic = version == ClockSnapshotVersionWithVicPower;
+        bool legacyVicStartup = version == ClockSnapshotVersionWithVicStartupReset;
+        bool legacyVicNmi = version == ClockSnapshotVersionWithVicNmi;
+        bool pendingVicStartup = legacyVicStartup || (seededVic && ReadFlag(reader));
+        bool hasVicNmi = legacyVicNmi || ((legacyVicStartup || seededVic) && ReadFlag(reader));
+        ulong? vicNmi = hasVicNmi ? reader.ReadUInt64() : null;
+        Vic20SystemRam.PowerState? power = seededVic
+            ? new(reader.ReadUInt64(), reader.ReadUInt64(), reader.ReadInt64()) : null;
+        if (power is { LastPowerClock: < 0 })
+            throw InvalidSnapshot("VIC-20 power context has a negative clock", SnapshotPayloadParameterName);
+        if (pendingVicStartup && cycle < Vic20ResetClock)
+            throw InvalidSnapshot("VIC-20 startup reset precedes the initial clock", SnapshotPayloadParameterName);
+        if (vicNmi > (ulong)cycle)
+            throw InvalidSnapshot("VIC-20 NMI timestamp exceeds the saved clock", SnapshotPayloadParameterName);
+        return (pendingVicStartup, vicNmi, power);
     }
 
     private static void WriteLine(BinaryWriter writer, IInterruptLine? line)
@@ -302,5 +375,6 @@ public sealed partial class SystemClock
     private static ArgumentException InvalidSnapshot(string reason, string parameterName) => new($"Clock snapshot {reason}.", parameterName);
     private sealed record LineState(bool Edge, uint[] Sources);
     private sealed record ClockState(long Cycle, long IrqAssertCycle, int IrqDelayCycles,
-        bool NmiWasAsserted, bool NmiPending, LineState? Irq, LineState? Nmi, uint[] Counters);
+        bool NmiWasAsserted, bool NmiPending, LineState? Irq, LineState? Nmi, uint[] Counters,
+        ulong? VicNmiAssertionClock, bool Vic20StartupResetPending, Vic20SystemRam.PowerState? Vic20Power);
 }

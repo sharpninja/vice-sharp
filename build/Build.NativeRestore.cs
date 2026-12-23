@@ -386,7 +386,7 @@ partial class Build
     Target NativeSnapshotCompatibilityTest => _ => _
         .Description("Run the cumulative real VSF gate through the selected slice and report its retained outcomes.")
         .DependsOn(Compile)
-        .Requires(() => NativeSnapshotThroughSlice >= 1 && NativeSnapshotThroughSlice <= 3)
+        .Requires(() => NativeSnapshotThroughSlice >= 1 && NativeSnapshotThroughSlice <= 4)
         .Requires(() => NativeSnapshotThroughSlice == 1 || OperatingSystem.IsLinux())
         .Executes(ExecuteNativeSnapshotCompatibilityTest);
 
@@ -463,22 +463,7 @@ partial class Build
     private void RunManagedSnapshotRuntimeBinding(AbsolutePath results, bool publicReadyOnly = false,
         bool c64Continuation = false, Action<string, string?>? record = null)
     {
-        var runtime = Environment.GetEnvironmentVariable("VICESHARP_PINNED_SNAPSHOT_RUNTIME_DIR")
-            ?? throw new InvalidOperationException("Set VICESHARP_PINNED_SNAPSHOT_RUNTIME_DIR for the native integration.");
-        var harness = RootDirectory / "tests" / "ViceSharp.TestHarness";
-        var source = string.IsNullOrWhiteSpace(NativeSnapshotHarnessOutput)
-            ? harness / "bin" / Configuration.ToString() / "net10.0"
-            : (AbsolutePath)Path.GetFullPath(NativeSnapshotHarnessOutput);
-        var isolated = results / "managed-native-runtime";
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            string destination = Path.Combine(isolated, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination);
-        }
-
-        foreach (string library in new[] { "libvice_x64.so", "libvice_xvic.so" })
-            File.Copy(Path.Combine(runtime, library), isolated / library);
+        var (harness, isolated) = StageManagedSnapshotHarness(results);
 
         if (!c64Continuation && !publicReadyOnly && !string.IsNullOrWhiteSpace(NativeSnapshotRuntimeMethods))
         {
@@ -562,38 +547,112 @@ partial class Build
     /// <summary>2026-12-12: Preserve the existing PLAN-NATIVERESTORE-001 binding operation and retained evidence contract.</summary>
     /// <remarks>2026-12-12, PLAN-NATIVERESTORE-001: Preserve the configuration-selector exception payload with its deliberate null parameter name.</remarks>
     private void NativeBindingRunSelectedNativeMethods(AbsolutePath results, AbsolutePath harness, AbsolutePath isolated)
-        {
-            string[] methods = NativeSnapshotRuntimeMethods.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                .Distinct(StringComparer.Ordinal).ToArray();
-            if (methods.Length == 0 || methods.Any(method => !method.StartsWith("ViceSharp.TestHarness.", StringComparison.Ordinal)
-                || method.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '_'))))
-                throw new ArgumentException("Supply fully qualified TestHarness methods.", paramName: null);
+    {
+        var methods = NativeSnapshotRuntimeMethods.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        RunNativeSnapshotBatch(results, harness, isolated, methods, NativeSnapshotRuntimeCaseCount, NativeSnapshotRuntimeCaseFilter);
+    }
 
-            const string trx = "ViceSharp.TestHarness.native-batch.trx";
-            var path = results / trx;
-            AssertNewTrx(path);
-            var filter = string.Join("|", methods.Select(method => "FullyQualifiedName=" + method));
-            if (!string.IsNullOrWhiteSpace(NativeSnapshotRuntimeCaseFilter))
-                filter = $"({filter})&({NativeSnapshotRuntimeCaseFilter})";
-            int exitCode = 0;
-            DotNetTest(s => s.SetProjectFile(harness / "ViceSharp.TestHarness.csproj").SetConfiguration(Configuration)
+    /// <summary>2026-12-22, PLAN-VSFLOCKSTEP-001 task 5. Stage the shared harness and pinned runtimes for a native batch.</summary>
+    private (AbsolutePath Harness, AbsolutePath Isolated) StageManagedSnapshotHarness(AbsolutePath results)
+    {
+        var runtime = Environment.GetEnvironmentVariable("VICESHARP_PINNED_SNAPSHOT_RUNTIME_DIR")
+            ?? throw new InvalidOperationException("Set VICESHARP_PINNED_SNAPSHOT_RUNTIME_DIR for the native integration.");
+        var harness = RootDirectory / "tests" / "ViceSharp.TestHarness";
+        var source = string.IsNullOrWhiteSpace(NativeSnapshotHarnessOutput)
+            ? harness / "bin" / Configuration.ToString() / "net10.0"
+            : (AbsolutePath)Path.GetFullPath(NativeSnapshotHarnessOutput);
+        var isolated = results / "managed-native-runtime";
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string destination = Path.Combine(isolated, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+
+        foreach (string library in new[] { "libvice_x64.so", "libvice_xvic.so" })
+            File.Copy(Path.Combine(runtime, library), isolated / library);
+        return (harness, isolated);
+    }
+
+    /// <summary>2026-12-22, PLAN-VSFLOCKSTEP-001 task 5. Require the existing PAL and NTSC VIC-20 transfer and continuation cases.</summary>
+    private void RunVic20CompatibilityStage(AbsolutePath results, Action<string, string?> record)
+    {
+        var output = results / "slice4-vic20-continuation";
+        Directory.CreateDirectory(output);
+        var (harness, isolated) = StageManagedSnapshotHarness(output);
+        const string suite = "ViceSharp.TestHarness.Vic20.Vic20NativeSnapshotStagingTests.";
+        RunNativeSnapshotBatch(output, harness, isolated,
+        [
+            suite + "Public_ready_restore_installs_the_1540_checkpoint",
+            suite + "Stages_the_pinned_xvic_board_and_launch_fields",
+            suite + "Stock_generic_block_rom_restores_through_the_public_service",
+            suite + "Restores_optional_stock_board_roms",
+            suite + "Checkpoint_mapped_cpu_bus_matches_pinned_xvic",
+            suite + "Checkpoint_opcode_fetch_registers_match_diagnostic_xvic",
+            suite + "Boot_mapped_cpu_state_matches_pinned_xvic",
+            suite + "Saved_nmi_is_latched_independently_of_its_via_pin",
+            suite + "Saved_released_irq_obeys_first_fetch_boundary",
+            suite + "Timer_interrupt_pending_at_native_checkpoint_resumes_in_lockstep",
+            suite + "Restored_interlace_fields_continue_at_the_pinned_xvic_raster",
+            suite + "Public_restore_installs_expansion_cartridge_and_embedded_media",
+            suite + "Restored_raster_registers_match_pinned_xvic_counter",
+            suite + "Native_lease_does_not_inherit_raw_tracks_from_prior_snapshot",
+            suite + "Public_restore_preserves_both_vic_i_draw_banks_and_their_write_pointer",
+            suite + "Native_kernal_fetch_remains_independent_of_the_saved_data_rom"
+        ], expectedCount: 47, record: record, checkpointOutput: output);
+    }
+
+    /// <summary>Run exactly the specified native methods and retain the results even when a cumulative lane fails.</summary>
+    private void RunNativeSnapshotBatch(AbsolutePath results, AbsolutePath harness, AbsolutePath isolated,
+        string[] methods, int expectedCount, string? caseFilter = null, Action<string, string?>? record = null,
+        AbsolutePath? checkpointOutput = null)
+    {
+        if (methods.Length == 0 || methods.Any(method => !method.StartsWith("ViceSharp.TestHarness.", StringComparison.Ordinal)
+            || method.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '_'))))
+            throw new ArgumentException("Supply fully qualified TestHarness methods.", paramName: null);
+
+        const string trx = "ViceSharp.TestHarness.native-batch.trx";
+        var path = results / trx;
+        AssertNewTrx(path);
+        var filter = string.Join("|", methods.Select(method => "FullyQualifiedName=" + method));
+        if (!string.IsNullOrWhiteSpace(caseFilter))
+            filter = $"({filter})&({caseFilter})";
+        int exitCode = 0;
+        DotNetTest(s =>
+        {
+            var settings = s.SetProjectFile(harness / "ViceSharp.TestHarness.csproj").SetConfiguration(Configuration)
                 .SetNoRestore(true).SetNoBuild(true).SetOutput(isolated)
                 .SetFilter(filter)
                 .SetResultsDirectory(results).SetLoggers($"trx;LogFileName={trx}")
                 .SetDiagnosticsFile(results / "vstest-diag.log").SetBlameHang(true).SetBlameHangTimeout("2m")
                 .SetProcessEnvironmentVariable("VICESHARP_NATIVE_LOAD_LOG", results / "managed-native-load.log")
-                .SetProcessExitHandler(process => exitCode = process.ExitCode));
-            if (!File.Exists(path))
-                throw new InvalidOperationException($"Native regression process exited {exitCode} without {trx}.");
-
-            var summary = TrxOutcomes.Summarize([path]);
-            var missing = methods.Except(summary.Cases.Select(item => item.FullName), StringComparer.Ordinal).ToArray();
-            var (passing, reason) = TrxOutcomes.Evaluate(summary);
-            Serilog.Log.Information("Native regression batch: {Result}. TRX: {Path}", reason, path);
-            if (exitCode != 0 || !passing || missing.Length != 0
-                || (NativeSnapshotRuntimeCaseCount > 0 && summary.Total != NativeSnapshotRuntimeCaseCount))
-                throw new InvalidOperationException($"Native regression batch exited {exitCode}. {reason}. Expected cases: {NativeSnapshotRuntimeCaseCount}. Actual cases: {summary.Total}. Missing methods: {string.Join(", ", missing)}");
+                .SetProcessExitHandler(process => exitCode = process.ExitCode);
+            return checkpointOutput is null ? settings
+                : settings.SetProcessEnvironmentVariable("VICESHARP_VIC20_CHECKPOINT_CPU_OUTPUT", checkpointOutput);
+        });
+        if (!File.Exists(path))
+        {
+            var missingReport = $"Native regression process exited {exitCode} without {trx}.";
+            if (record is null)
+                throw new InvalidOperationException(missingReport);
+            record(path, missingReport);
+            return;
         }
+
+        var summary = TrxOutcomes.Summarize([path]);
+        var missing = methods.Except(summary.Cases.Select(item => item.FullName), StringComparer.Ordinal).ToArray();
+        var (passing, reason) = TrxOutcomes.Evaluate(summary);
+        Serilog.Log.Information("Native regression batch: {Result}. TRX: {Path}", reason, path);
+        var failure = exitCode != 0 || !passing || missing.Length != 0
+            || (expectedCount > 0 && summary.Total != expectedCount)
+            ? $"Native regression batch exited {exitCode}. {reason}. Expected cases: {expectedCount}. Actual cases: {summary.Total}. Missing methods: {string.Join(", ", missing)}"
+            : null;
+        if (record is not null)
+            record(path, failure);
+        else if (failure is not null)
+            throw new InvalidOperationException(failure);
+    }
 
     /// <summary>2026-12-12: Preserve the existing PLAN-NATIVERESTORE-001 binding operation and retained evidence contract.</summary>
     private bool NativeBindingRunFocusedBinding(AbsolutePath results, bool c64Continuation, Action<string, string?>? record, AbsolutePath harness, AbsolutePath isolated)
@@ -935,7 +994,7 @@ partial class Build
     /// <summary>2026-12-12: Preserve the existing operation, ordered side effects, fixture data and requirement mappings.</summary>
     /// <remarks>2026-12-13: integration project ownership maintenance preserves existing requirement context, category filters, all real assertions and runtime/native-probe gates; no new product or build AC.</remarks>
     private void ExecuteNativeSnapshotCompatibilityTest() {
-            bool c64Continuation = NativeSnapshotThroughSlice == 3;
+            bool c64Continuation = NativeSnapshotThroughSlice >= 3;
             var results = ResolvedTestResultsDirectory / "native-snapshot";
             Directory.CreateDirectory(results);
             var trx = new List<string>();
@@ -951,6 +1010,8 @@ partial class Build
             }
         RunCompatibilityStage2(results, trx, incomplete, c64Continuation, RecordNativeOutcome);
         RunCompatibilityStage3(results, trx, incomplete, c64Continuation, RecordNativeOutcome);
+        if (NativeSnapshotThroughSlice == 4)
+            RunVic20CompatibilityStage(results, RecordNativeOutcome);
             var summary = TrxOutcomes.Summarize(trx);
             foreach (var c in summary.Cases)
                 Serilog.Log.Information("{Outcome,-11} {Project} {Case} {Message}", c.Outcome, c.Project, c.FullName, string.Equals(c.Outcome, "Blocked", global::System.StringComparison.Ordinal) ? c.Message : "");

@@ -13,11 +13,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="SharpNinja.Avalonia.RemoteControl.Client" />
     <PackageReference Include="System.CommandLine" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="..\..\..\Avalonia.RemoteControl\src\Avalonia.RemoteControl.Client\Avalonia.RemoteControl.Client.csproj" />
   </ItemGroup>
 
 </Project>

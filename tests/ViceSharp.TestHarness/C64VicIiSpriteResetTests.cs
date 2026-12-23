@@ -82,6 +82,8 @@ public sealed class C64VicIiSpriteResetTests
     /// the documented native sprite and register inputs. Acceptance:
     /// The real machine matches the required state before and after
     /// each actual reset, with every active DMA lane retained.
+    /// 2026-12-22, FR-VIC-010/ac-sprite-idle-fetch-ram. Set the inactive
+    /// fetch source before capturing the latch retained by either reset.
     /// </summary>
     [Theory]
     [InlineData("c64", false, false)]
@@ -99,6 +101,7 @@ public sealed class C64VicIiSpriteResetTests
         var cold = Capture(vic);
         machine.Clock.Unregister(Assert.IsAssignableFrom<IClockedDevice>(machine.Devices.GetByRole(DeviceRole.Cpu)));
         var bus = machine.Bus;
+        bus.Write(0x3FFF, 0);
         bus.Write(0x07F8, 0x80);
         bus.Write(0x2000, 1);
         bus.Write(0x2001, 2);

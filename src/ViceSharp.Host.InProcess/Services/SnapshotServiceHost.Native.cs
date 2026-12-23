@@ -67,7 +67,7 @@ public sealed partial class SnapshotServiceHost
                 module.Name is "DRIVECPU0" or "DRIVECPU1" or "DRIVECPU2" or "DRIVECPU3"));
             var hasReuWiring = board.Devices.GetByRole(DeviceRole.SystemRam) is C64MemoryMap { Reu1764Port: not null };
             var rawDisks = input.Envelope.Modules.Where(module => module.Name.StartsWith("GCRIMAGE", StringComparison.Ordinal)).ToArray();
-            if ((rawDisks.Length != 0 && !CanRestoreRawGcr(input, rawDisks))
+            if ((rawDisks.Length != 0 && !CanRestoreRawGcr(input.Envelope, input.DriveNoneMask, rawDisks))
                 || HasUnboundMedia(payload, input.Envelope, hasReuWiring) || starting.Media.Any(item =>
                     item.IsAttached && item.Slot is MediaSlot.Cartridge or MediaSlot.Drive8 or MediaSlot.Drive9))
                 return new RestoreSnapshotResponse(RpcStatus.Unavailable(
@@ -103,14 +103,15 @@ public sealed partial class SnapshotServiceHost
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-public-1541-gcr.
     /// Pinned drive-snapshot.c writes GCRIMAGE 3.1 under the zero-based true-drive index.
     /// Admit one such drive-8 module with its active DRIVE8 and DRIVECPU0.
+    /// 2026-12-22, ac-vic20-native-gcr-media-restore. Apply the same stock framing rule to xvic.
     /// </summary>
     /// <remarks>2026-12-12: TR-LOCKSTEP-VSF-001/ac-c64-native-public-1541-gcr. Make ordinal module-name equality explicit while retaining predicates and evaluation order.</remarks>
-    private static bool CanRestoreRawGcr(C64ViceSnapshotReader.PreparedInput input,
+    private static bool CanRestoreRawGcr(ViceSnapshotEnvelope envelope, uint driveNoneMask,
         ViceSnapshotModuleDescriptor[] rawDisks) =>
         rawDisks is [{ Name: "GCRIMAGE0", Major: 3, Minor: 1 }]
-        && (input.DriveNoneMask & 1) == 0
-        && input.Envelope.Modules.Count(module => string.Equals(module.Name, "DRIVE8", StringComparison.Ordinal)) == 1
-        && input.Envelope.Modules.Count(module => string.Equals(module.Name, "DRIVECPU0", StringComparison.Ordinal)) == 1;
+        && (driveNoneMask & 1) == 0
+        && envelope.Modules.Count(module => string.Equals(module.Name, "DRIVE8", StringComparison.Ordinal)) == 1
+        && envelope.Modules.Count(module => string.Equals(module.Name, "DRIVECPU0", StringComparison.Ordinal)) == 1;
 
     /// <summary>
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-public-ready-restore.

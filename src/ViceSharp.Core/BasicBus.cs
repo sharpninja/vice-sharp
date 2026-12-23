@@ -19,10 +19,12 @@ public sealed class BasicBus : IBus
     /// Machine policy for whether mapped ROM reads drive the shared data latch.
     /// </summary>
     private readonly bool _romReadsDriveDataLatch;
+    private ((ushort Start, ushort End) VideoDataWindow, (ushort Start, ushort End) IoWindow,
+        Func<ushort, byte> ReadColor)? _cpuVideoBus;
     private IAddressSpace? _instructionReaderDevice;
     private Func<ushort, ushort, byte>? _readInstruction;
-    private (IAddressSpace Device, Func<ushort, bool> CanCapture, Func<ushort, uint> Capture,
-        Action<ushort, bool>? OnJump)? _packedInstructionReader;
+    private (IAddressSpace Device, Func<ushort, bool> CanRead, Func<ushort, uint>? Capture,
+        Func<ushort, byte>? Read, Action<ushort, bool>? OnJump)? _translatedInstructionReader;
 
     /// <summary>Initialize the shared bus with its default device mapping.</summary>
     public BasicBus() { }
@@ -130,6 +132,34 @@ public sealed class BasicBus : IBus
     public static bool IsVic20VBusAddress(ushort address)
         => address <= 0x1FFF || address is >= 0x8000 and <= 0x9FFF;
 
+    /// <summary>Configure the board's color sample and the two unclaimed video-bus behaviors.</summary>
+    /// <param name="videoDataWindow">The unclaimed range that reads the video data latch.</param>
+    /// <param name="ioWindow">The unclaimed I/O range that reads the CPU latch and refreshes video data.</param>
+    /// <param name="readColor">Reads the physical color cell sampled by a CPU read.</param>
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-blk0-open-video-bus and ac-cpu-video-latch-refresh keep the address policy on the VIC-20 board.</remarks>
+    internal void ConfigureCpuVideoBus((ushort Start, ushort End) videoDataWindow,
+        (ushort Start, ushort End) ioWindow, Func<ushort, byte> readColor)
+        => _cpuVideoBus = (videoDataWindow, ioWindow, readColor);
+
+    /// <summary>Determines which unclaimed reads and peeks return video-bus data.</summary>
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-blk0-open-video-bus.</remarks>
+    private bool UsesOpenVideoData(ushort address)
+        => _cpuVideoBus is { } bus && address >= bus.VideoDataWindow.Start && address <= bus.VideoDataWindow.End;
+
+    /// <summary>Recognizes I/O that drives video latches even when no attached device responds.</summary>
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-cpu-video-latch-refresh.</remarks>
+    private bool IsUnclaimedVideoIo(ushort address)
+        => _cpuVideoBus is { } bus && address >= bus.IoWindow.Start && address <= bus.IoWindow.End;
+
+    /// <summary>Samples video data and the addressed color cell after a read on the CPU's video bus.</summary>
+    /// <remarks>2026-12-18: FR-VIC20-002/ac-cpu-video-latch-refresh.</remarks>
+    private void RefreshVideoLatchesAfterCpuRead(ushort address)
+    {
+        _vBusLastData = _lastBusValue;
+        if (_cpuVideoBus is { } bus)
+            _vBusLastHigh = bus.ReadColor(address);
+    }
+
     /// <summary>
     /// Connect the machine pub/sub so each write publishes a <see cref="MemoryWriteEvent"/>
     /// (gated on <see cref="IPubSub.SubscriptionCount"/>: zero cost when nobody listens) for
@@ -155,20 +185,24 @@ public sealed class BasicBus : IBus
                 var value = device.Read(address);
                 // VICE Vic20: BASIC/KERNAL ROM reads leave vic20_cpu_last_data
                 // unchanged; chargen and non-ROM devices refresh it.
-                if (DeviceReadUpdatesOpenBusLastData(device, address))
-                    _lastBusValue = value;
-                // VICE zero_read / ram_read_v_bus / chargen: after C-bus last
-                // data, refresh V-bus latch (vic20_mem_v_bus_read). Color RAM
-                // updates V-bus inside its own Read (colorram_read).
-                if (device is not Vic20.Vic20ColorRam
-                    && IsVic20VBusAddress(address)
-                    && DeviceReadUpdatesOpenBusLastData(device, address))
-                    _vBusLastData = _lastBusValue;
+                if (!DeviceReadUpdatesOpenBusLastData(device, address))
+                    return value;
+
+                _lastBusValue = value;
+                // Color RAM updates the video data latch in its own handler and leaves the high latch alone.
+                if (device is not Vic20.Vic20ColorRam && IsVic20VBusAddress(address))
+                    RefreshVideoLatchesAfterCpuRead(address);
                 return value;
             }
         }
 
-        // Unmapped: VICE-style open bus returns the last driven data byte
+        bool usesVideoData = UsesOpenVideoData(address);
+        if (usesVideoData)
+            _lastBusValue = _vBusLastData;
+        if (usesVideoData || IsUnclaimedVideoIo(address))
+            RefreshVideoLatchesAfterCpuRead(address);
+
+        // On the remaining unmapped ranges, return the last CPU bus data byte
         // (vic20 read_unconnected_c_bus / store_dummy_c_bus pair).
         return _lastBusValue;
     }
@@ -205,16 +239,28 @@ public sealed class BasicBus : IBus
         IAddressSpace device, Func<ushort, bool> canCapture, Func<ushort, uint> capture,
         Action<ushort, bool>? onJump = null)
     {
-        _packedInstructionReader = (device, canCapture, capture, onJump);
+        _translatedInstructionReader = (device, canCapture, capture, null, onJump);
     }
+
+    /// <summary>2026-12-19, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch. Supply the portable translated byte view.</summary>
+    internal void ConnectScalarInstructionReader(IAddressSpace device, Func<ushort, bool> canRead, Func<ushort, byte> read) =>
+        _translatedInstructionReader = (device, canRead, null, read, null);
 
     /// <summary>
     /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. A packed view can be selected
     /// when its device owns the full native four-byte window.
     /// </summary>
-    public bool CanCapturePackedInstruction(ushort instructionAddress)
+    public bool CanCapturePackedInstruction(ushort instructionAddress) =>
+        _translatedInstructionReader?.Capture is not null && OwnsTranslatedInstructionWindow(instructionAddress);
+
+    /// <summary>2026-12-19, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch. Apply the same owner and address checks as packed fetch.</summary>
+    public bool CanReadScalarInstruction(ushort instructionAddress) =>
+        _translatedInstructionReader?.Read is not null && OwnsTranslatedInstructionWindow(instructionAddress);
+
+    /// <summary>2026-12-19, ac-direct-fetch. Both direct modes honor the same mapped device and translation limit.</summary>
+    private bool OwnsTranslatedInstructionWindow(ushort instructionAddress)
     {
-        if (_packedInstructionReader is not { } reader || instructionAddress > ushort.MaxValue - 3)
+        if (_translatedInstructionReader is not { } reader || instructionAddress > ushort.MaxValue - 3)
             return false;
         if (!ReferenceEquals(_singleC64MemoryMap, reader.Device))
         {
@@ -224,7 +270,7 @@ public sealed class BasicBus : IBus
                     return false;
             }
         }
-        return reader.CanCapture(instructionAddress);
+        return reader.CanRead(instructionAddress);
     }
 
     /// <summary>FR-MOS6510-TIMING-001/ac-05. Resolve the first mapped device without performing a bus transfer.</summary>
@@ -243,15 +289,20 @@ public sealed class BasicBus : IBus
     /// the already selected view. Leave ordinary device callbacks and bus latches alone.
     /// </summary>
     public uint CapturePackedInstruction(ushort instructionAddress) =>
-        (_packedInstructionReader ?? throw new InvalidOperationException("The bus has no packed instruction view."))
-            .Capture(instructionAddress);
+        (_translatedInstructionReader?.Capture ?? throw new InvalidOperationException("The bus has no packed instruction view."))
+            .Invoke(instructionAddress);
+
+    /// <summary>2026-12-19, ac-direct-fetch. Read one byte without touching the mapped data latch.</summary>
+    public byte ReadScalarInstruction(ushort address) =>
+        (_translatedInstructionReader?.Read ?? throw new InvalidOperationException("The bus has no scalar instruction view."))
+            .Invoke(address);
 
     /// <summary>
     /// 2026-11-26, FR-MOS6510-TIMING-001 ac-05. Notify the configured board
     /// when an instruction transfer needs its native translation policy.
     /// </summary>
     public void NotifyInstructionJump(ushort instructionAddress, bool forceRefresh) =>
-        _packedInstructionReader?.OnJump?.Invoke(instructionAddress, forceRefresh);
+        _translatedInstructionReader?.OnJump?.Invoke(instructionAddress, forceRefresh);
 
     public void Write(ushort address, byte value)
     {
@@ -283,6 +334,8 @@ public sealed class BasicBus : IBus
 
         // Open-bus write: update last data, no backing store (VICE store_dummy_c_bus).
         _lastBusValue = value;
+        if (UsesOpenVideoData(address) || IsUnclaimedVideoIo(address))
+            _vBusLastData = value;
     }
 
     public byte Peek(ushort address)
@@ -299,8 +352,8 @@ public sealed class BasicBus : IBus
                 return device.Peek(address);
         }
 
-        // Side-effect-free open-bus view (VICE peek_unconnected_c_bus).
-        return _lastBusValue;
+        // Debugger peeks observe the correct latch without driving either bus.
+        return UsesOpenVideoData(address) ? _vBusLastData : _lastBusValue;
     }
 
     /// <summary>

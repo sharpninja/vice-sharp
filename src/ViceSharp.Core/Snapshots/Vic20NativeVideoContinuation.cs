@@ -11,7 +11,8 @@ namespace ViceSharp.Core.Snapshots;
 internal sealed record Vic20NativeVideoContinuation(ushort RasterLine, byte RasterCycle, byte Area, byte FetchState,
     byte TextCols, byte TextLines, byte YCounter, byte RowCounter, byte BlankThisLine, byte LineWasBlank,
     byte CharHeight, ushort Memptr, ushort MemptrInc, ImmutableArray<byte> Registers,
-    ImmutableArray<byte> ColorBuffer, ImmutableArray<byte> GraphicsBuffer, Vic20NativeVideoAux Aux)
+    ImmutableArray<byte> ColorBuffer, ImmutableArray<byte> GraphicsBuffer, Vic20NativeVideoAux Aux,
+    ViceSharp.Chips.Vic.Mos6561.NativeDrawBanks? DrawBanks = null)
 {
     /// <summary>Own the selected native arrays before releasing the xvic lease.</summary>
     internal static Vic20NativeVideoContinuation Detach(Vic20VideoLockstepState state, Vic20NativeVideoAux aux)

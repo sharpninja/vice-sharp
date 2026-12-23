@@ -47,7 +47,22 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     public void SetNextInstructionAddress(ushort address)
     {
         PC = address;
+        NotifySharedInstructionJump(address, forceRefresh: true);
         ActiveCycleExecution?.RestartFromRestoredRegisters();
+    }
+
+    /// <summary>
+    /// 2026-12-18, FR-MOS6502-OP-LDA-IMM-001 ac-direct-fetch. Refresh the
+    /// configured board's native translated window on a control transfer.
+    /// 2026-12-19, ac-direct-fetch. Open either native translated fetch mode.
+    /// </summary>
+    private void NotifySharedInstructionJump(ushort target, bool forceRefresh = false)
+    {
+        if (_useSharedInstructionCoreTiming)
+        {
+            _bus.NotifyInstructionJump(target, forceRefresh);
+            _sharedTranslatedFetch = _bus.CanCapturePackedInstruction(target) || _bus.CanReadScalarInstruction(target);
+        }
     }
 
     // FR-CPUTICK-001: this CPU's own executed-cycle counter (incremented per Tick()).
@@ -79,7 +94,19 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     public bool LastOpcodeEnablesIrq => _lastOpcodeEnablesIrq;
 
     /// <summary>2026-11-28, ac-vic20-native-maincpu-pending-nmi. VICE delays NMI after opcode zero.</summary>
-    internal bool LastOpcodeWasBrk => _opcode == 0;
+    internal bool LastOpcodeWasBrk => LastInstructionOpcodeNumber == 0;
+
+    /// <summary>
+    /// 2026-12-19, FR-MOS6502-OP-ANE-IMM-001 and FR-MOS6502-OP-LXA-IMM-001
+    /// ac-immediate-result. At a VIC-20 instruction boundary VICE sees ANE
+    /// and LXA as NOP in opcode-info. Retain the physical opcode for instruction events.
+    /// </summary>
+    internal byte LastInstructionOpcodeNumber =>
+        UsesVic20InstructionCore && _cycle == 0 && _opcode is 0x8B or 0xAB ? (byte)0x80 : _opcode;
+
+    /// <summary>2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi.
+    /// The VIC-20 board uses the shared instruction core with live VIA1 NMI wired.</summary>
+    internal bool UsesVic20InstructionCore => _useSharedInstructionCoreTiming && !_useDriveInstructionCoreTiming;
 
     /// <summary>
     /// False on host ticks that have no VICE <c>CLK_INC</c> (taken same-page
@@ -312,23 +339,36 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry.
     /// With paired stack writes, both dummy reads occur after admission.
     /// </summary>
+    /// <remarks>2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-admission.
+    /// A shared-core SEI or PLP transition still admits an already eligible IRQ.</remarks>
     public void Irq()
     {
-        if ((P & 0x04) != 0 || _interruptSequenceRemaining > 0)
+        if (!CanQueueIrq)
             return;
 
         QueueIrq(_useDriveInstructionCoreTiming ? 7 : 6);
     }
 
     /// <summary>
+    /// 2026-12-19, ac-vic20-live-via-timer1-interrupt. Share IRQ eligibility
+    /// with the VIC-20 clock, including the immediately preceding SEI or PLP.
+    /// </summary>
+    internal bool CanQueueIrq => ((P & 4) == 0 || (_useSharedInstructionCoreTiming && _sharedLastOpcodeDisabledIrq))
+        && _interruptSequenceRemaining == 0;
+
+    /// <summary>
     /// 2026-11-28, ac-vic20-native-maincpu-released-irq and ac-vic20-native-maincpu-pending-nmi.
     /// A validated xvic request starts with both dummy reads and keeps its vector kind.
+    /// 2026-12-19, ac-vic20-live-via-timer1-interrupt. Live VIA2 IRQ uses the same phases.
     /// </summary>
-    internal void StartRestoredVicInterrupt(bool nmi) => QueueIrq(7, nmi ? NativeVicInterrupt.Nmi : NativeVicInterrupt.Irq);
+    internal void StartVic20Interrupt(bool nmi) => QueueIrq(7, nmi ? NativeVicInterrupt.Nmi : NativeVicInterrupt.Irq);
 
+    /// <summary>2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-allowance-boundary.
+    /// IRQ and restored NMI consume the shared SEI instruction boundary.</summary>
     private void QueueIrq(int clocks, NativeVicInterrupt vicInterrupt = NativeVicInterrupt.None)
     {
         var visiblePcAtBoundary = _visiblePC;
+        _sharedLastOpcodeDisabledIrq = false;
         _interruptSequenceRemaining = clocks;
         _restoredVicInterruptSequence = vicInterrupt;
         _interruptReturnPc = _pc;
@@ -344,8 +384,11 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             : _interruptReturnPc;
     }
 
+    /// <summary>2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-allowance-boundary.
+    /// Enter NMI and discard the IRQ allowance attached to the interrupted boundary.</summary>
     public void Nmi()
     {
+        _sharedLastOpcodeDisabledIrq = false;
         // NMI implementation - push PC and P to stack, clear I flag, jump to NMI vector
         PushWord(PC);
         Push((byte)(P & ~0x10)); // Push P with B flag clear
@@ -371,6 +414,8 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// bytes through the bus before two clocks elapse. The status write follows.
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-vector.
     /// The instruction core reads both vector bytes before advancing two clocks.
+    /// 2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi.
+    /// Issue VIC-20 NMI dummy reads and publish handler entry after the high vector clock.
     /// </summary>
     /// <remarks>2026-12-12, TR-LOCKSTEP-VSF-001: The single-source-clock interrupt sequencer retains the documented pinned 6510dtvcore.c DO_IRQBRK phases and paired 1541 stack/vector observations (ac-c64-native-c1541-irq-entry/ac-c64-native-c1541-irq-vector), including the VIC-20 NMI publication boundary.</remarks>
     [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, TR-LOCKSTEP-VSF-001: The single-source-clock interrupt sequencer retains the documented pinned 6510dtvcore.c DO_IRQBRK phases and paired 1541 stack/vector observations (ac-c64-native-c1541-irq-entry/ac-c64-native-c1541-irq-vector), including the VIC-20 NMI publication boundary.")]
@@ -380,7 +425,10 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         {
             case 7:
             case 6:
-                Read(_interruptReturnPc);
+                if (_restoredVicInterruptSequence != NativeVicInterrupt.None)
+                    _bus.ReadDummy(_interruptReturnPc);
+                else
+                    Read(_interruptReturnPc);
                 break;
             case 5:
                 // VICE DO_INTERRUPT (6510dtvcore.c): LOCAL_SET_BREAK(0) after the
@@ -401,12 +449,22 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             case 2:
                 bool nativeVicNmi = _restoredVicInterruptSequence == NativeVicInterrupt.Nmi;
                 if (!nativeVicNmi)
+                {
+                    // 2026-12-22, TR-SYSTEM-CORE-001 ac-vic20-irq-nmi-vector-redirection.
+                    // DO_IRQBRK retains the IRQ stack and sets I before even a redirected vector.
+                    if (_restoredVicInterruptSequence == NativeVicInterrupt.Irq && TryAcknowledgeVectorNmi?.Invoke() == true)
+                    {
+                        _restoredVicInterruptSequence = NativeVicInterrupt.Nmi;
+                        nativeVicNmi = true;
+                    }
                     P |= 0x04;
+                }
                 _interruptVector = Read(nativeVicNmi ? (ushort)0xFFFA : (ushort)0xFFFE);
                 if (_useDriveInstructionCoreTiming)
                 {
                     _interruptVector |= (ushort)(Read(0xFFFF) << 8);
                     _pc = _instructionPC = _visiblePC = _interruptVector;
+                    NotifySharedInstructionJump(_pc);
                     _opcode = 0;
                     _lastOpcodeDelaysInterrupt = false;
                     _lastOpcodeEnablesIrq = false;
@@ -420,19 +478,10 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                     ? (ushort)0xFFFB : (ushort)0xFFFF) << 8);
                 if (_restoredVicInterruptSequence != NativeVicInterrupt.None)
                 {
-                    // 2026-11-28, ac-vic20-native-maincpu-pending-nmi and
-                    // ac-vic20-native-maincpu-released-irq. xvic sets I on
-                    // NMI after the high read and jumps before the next fetch.
-                    P |= 0x04;
-                    _pc = _instructionPC = _visiblePC = _interruptVector;
-                    _opcode = 0;
-                    _lastOpcodeDelaysInterrupt = false;
-                    _lastOpcodeEnablesIrq = false;
-                    _suppressBootstrapBoundary = false;
-                    _delayNextFetch = false;
-                    _restoredVicInterruptSequence = NativeVicInterrupt.None;
+                    _driveBusCompletionPending = true;
                     break;
                 }
+                NotifySharedInstructionJump(_interruptVector);
                 _pc = _interruptVector;
                 // The interrupted PC stays visible through this cycle (VICE
                 // exports the JUMP only at the handler's first fetch cycle);
@@ -449,6 +498,25 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _interruptSequenceRemaining--;
     }
 
+    /// <summary>
+    /// 2026-12-18, FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi and
+    /// ac-vic20-native-maincpu-pending-nmi. Set I and publish the vector target
+    /// once the entry clocks are complete.
+    /// 2026-12-19, ac-vic20-live-via-timer1-interrupt. IRQ also publishes
+    /// handler PC after its high-vector clock.
+    /// </summary>
+    private void PublishVic20InterruptEntry()
+    {
+        P |= 0x04;
+        _pc = _instructionPC = _visiblePC = _interruptVector;
+        _opcode = 0;
+        _lastOpcodeDelaysInterrupt = false;
+        _lastOpcodeEnablesIrq = false;
+        _suppressBootstrapBoundary = false;
+        _delayNextFetch = false;
+        _restoredVicInterruptSequence = NativeVicInterrupt.None;
+    }
+
     private readonly IBus _bus;
     /// <summary>
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-irq-entry and ac-c64-native-c1541-irq-vector.
@@ -461,7 +529,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// 2026-11-28, TR-LOCKSTEP-VSF-001 ac-vic20-native-ready-host-branch-clocks.
     /// The VIC-20 and 1541 use the same mapped operand and taken-branch dummy reads.
     /// </summary>
-    private readonly bool _useInstructionCoreBranchTiming;
+    private readonly bool _useSharedInstructionCoreTiming;
     /// <summary>
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-absolute-pcr-store and ac-c64-native-c1541-absolute-port-b-read.
     /// The drive's absolute instruction has completed Phi2 and still owes its trailing-edge action.
@@ -517,12 +585,12 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// </summary>
     /// <param name="bus">The mapped CPU bus.</param>
     /// <param name="useDriveInstructionCoreTiming">Whether the board uses the 1541's instruction-core timing.</param>
-    /// <param name="useInstructionCoreBranchTiming">Whether to use source-clocked instruction-core branches.</param>
-    internal Mos6502(IBus bus, bool useDriveInstructionCoreTiming, bool useInstructionCoreBranchTiming = false)
+    /// <param name="useSharedInstructionCoreTiming">Whether to use the shared VIC-20 and 1541 transfer phases.</param>
+    internal Mos6502(IBus bus, bool useDriveInstructionCoreTiming, bool useSharedInstructionCoreTiming = false)
     {
         _bus = bus;
         _useDriveInstructionCoreTiming = useDriveInstructionCoreTiming;
-        _useInstructionCoreBranchTiming = useInstructionCoreBranchTiming || useDriveInstructionCoreTiming;
+        _useSharedInstructionCoreTiming = useSharedInstructionCoreTiming || useDriveInstructionCoreTiming;
     }
 
     /// <summary>
@@ -631,6 +699,9 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// </summary>
     private bool _lastOpcodeDelaysInterrupt;
     private bool _lastOpcodeEnablesIrq;
+    /// <summary>2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-admission and FR-MOS6502-OP-PLP-IMP-001
+    /// ac-control-clock-order. The last shared opcode changed I from clear to set.</summary>
+    private bool _sharedLastOpcodeDisabledIrq;
     /// <summary>
     /// After a full-length taken branch (and its non-overlapped JSR), the next
     /// instruction also lacks first-FETCH overlap until phase re-couples.
@@ -921,7 +992,16 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     [global::System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0051:Method is too long", Justification = "2026-12-12, TR-LOCKSTEP-VSF-001: One host tick preserves source-derived FETCH, stolen-clock, pending IRQ and visible-PC publication across the shared VIC-20/1541 entry points (ac-vic20-native-ready-host-branch-clocks and ac-c64-native-c1541-stack-sequence). Its ordered timing dispatch remains intact rather than introducing a new CPU phase architecture for MA0051.")]
     private void TickCore()
     {
-        if (_useInstructionCoreBranchTiming && _cycle > 0 && IsBranchOpcode(_opcode))
+        if (TryRunSharedJamClock())
+            return;
+
+        if (_cycle > InstructionCoreReadPhase)
+        {
+            AdvanceInstructionCoreRead();
+            return;
+        }
+
+        if (_useSharedInstructionCoreTiming && _cycle > 0 && IsBranchOpcode(_opcode))
         {
             AdvanceInstructionCoreBranch();
             return;
@@ -1293,7 +1373,17 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
 
             // Preserve the prior opcode for instruction-entry phase classification.
             _previousOpcode = _opcode;
-            _opcode = Read(_pc++);
+            var packedRead = CaptureInstructionCoreRead(_pc);
+            var scalarRead = !packedRead.HasValue && SelectScalarInstructionRead(_pc);
+            if (packedRead.HasValue)
+            {
+                _opcode = (byte)packedRead.Value;
+                _pc++;
+            }
+            else
+            {
+                _opcode = scalarRead ? _bus.ReadScalarInstruction(_pc++) : Read(_pc++);
+            }
             _immediateLoadFollowsSoftDeferredBody =
                 afterSoftBody && IsImmediateLoadOpcode(_opcode);
             _jsrFollowsSoftDeferredImmediateLoad =
@@ -1329,6 +1419,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             // and ENABLES_IRQ (only taken same-page BRANCH sets delay again on JUMP).
             _lastOpcodeDelaysInterrupt = false;
             _lastOpcodeEnablesIrq = false;
+            _sharedLastOpcodeDisabledIrq = false;
             // One-instruction skip-soft-imm windows latch at the target fetch
             // after a staged branch JUMP, then always clear so cycle-0 handlers
             // cannot leave either arm sticky across unrelated immediate bodies.
@@ -1359,8 +1450,10 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 _deferZpRmwPcAdvanceOne = false;
             _instructionExecuted = true; // a real instruction has now been fetched/executed
             _instructionCompletionPending = true;
-            if ((_useInstructionCoreBranchTiming && IsBranchOpcode(_opcode))
-                || (_useDriveInstructionCoreTiming && IsDriveAbsoluteAccess(_opcode)))
+            if (TryBeginSharedJam(packedRead, scalarRead) || BeginInstructionCoreRead(packedRead, scalarRead))
+                return;
+
+            if (_useDriveInstructionCoreTiming && IsDriveAbsoluteAccess(_opcode))
             {
                 _cycle = 3;
                 _suppressBootstrapBoundary = false;
@@ -2334,6 +2427,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
 
     private void PublishControlTransfer(ushort source, ushort target, ushort returnPc, byte opcode)
     {
+        NotifySharedInstructionJump(target);
         _pubSub?.Publish(CpuControlTransferEvent.Topic, new CpuControlTransferEvent(source, target, returnPc, opcode));
     }
 
@@ -3465,6 +3559,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     {
         _ = Read(_stagedReturnAddress);
         _pc = (ushort)(_stagedReturnAddress + 1);
+        NotifySharedInstructionJump(_pc);
         // LOAD's CLK exports the RTS PC. On the next Tick, VICE resumes with
         // the no-clock JUMP, samples interrupts, and reaches the return
         // instruction's first FETCH CLK.
@@ -3503,6 +3598,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             case 0:
                 _stagedReturnAddress |= (ushort)(Pop() << 8);
                 _pc = _stagedReturnAddress;
+                NotifySharedInstructionJump(_pc);
                 _visiblePC = _instructionPC;
                 _suppressBootstrapBoundary = true;
                 _nonOverlappedRegion = false;
@@ -3547,12 +3643,14 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
                 {
                     _lastOpcodeDelaysInterrupt = true;
                     _pc = _effectiveAddress;
+                    NotifySharedInstructionJump(_pc);
                     _cycle = 0;
                 }
                 break;
             case 1:
                 Read((ushort)((_pc & 0xff00) | (_effectiveAddress & 0x00ff)));
                 _pc = _effectiveAddress;
+                NotifySharedInstructionJump(_pc);
                 break;
         }
     }
@@ -3599,8 +3697,22 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// Apply the shared arithmetic, then discard the drive edge only when the result clears V.
     /// 2026-11-27, ac-c64-native-c1541-mapped-alu-so. Add mapped ADC and SBC without duplicating the ALU.
     /// 2026-11-27, ac-c64-native-c1541-rmw-alu-so. Also use the ALU between the two compound writes.
+    /// 2026-12-18, FR-MOS6502-OP-ADC-IMM-001 ac-register-clock-order.
+    /// Share the arithmetic selection with the VIC-20 and preserve drive SO handling.
     /// </summary>
     private void ApplyDriveArithmetic(byte operand)
+    {
+        ApplyInstructionCoreArithmetic(operand);
+
+        if ((P & 0x40) == 0)
+            DiscardDriveOverflowEdge?.Invoke();
+    }
+
+    /// <summary>
+    /// 2026-12-18, FR-MOS6502-OP-ADC-IMM-001, FR-MOS6502-OP-SBC-IMMEB-001
+    /// and FR-MOS6502-OP-ARR-IMM-001. Apply the decoded NMOS arithmetic to the operand.
+    /// </summary>
+    private void ApplyInstructionCoreArithmetic(byte operand)
     {
         if (_opcode == 0x6b)
             ApplyArr(operand);
@@ -3608,9 +3720,6 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             SBC(operand);
         else
             ADC(operand);
-
-        if ((P & 0x40) == 0)
-            DiscardDriveOverflowEdge?.Invoke();
     }
 
     /// <summary>
@@ -3657,9 +3766,14 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-c64-native-c1541-bit-so.
     /// Read the mapped byte, then apply VICE's drive overflow rule before committing the flags.
     /// </summary>
-    private void ApplyDriveBit()
+    private void ApplyDriveBit() => ApplyDriveBitValue(Read(_effectiveAddress));
+
+    /// <summary>
+    /// 2026-12-18, FR-MOS6502-OP-BIT-ZP-001 and FR-MOS6502-OP-BIT-ABS-001
+    /// ac-register-clock-order. Apply drive overflow policy to the latched operand.
+    /// </summary>
+    private void ApplyDriveBitValue(byte value)
     {
-        byte value = Read(_effectiveAddress);
         if ((value & 0x40) == 0)
             DiscardDriveOverflowEdge?.Invoke();
         TestBits(value);
@@ -3670,6 +3784,19 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// Apply the post-clock action before IRQ admission or another opcode fetch.
     /// 2026-11-27, ac-c64-native-c1541-rmw-alu-so. Complete either compound write on its elapsed clock.
     /// 2026-11-27, ac-c64-native-c1541-stack-sequence. Apply grouped stack operations on completed clocks.
+    /// 2026-12-18, FR-MOS6502-OP-LDA-IMM-001 ac-register-result and the
+    /// mapped LDA variants. Commit the load at the shared post-clock boundary.
+    /// 2026-12-18, FR-MOS6502-OP-CLC-IMP-001 ac-register-clock-order.
+    /// Publish implied register and flag operations after their second fetch clock.
+    /// 2026-12-18, FR-MOS6502-OP-STA-ABS-001 ac-store-clock-order.
+    /// Publish the drive write and any late store state after the closing clock.
+    /// FR-MOS6502-OP-BNE-REL-001 ac-branch-closing-clocks.
+    /// Complete and extend source-ordered branch clocks.
+    /// FR-MOS6502-OP-BNE-REL-001 ac-live-vic20-nmi. Complete NMI after its vector high clock.
+    /// FR-MOS6502-OP-JSR-ABS-001 ac-control-clock-order. Complete both intermediate and final control phases.
+    /// 2026-12-19, FR-MOS6502-OP-ASL-ZP-001 ac-modify-clock-order. Complete the delayed writes and flags.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-clock-order. Latch the VIC-20 JAM after its last fetch clock closes.
+    /// 2026-12-19, FR-MOS6502-OP-JAM-IMP02-001 ac-jam-rom-trap-admission. Allow a registered trap to replace that dispatch.
     /// </summary>
     internal void CompleteDriveBusAccess()
     {
@@ -3677,6 +3804,32 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
             return;
 
         _driveBusCompletionPending = false;
+        if (_cycle == SharedJamPhase + 1)
+        {
+            CompleteVic20JamFetch();
+            return;
+        }
+        if (_restoredVicInterruptSequence != NativeVicInterrupt.None && _interruptSequenceRemaining == 0)
+        {
+            NotifySharedInstructionJump(_interruptVector);
+            PublishVic20InterruptEntry();
+            return;
+        }
+        if (HasIntermediateSharedControlCompletion())
+        {
+            CompleteIntermediateSharedControl();
+            return;
+        }
+        if (HasIntermediateSharedModifyCompletion())
+        {
+            CompleteIntermediateSharedModify();
+            return;
+        }
+        if (_cycle == InstructionCoreReadPhase)
+        {
+            CompleteSharedInstructionCoreClock();
+            return;
+        }
         if (DriveStackClocks(_opcode) != 0)
         {
             CompleteDriveStackAccess();
@@ -4726,6 +4879,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         S = s;
         P = p;
         PC = pc;
+        NotifySharedInstructionJump(pc, forceRefresh: true);
         ResetInFlightState();
         // 2026-11-26, FR-SNP-003 ac-03. Managed v2/v3 contain registers without a pending staged operation.
         ActiveCycleExecution?.RestartFromRestoredRegisters();
@@ -4736,6 +4890,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// 2026-11-27, TR-LOCKSTEP-VSF-001 ac-02. Use the same paused NMOS 6502
     /// instruction boundary on the 1541 and VIC-20. Resume fetching at the
     /// saved PC without the x64sc host bootstrap delay.
+    /// 2026-12-18, FR-MOS6502-OP-SEI-IMP-001 ac-irq-admission. Restore the SEI admission flag.
     /// </summary>
     internal void AdoptNativeInstructionBoundary(byte a, byte x, byte y, byte s, byte p, ushort pc, uint lastOpcodeInfo)
     {
@@ -4745,6 +4900,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         // Pinned 6510core.h: preserve the opcode and admission flags used by this core.
         _opcode = unchecked((byte)lastOpcodeInfo);
         _lastOpcodeDelaysInterrupt = (lastOpcodeInfo & 0x100) != 0;
+        _sharedLastOpcodeDisabledIrq = (lastOpcodeInfo & 0x200) != 0;
         _lastOpcodeEnablesIrq = (lastOpcodeInfo & 0x400) != 0;
     }
 
@@ -4758,6 +4914,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         P = 0x26;
         PC = _bus.Read(0xFFFC);
         PC |= (ushort)(_bus.Read(0xFFFD) << 8);
+        NotifySharedInstructionJump(_pc, forceRefresh: true);
         ResetInFlightState();
         // vice_shim_reset_cpu_state_locked plus the hosted maincpu_mainloop
         // bootstrap adopt the reset vector and enter FETCH_OPCODE with no
@@ -4776,6 +4933,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
     /// </summary>
     private void ResetInFlightState()
     {
+        _sharedJammedOpcode = 0;
         ResetInFlightFetchState();
         ResetInFlightBranchState();
         ResetInFlightDeferredState();
@@ -4832,6 +4990,7 @@ public partial class Mos6502 : IClockedDevice, IAddressSpace, ICpu, ICpuCycleSte
         _dummyTakenBneAfterStolenInc = false;
         _lastOpcodeDelaysInterrupt = false;
         _lastOpcodeEnablesIrq = false;
+        _sharedLastOpcodeDisabledIrq = false;
         _nonOverlappedFetchPhase = false;
         _nonOverlappedRegion = false;
         _deferZpRmwPcAdvanceOne = false;

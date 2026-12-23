@@ -42,6 +42,9 @@ public sealed class C1541Descriptor : IDriveArchitectureDescriptor
     /// <summary>DOS ROM filename to load (allows 1541 / 1541-II / 1540 variants).</summary>
     public string DosRomName { get; }
 
+    /// <summary>2026-12-19, ac-drive-rom-idle-trap. Select VICE's optional trap-idle mode. The factory default is no-idle.</summary>
+    public bool TrapIdle { get; init; }
+
     /// <inheritdoc />
     public int DeviceNumber { get; }
 

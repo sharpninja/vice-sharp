@@ -135,6 +135,331 @@ public sealed class AppExceptionRuntimeTests(ITestOutputHelper output)
         Assert.Same(primary, observed);
     }
 
+    /// <summary>2026-12-18: qualifies TEST-APP-EXCEPTION-002/recover-eligible and fault-isolation for the desktop window.</summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("never-published")]
+    [InlineData("listener-left")]
+    [InlineData("publication-left")]
+    [InlineData("wrong-fault")]
+    [InlineData("duplicate-recovery")]
+    [InlineData("premature-open")]
+    [InlineData("missing-disconnected-reason")]
+    [InlineData("missing-close")]
+    [InlineData("nonzero-exit")]
+    public void Window_fallback_assertions_reject_incomplete_isolation(string scenario)
+    {
+        var events = new List<string>
+        {
+            $"desktop-fallback published {scenario is not "never-published"} True",
+            $"desktop-fallback recovered {scenario is not "wrong-fault"} {scenario is "publication-left"} {scenario is "listener-left"}",
+            $"desktop-fallback opened {scenario is not "missing-disconnected-reason"}",
+        };
+        if (scenario is "duplicate-recovery")
+            events.Insert(2, events[1]);
+        if (scenario is "premature-open")
+            (events[1], events[2]) = (events[2], events[1]);
+        if (scenario is not "missing-close")
+            events.Add("desktop-fallback closed");
+
+        var exitCode = scenario is "nonzero-exit" ? 17 : 0;
+        if (scenario is "correct")
+            AssertDesktopFallback(exitCode, string.Join('\n', events));
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertDesktopFallback(exitCode, string.Join('\n', events)));
+    }
+
+    /// <summary>2026-12-18: checks recovery of the original fault after host release and before the window opens.</summary>
+    private static void AssertDesktopFallback(int exitCode, string output)
+    {
+        Assert.Equal(0, exitCode);
+        Assert.Equal(
+            [
+                "desktop-fallback published True True",
+                "desktop-fallback recovered True False False",
+                "desktop-fallback opened True",
+                "desktop-fallback closed",
+            ],
+            ReportLines(output, "desktop-fallback "), StringComparer.Ordinal);
+    }
+
+    /// <summary>2026-12-18: binds TEST-APP-EXCEPTION-002/recover-eligible and fault-isolation to the native desktop window.</summary>
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public async Task Native_window_binding_failure_opens_disconnected_after_host_rollback()
+    {
+        var scratch = Directory.CreateTempSubdirectory("vicesharp-window-fallback-");
+        try
+        {
+            var child = await RunChildAsync("native-desktop-fallback", scratch.FullName).ConfigureAwait(true);
+            AssertDesktopFallback(child.ExitCode, child.Output);
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>2026-12-18: qualifies TEST-APP-EXCEPTION-002/secondary-failure when publication cannot be removed.</summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("returned")]
+    [InlineData("fallback-opened")]
+    [InlineData("listener-left")]
+    [InlineData("wrong-primary")]
+    [InlineData("missing-primary-report")]
+    [InlineData("missing-cleanup-report")]
+    [InlineData("duplicate-cleanup-report")]
+    public void Window_fallback_rejection_assertions_require_the_original_startup_fault(string scenario)
+    {
+        var trace = $"desktop-fallback published True True\ndesktop-fallback rejected {scenario is not "wrong-primary"} True {scenario is "listener-left"}";
+        if (scenario is "fallback-opened")
+            trace += "\ndesktop-fallback opened True";
+        const string report = "[Error 102] Secondary application fault at host-startup. Disposition: rollback-failed";
+        var cleanup = scenario switch
+        {
+            "missing-cleanup-report" => string.Empty,
+            "duplicate-cleanup-report" => report + "\n" + report,
+            _ => report,
+        };
+        var error = scenario is "missing-primary-report" ? cleanup :
+            "[Critical 101] Application fault at host-startup. Disposition: terminate\n" + cleanup;
+        var exitCode = scenario is "returned" ? 0 : 17;
+        if (scenario is "correct")
+            AssertDesktopFallbackRejected(exitCode, trace, error);
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertDesktopFallbackRejected(exitCode, trace, error));
+    }
+
+    /// <summary>2026-12-18: verifies separate cleanup reporting and prevents resumption when isolation fails.</summary>
+    private static void AssertDesktopFallbackRejected(int exitCode, string output, string error)
+    {
+        Assert.Equal(17, exitCode);
+        Assert.Equal(
+            ["desktop-fallback published True True", "desktop-fallback rejected True True False"],
+            ReportLines(output, "desktop-fallback "), StringComparer.Ordinal);
+        Assert.Equal("[Critical 101] Application fault at host-startup. Disposition: terminate",
+            Assert.Single(ReportLines(error, "[Critical 101]")));
+        Assert.Equal("[Error 102] Secondary application fault at host-startup. Disposition: rollback-failed",
+            Assert.Single(ReportLines(error, "[Error 102]")));
+    }
+
+    /// <summary>2026-12-18: exercises TEST-APP-EXCEPTION-002/secondary-failure in the actual startup owner.</summary>
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public async Task Native_window_binding_failure_does_not_recover_after_publication_cleanup_fails()
+    {
+        var scratch = Directory.CreateTempSubdirectory("vicesharp-window-fallback-rejected-");
+        try
+        {
+            var child = await RunChildAsync("native-desktop-fallback-rejected", scratch.FullName).ConfigureAwait(true);
+            AssertDesktopFallbackRejected(child.ExitCode, child.Output, child.Error);
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>2026-12-18: qualifies TEST-APP-EXCEPTION-002/secondary-failure and TEST-APP-EXCEPTION-003/log-before-disposal for nested desktop shutdown.</summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("never-attached")]
+    [InlineData("no-stop")]
+    [InlineData("no-dispose")]
+    [InlineData("wrong-primary")]
+    [InlineData("wrong-secondary")]
+    [InlineData("late-report")]
+    [InlineData("duplicate-close")]
+    [InlineData("listener-left")]
+    [InlineData("wrong-publication")]
+    [InlineData("returned")]
+    [InlineData("late-exit")]
+    public void Real_host_close_assertions_reject_incomplete_shutdown(string scenario)
+    {
+        var trace = new List<string>
+        {
+            $"desktop-shutdown-probe attached {scenario is not "never-attached"} True",
+            "desktop-shutdown-probe stop",
+            "desktop-shutdown-probe dispose",
+            $"desktop-shutdown-probe primary {scenario is not "wrong-primary"}",
+            $"desktop-shutdown-probe secondary stop {scenario is not "wrong-secondary"}",
+            "desktop-shutdown-probe secondary dispose True",
+            "desktop-shutdown-probe closed",
+            $"desktop-shutdown-probe exit {scenario is not "wrong-publication"} {scenario is "listener-left"}",
+        };
+        if (scenario is "no-stop")
+            trace.RemoveAt(1);
+        if (scenario is "no-dispose")
+            trace.RemoveAt(2);
+        if (scenario is "late-report")
+            (trace[5], trace[6]) = (trace[6], trace[5]);
+        if (scenario is "duplicate-close")
+            trace.Insert(7, trace[6]);
+
+        var exitCode = scenario is "returned" ? 0 : 17;
+        var closeDuration = TimeSpan.FromSeconds(scenario is "late-exit" ? 10 : 1);
+        var probeOutput = string.Join('\n', trace);
+        if (scenario is "correct")
+            AssertNestedDesktopShutdown(exitCode, probeOutput, closeDuration);
+        else
+            Assert.ThrowsAny<XunitException>(() => AssertNestedDesktopShutdown(exitCode, probeOutput, closeDuration));
+    }
+
+    /// <summary>2026-12-18: requires both later stages and reports, exactly one close notification, and listener release.</summary>
+    private static void AssertNestedDesktopShutdown(int exitCode, string output, TimeSpan closeDuration)
+    {
+        Assert.NotEqual(0, exitCode);
+        Assert.InRange(closeDuration, TimeSpan.Zero, TimeSpan.FromSeconds(7));
+        Assert.Equal(
+            [
+                "desktop-shutdown-probe attached True True",
+                "desktop-shutdown-probe stop",
+                "desktop-shutdown-probe dispose",
+                "desktop-shutdown-probe primary True",
+                "desktop-shutdown-probe secondary stop True",
+                "desktop-shutdown-probe secondary dispose True",
+                "desktop-shutdown-probe closed",
+                "desktop-shutdown-probe exit True False",
+            ],
+            ReportLines(output, "desktop-shutdown-probe "), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// 2026-12-19: TEST-APP-EXCEPTION-002/secondary-failure and TEST-APP-EXCEPTION-003/log-before-disposal.
+    /// Qualifies the original cleanup fault and the deadline as separate outcomes when a later stage stalls.
+    /// </summary>
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("successful-exit")]
+    [InlineData("substituted-primary")]
+    [InlineData("missing-timeout")]
+    [InlineData("late-primary")]
+    [InlineData("duplicate-primary")]
+    [InlineData("unbounded")]
+    public void Shutdown_deadline_assertions_reject_losing_a_known_original_fault(string scenario)
+    {
+        var lines = new List<string>
+        {
+            "desktop-shutdown-probe attached True True",
+            "desktop-shutdown-probe stop",
+            "desktop-shutdown-probe dispose-held",
+            $"desktop-shutdown-probe primary {scenario is not "substituted-primary"}",
+            "desktop-shutdown-probe secondary stop True",
+            "desktop-shutdown-probe secondary timeout True",
+            "desktop-shutdown-probe closed",
+        };
+        if (scenario is "missing-timeout")
+            lines.RemoveAt(5);
+        if (scenario is "late-primary")
+            (lines[3], lines[6]) = (lines[6], lines[3]);
+        if (scenario is "duplicate-primary")
+            lines.Insert(4, lines[3]);
+
+        var exitCode = scenario is "successful-exit" ? 0 : 1;
+        var retained = scenario is not "substituted-primary";
+        var duration = TimeSpan.FromSeconds(scenario is "unbounded" ? 15 : 5);
+        var probeOutput = string.Join('\n', lines);
+        if (scenario is "correct")
+            AssertKnownFaultAtShutdownDeadline(exitCode, retained, probeOutput, string.Empty, duration);
+        else
+            Assert.ThrowsAny<XunitException>(() =>
+                AssertKnownFaultAtShutdownDeadline(exitCode, retained, probeOutput, string.Empty, duration));
+    }
+
+    /// <summary>2026-12-19: Checks the bounded, orderly shutdown and the recorded original fault before lifetime exit.</summary>
+    private static void AssertKnownFaultAtShutdownDeadline(int exitCode, bool retained, string output, string error, TimeSpan duration)
+    {
+        ViceSharp.AppExceptionTesting.AppExceptionAssertions.AssertOrderlyDesktopShutdownFailure(exitCode, retained, error);
+        Assert.InRange(duration, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(10));
+        Assert.Equal(
+            [
+                "desktop-shutdown-probe attached True True",
+                "desktop-shutdown-probe stop",
+                "desktop-shutdown-probe dispose-held",
+                "desktop-shutdown-probe primary True",
+                "desktop-shutdown-probe secondary stop True",
+                "desktop-shutdown-probe secondary timeout True",
+                "desktop-shutdown-probe closed",
+            ],
+            ReportLines(output, "desktop-shutdown-probe "), StringComparer.Ordinal);
+    }
+
+    /// <summary>2026-12-19: TEST-APP-EXCEPTION-002/secondary-failure retains the original fault before native exit despite stalled disposal.</summary>
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public async Task Native_window_preserves_a_known_fault_when_later_shutdown_exceeds_the_deadline()
+    {
+        var scratch = Directory.CreateTempSubdirectory("vicesharp-window-shutdown-deadline-");
+        try
+        {
+            var child = await RunChildAsync("native-desktop-shutdown-deadline", scratch.FullName).ConfigureAwait(true);
+            const string durationPrefix = "desktop-shutdown-duration ";
+            const string retainedPrefix = "desktop-shutdown-retained ";
+            var duration = Assert.Single(ReportLines(child.Output, durationPrefix));
+            var retained = Assert.Single(ReportLines(child.Output, retainedPrefix));
+            AssertKnownFaultAtShutdownDeadline(
+                child.ExitCode, bool.Parse(retained.AsSpan(retainedPrefix.Length)), child.Output, child.Error,
+                TimeSpan.FromMilliseconds(long.Parse(duration.AsSpan(durationPrefix.Length), CultureInfo.InvariantCulture)));
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>2026-12-22: TEST-APP-EXCEPTION-002/secondary-failure verifies a real pre-handoff publication fault,
+    /// a separate hosted-service stop fault and the timeout of the independently held disposal stage.</summary>
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public async Task Native_host_startup_reports_prepublication_cleanup_fault_before_held_disposal()
+    {
+        var scratch = Directory.CreateTempSubdirectory("vicesharp-prepublication-rollback-");
+        try
+        {
+            var child = await RunChildAsync("native-host-prepublication-rollback", scratch.FullName).ConfigureAwait(true);
+            Assert.Equal(0, child.ExitCode);
+            Assert.Single(ReportLines(child.Output, "desktop-shutdown-probe stop"));
+            Assert.Single(ReportLines(child.Output, "desktop-shutdown-probe dispose-held"));
+            Assert.Single(ReportLines(child.Output, "desktop-prepublication-fallback-suppressed True"));
+            Assert.Single(ReportLines(child.Output, "desktop-prepublication-original True"));
+            Assert.Single(ReportLines(child.Error, "[Critical 101] Application fault at host-startup. Disposition: terminate"));
+            const string rollbackFailed = "[Error 102] Secondary application fault at host-startup. Disposition: rollback-failed";
+            Assert.Equal([rollbackFailed, rollbackFailed], ReportLines(child.Error, rollbackFailed), StringComparer.Ordinal);
+            Assert.Contains("Hosted service stop probe fault.", child.Error, StringComparison.Ordinal);
+            Assert.Contains("Host startup rollback exceeded its exit budget.", child.Error, StringComparison.Ordinal);
+            Assert.DoesNotContain("Unhandled exception.", child.Error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>2026-12-18: binds the qualified nested shutdown assertions to the actual native window and desktop host.</summary>
+    [Fact]
+    [Trait("Category", "Diagnostic")]
+    public async Task Native_window_close_releases_host_after_three_nested_shutdown_faults()
+    {
+        var scratch = Directory.CreateTempSubdirectory("vicesharp-window-nested-shutdown-");
+        try
+        {
+            var child = await RunChildAsync("native-desktop-nested-shutdown", scratch.FullName).ConfigureAwait(true);
+            const string durationPrefix = "desktop-shutdown-duration ";
+            var duration = Assert.Single(ReportLines(child.Output, durationPrefix));
+            var milliseconds = long.Parse(duration.AsSpan(durationPrefix.Length), CultureInfo.InvariantCulture);
+            AssertNestedDesktopShutdown(child.ExitCode, child.Output, TimeSpan.FromMilliseconds(milliseconds));
+            const string retainedPrefix = "desktop-shutdown-retained ";
+            var retained = Assert.Single(ReportLines(child.Output, retainedPrefix));
+            ViceSharp.AppExceptionTesting.AppExceptionAssertions.AssertOrderlyDesktopShutdownFailure(
+                child.ExitCode, bool.Parse(retained.AsSpan(retainedPrefix.Length)), child.Error);
+        }
+        finally
+        {
+            scratch.Delete(recursive: true);
+        }
+    }
+
     /// <summary>
     /// 2026-11-28: TEST-APP-EXCEPTION-002/fault-isolation binds a desktop
     /// connection failure after real host publication and verifies release before fallback.
