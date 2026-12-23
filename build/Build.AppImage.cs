@@ -81,11 +81,28 @@ sealed partial class Build
         var desktop = File.ReadLines(RootDirectory / "packaging" / "arch" / "vicesharp.desktop")
             .Where(line => !line.StartsWith("TryExec=", StringComparison.Ordinal));
         File.WriteAllLines(appDir / "vicesharp.desktop", desktop);
-        File.Copy(RootDirectory / "logo.svg", appDir / "vicesharp.svg");
+        File.Copy(RootDirectory / "src" / "ViceSharp.Avalonia" / "Assets" / "vicesharp-icon.png",
+            appDir / "vicesharp.png");
+        File.CreateSymbolicLink(appDir / ".DirIcon", "vicesharp.png");
         File.Copy(RootDirectory / "COPYING", payload / "COPYING");
+        NormalizeAppImageExecutables(payload);
         File.Copy(RootDirectory / "THIRD_PARTY_NOTICES.md", payload / "THIRD_PARTY_NOTICES.md");
         File.CreateSymbolicLink(appDir / "AppRun", "usr/lib/vicesharp/ViceSharp.Avalonia");
         File.CreateSymbolicLink(bin / "vicesharp", "../lib/vicesharp/ViceSharp.Avalonia");
         return appDir;
+    }
+
+    /// <summary>Preserve executable payload files as executable for everyone who mounts the AppImage.</summary>
+    private static void NormalizeAppImageExecutables(AbsolutePath payload)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        foreach (var file in Directory.EnumerateFiles(payload, "*", SearchOption.AllDirectories))
+        {
+            var mode = File.GetUnixFileMode(file);
+            if ((mode & UnixFileMode.UserExecute) == UnixFileMode.UserExecute)
+                File.SetUnixFileMode(file, mode | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+        }
     }
 }
