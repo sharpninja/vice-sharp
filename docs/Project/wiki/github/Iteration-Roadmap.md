@@ -91,6 +91,6 @@ Open acceptance gates include immutable-oracle cleanup, requirement and acceptan
 
 - **Performance:** SIMD rendering, JIT CPU core, GPU-accelerated video
 - **Networking:** RS-232 emulation, TCP/IP stack (RR-Net/TFE)
-- **Peripherals:** REU, GeoRAM, IDE64, SD2IEC
+- **Peripherals:** GeoRAM, IDE64, and SD2IEC are future work. The opt-in 256 KiB Commodore 1764 REU is in the [Phase E candidate](plans/PLAN-C64-REU-1764.md).
 - **Platform:** WebAssembly target, mobile (MAUI)
 - **Community:** Plugin system, Lua scripting, ROM repository integration
