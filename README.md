@@ -28,7 +28,7 @@ The console starts PRGs at their load address. For a BASIC PRG, let the desktop 
 
 ## Install
 
-The current release is **v1.5.3**. The [GitHub release](https://github.com/sharpninja/vice-sharp/releases/tag/v1.5.3) includes the Windows MSI, Linux AppImage, and NuGet packages.
+The [latest GitHub release](https://github.com/sharpninja/vice-sharp/releases/latest) includes the Windows MSI, Linux AppImage, and NuGet packages.
 
 ```pwsh
 # Desktop UI as a dotnet global tool (command: vicesharp)
